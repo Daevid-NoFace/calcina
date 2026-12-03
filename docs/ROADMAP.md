@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M1 thermal core, step 2: conductivity assembly.
+**Current step:** M1 step 2, element matrices (`PYRO-2`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -17,77 +17,80 @@ when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
 ## M1: Fire Lab (~3 months, first public release)
 
-Rectangular section, ISO 834 fire, 2D FEM (T3, lumped mass, implicit), and an
-animated heat map. Validated against EC2 Annex A profiles.
+Rectangular section, ISO 834 fire, 2D FEM (T3, lumped mass, backward Euler,
+Picard), an animated heat map in the browser, and validation against EC2
+Annex A profiles. Tasks are tracked as `PYRO-1` to `PYRO-11` (`M1.n` = `PYRO-n`).
 
-For each step, explain the numerical concept first, then implement it and add
-the acceptance test. Keep earlier tests passing and run `cargo fmt --all`,
-`cargo clippy --workspace --all-targets -- -D warnings`, and
-`cargo test --workspace`. Each step is intended to be independently committable;
-commits require the maintainer's permission. File names are provisional.
+For each step: explain the numerical concept first, then implement it with its
+acceptance test. Every step ends in an external check (analytical solution,
+another solver or the standard). Definition of done as in `AGENTS.md`. Each step
+is one commit; commits require the maintainer's permission.
 
-### Thermal core
+### A. Linear 2D solver
 
-1. [x] **Rectangular T3 mesh.** Generate nodes, oriented triangles, and boundary
-   edges by face. Files: `crates/core/src/mesh.rs`, `crates/core/src/lib.rs`.
-   Acceptance: verify counts, positive element areas, total area, boundary
-   identification, and invalid inputs. Rust: structs, `Vec`, indexing, borrowing.
-2. [ ] **Conductivity assembly.** Derive each T3 conductivity matrix from shape
-   function gradients and assemble global contributions. Files:
-   `crates/core/src/thermal2d.rs`, `crates/core/src/lib.rs`. Acceptance: compare
-   an element against a hand calculation; check symmetry and zero interior flow
-   for a uniform field. Rust: fixed-size arrays, iterators, mutable borrowing.
-3. [ ] **Lumped mass.** Assemble nodal heat capacities. File:
-   `crates/core/src/thermal2d.rs`. Acceptance: check equal shares for a uniform
-   triangle and conservation of total heat capacity over the rectangle. Rust:
-   vectors and connectivity iteration.
-4. [ ] **Implicit time step with `faer`.** Solve a sparse backward-Euler system
-   with constant properties and simple boundary conditions. Files:
-   `crates/core/Cargo.toml`, `Cargo.lock`, `crates/core/src/thermal2d.rs`.
-   Acceptance: solve a small system with known solution, preserve a uniform field
-   with insulated boundaries, and check WASM compilation. Rust: dependencies,
-   external types, representation conversions, error handling.
-5. [ ] **Linear analytical validation.** Compare the 2D transient solver with
-   an analytical solution and a one-dimensional case with `thermal1d`. File:
-   `crates/core/src/thermal2d.rs`. Acceptance: record measured error and a tight
-   bound; refine space and time with `dt ∝ dx²` and check convergence near
-   second order in the asymptotic regime. Rust: test helpers and tolerances.
-6. [ ] **EC2 thermal properties.** Implement temperature-dependent density,
-   specific heat including the moisture peak, and lower-limit conductivity per
-   EN 1992-1-2:2004 §3.3. Files: `crates/core/src/standards/mod.rs`,
-   `crates/core/src/standards/ec2_2004.rs`, `crates/core/src/lib.rs`.
-   Acceptance: reference values at limits and breakpoints, continuity where
-   applicable, documented units, valid ranges and clauses. Rust: nested modules,
-   piecewise expressions, possibly enums.
-7. [ ] **Picard iteration.** Update material properties and solve repeatedly
-   within each time step. File: `crates/core/src/thermal2d.rs`, plus the EC2
-   module if needed. Acceptance: constant properties reproduce the linear step;
-   variable-property case converges; iteration limit reports failure explicitly.
-   Rust: `Result`, error enums, ownership and borrowing across iterations.
-8. [ ] **ISO 834 and convection.** Evaluate gas temperature and assemble
-   convective boundary contributions by face. Files: `crates/core/src/fire.rs`,
-   `crates/core/src/thermal2d.rs`, `crates/core/src/lib.rs`. Acceptance: check
-   independently calculated curve values, zero flux at equal temperatures,
-   uniform equilibrium, and face selection. Rust: structs and enums for faces
-   and boundary conditions.
-9. [ ] **Radiation.** Add radiative exchange, using kelvin in fourth powers and
-   updating boundary terms in Picard iteration. Files:
-   `crates/core/src/thermal2d.rs`, possibly `crates/core/src/fire.rs`.
-   Acceptance: zero flux at equal temperatures, correct flux direction, agreement
-   with a hand calculation, and convergence in an integrated case. Rust: reuse
-   existing types and handle invalid physical values explicitly.
-10. [ ] **EC2 Annex A validation.** Compare at least one slab and one beam profile
-    where traceable public data are available. Files:
-    `crates/core/src/thermal2d.rs`, possibly `crates/core/tests/data/` and
-    reference documentation in `docs/`. Acceptance: compare multiple points and
-    times; document source, edition, digitization uncertainty, geometry, material
-    and boundary assumptions, mesh, time step, measured maximum error and
-    refinement sensitivity. Target: ±5% or ±25 °C, with the precise rule and
-    final bound still open. Rust: reference data in tests and separation of data
-    from numerical logic.
+1. [x] **Rectangular T3 mesh** (`mesh.rs`). `Mesh::rectangle(width, height, nx, ny)`,
+   CCW triangles, boundary edges tagged by face.
+   Check: counts, signed areas, total area, per-face boundary, node coordinates,
+   diagonal split, invalid inputs.
+2. [ ] **Element matrices** (`thermal2d.rs`). T3 conductivity matrix K from
+   shape-function gradients, lumped heat capacity C (ρ·c·A/3 per node), global
+   assembly.
+   Check: one element K against a hand calculation; K symmetric; rows of K sum
+   to 0; Σ C = ρ·c·width·height.
+3. [ ] **Implicit time step with `faer`.** Backward Euler
+   (C/dt + K)·Tⁿ⁺¹ = C/dt·Tⁿ, sparse Cholesky, fixed-temperature nodes.
+   Check: uniform field preserved with insulated faces; a 2D strip with
+   Dirichlet faces reproduces the M0 erfc case; `cargo build --target
+   wasm32-unknown-unknown -p pyrosec-core` passes and runs in CI.
+4. [ ] **Convection per face + ISO 834** (`fire.rs`). Robin terms, h = 25 W/m²K
+   exposed and 4 W/m²K unexposed.
+   Check: ISO 834 values against an independent calculation; zero flux at equal
+   temperatures; semi-infinite solid with a convective boundary against its
+   analytical solution (formula verified against its source). Measure the
+   single-diagonal asymmetry error; alternate diagonals if it matters.
 
-The animated heat map and public release remain part of M1; their detailed steps
-have not yet been planned.
+### B. End-to-end slice
+
+5. [ ] **WASM + Web Worker + basic heat map.** `crates/wasm` (wasm-bindgen) and
+   `web/` (Vite, React, TypeScript, Tailwind, i18n ES/EN from day 1). Minimal
+   form (b, h, exposed faces, duration) and an animated heat map on the linear
+   solver.
+   Check: builds and runs locally; heat map animates; UI switches ES/EN; CI
+   builds the web app.
+
+### C. Nonlinear physics
+
+6. [ ] **Radiation (ε = 0.7) + Picard iteration.** Kelvin in fourth powers. Picard
+   defaults: converged when max |ΔT| < 0.01 °C, at most 50 iterations, explicit
+   error on non-convergence, no damping until a test needs it.
+   Check: zero flux at equal temperatures; flux direction; steady case against a
+   hand calculation; linear case converges in one iteration; non-convergence
+   returns `Err`.
+7. [ ] **EC2 thermal properties + T_max per node** (`standards/ec2_2004.rs`).
+   Density, specific heat with the moisture peak, lower-limit conductivity
+   (EN 1992-1-2:2004 §3.3). Outside 20–1200 °C, hold the end value.
+   Check: values at limits and breakpoints from the standard text; continuity
+   where the standard is continuous; dt sensitivity across the moisture peak;
+   Picard converges with variable properties; T_max never decreases.
+8. [ ] **EC2 Annex A validation** (slab + beam). Figure numbers, moisture and
+   face conditions taken from the standard text, not from memory. Document
+   source, digitization uncertainty, mesh, dt, measured error and refinement
+   sensitivity in `docs/validation/`.
+   Check: all compared points within ±5 % or ±25 °C (combination rule decided
+   and recorded in this step); test bound ≈1.25× the measured error.
+
+### D. Release
+
+9. [ ] **Native CLI** (`crates/cli`). Runs a rectangular section under ISO 834
+   and exports temperatures over time as CSV.
+   Check: reproduces the step 8 case; runs in CI.
+10. [ ] **Heat map polish.** Nonlinear solver in the web app, isotherms, legend,
+    time slider, T–t chart at a clicked point (ECharts), full ES/EN texts,
+    spalling warning.
+    Check: heat map matches CLI output for the same case.
+11. [ ] **Release v0.1.0.** Hosting, deploy from CI, README with validation
+    summary, PR `develop` → `main`, tag.
+    Check: public URL works; CI green on `main`.
 
 ## Later milestones
 
@@ -100,14 +103,7 @@ have not yet been planned.
 ## Open questions
 
 - Which FRP-at-temperature model to use (Bisby, Saafi or Nigro)
-- The final tolerance for EC2 Annex A validation
-- Annex A figures, geometries, times, data permissions, digitization uncertainty,
-  and the exact rule for combining relative and absolute tolerances
-- Boundary conditions on unexposed faces for each selected Annex A reference
-- Picard norm, tolerance, iteration limit, failure handling and need for damping
-- EC2 property behavior outside tabulated ranges and exposed moisture options
+- Rule for combining the ±5 % and ±25 °C Annex A tolerances (decided in M1 step 8)
+- Hosting: GitHub Pages or Cloudflare Pages (decided in M1 step 11)
 - When to add the general θ-method beyond default backward Euler
-- `faer` version, features, sparse representation and WASM compatibility
-- Detailed WASM, interface and publication steps for the remainder of M1
-- Hosting: GitHub Pages or Cloudflare Pages
 - Whether the Pyrosec domain and trademark are free
