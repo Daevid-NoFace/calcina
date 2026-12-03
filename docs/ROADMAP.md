@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M1 step 2, element matrices (`PYRO-2`).
+**Current step:** M1 step 3, implicit time step with `faer` (`PYRO-3`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -32,7 +32,7 @@ is one commit; commits require the maintainer's permission.
    CCW triangles, boundary edges tagged by face.
    Check: counts, signed areas, total area, per-face boundary, node coordinates,
    diagonal split, invalid inputs.
-2. [ ] **Element matrices** (`thermal2d.rs`). T3 conductivity matrix K from
+2. [x] **Element matrices** (`thermal2d.rs`). T3 conductivity matrix K from
    shape-function gradients, lumped heat capacity C (ρ·c·A/3 per node), global
    assembly.
    Check: one element K against a hand calculation; K symmetric; rows of K sum
