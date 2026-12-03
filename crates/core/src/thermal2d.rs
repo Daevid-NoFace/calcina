@@ -2,9 +2,17 @@
 //!
 //! Plane problem: all quantities are per metre of depth out of plane.
 //! SI units, temperatures in °C.
+//!
+//! Time stepping is backward Euler: (C/dt + K)·T_new = C/dt·T_old. Fixed
+//! temperatures (Dirichlet) are imposed by symmetric elimination, so the
+//! system matrix stays symmetric positive definite and is factorized once
+//! (sparse Cholesky from `faer`).
 
 use crate::material::Material;
-use crate::mesh::Mesh;
+use crate::mesh::{Face, Mesh};
+use faer::linalg::solvers::Solve;
+use faer::sparse::{SparseColMat, Triplet};
+use faer::{MatMut, Side};
 
 /// Conductivity matrix of one T3 element [W/K per m of depth].
 ///
@@ -66,6 +74,95 @@ pub fn lumped_capacity(mesh: &Mesh, material: &Material) -> Vec<f64> {
         }
     }
     c
+}
+
+/// Backward-Euler transient conduction; returns nodal temperatures [°C] after `steps` steps of size `dt` [s].
+///
+/// `t_initial`: initial uniform temperature [°C].
+/// `fixed`: faces held at a fixed temperature [°C] (Dirichlet); faces not listed are insulated.
+pub fn solve(
+    mesh: &Mesh,
+    material: &Material,
+    t_initial: f64,
+    fixed: &[(Face, f64)],
+    dt: f64,
+    steps: usize,
+) -> Vec<f64> {
+    assert!(
+        dt.is_finite() && dt > 0.0,
+        "dt must be finite and positive, got {dt}"
+    );
+    assert!(material.k > 0.0, "k must be positive, got {}", material.k);
+    assert!(
+        material.rho * material.cp > 0.0,
+        "rho*cp must be positive, got {}",
+        material.rho * material.cp
+    );
+    assert!(t_initial.is_finite(), "t_initial must be finite");
+    assert!(
+        fixed.iter().all(|(_, t)| t.is_finite()),
+        "fixed temperatures must be finite"
+    );
+
+    let n = mesh.nodes.len();
+
+    // Fixed temperature per node (None = free).
+    let mut fixed_t: Vec<Option<f64>> = vec![None; n];
+    for edge in &mesh.boundary {
+        for &(face, temp) in fixed {
+            if edge.face != face {
+                continue;
+            }
+            for node in edge.nodes {
+                if let Some(old) = fixed_t[node] {
+                    assert!(
+                        (old - temp).abs() <= 1e-9,
+                        "conflicting fixed temperatures at node {node}: {old} vs {temp}"
+                    );
+                }
+                fixed_t[node] = Some(temp);
+            }
+        }
+    }
+
+    let c = lumped_capacity(mesh, material);
+    let k_triplets = assemble_conductivity(mesh, material);
+
+    // A = C/dt + K with fixed rows and columns removed (diagonal 1 on fixed nodes).
+    // g_i = sum over fixed d of K_id * T_d: constant, moves to the right-hand side.
+    let mut a = Vec::with_capacity(k_triplets.len() + n);
+    let mut g = vec![0.0; n];
+    for &(r, col, v) in &k_triplets {
+        if fixed_t[r].is_some() {
+            continue;
+        }
+        match fixed_t[col] {
+            Some(td) => g[r] += v * td,
+            None => a.push(Triplet::new(r, col, v)),
+        }
+    }
+    for i in 0..n {
+        let diag = if fixed_t[i].is_some() { 1.0 } else { c[i] / dt };
+        a.push(Triplet::new(i, i, diag));
+    }
+    // Duplicate entries are summed by faer.
+    let a =
+        SparseColMat::<usize, f64>::try_new_from_triplets(n, n, &a).expect("valid sparse matrix");
+    let llt = a
+        .sp_cholesky(Side::Lower)
+        .expect("system matrix must be symmetric positive definite");
+
+    let mut t: Vec<f64> = (0..n).map(|i| fixed_t[i].unwrap_or(t_initial)).collect();
+    for _ in 0..steps {
+        for i in 0..n {
+            t[i] = match fixed_t[i] {
+                Some(td) => td,
+                None => c[i] / dt * t[i] - g[i],
+            };
+        }
+        llt.solve_in_place(MatMut::from_column_major_slice_mut(&mut t, n, 1));
+    }
+    t
 }
 
 #[cfg(test)]
@@ -199,5 +296,100 @@ mod tests {
         assert!(close(c[c.len() - 1], 2.0 * rc * a_e / 3.0));
         assert!(close(c[NX], rc * a_e / 3.0));
         assert!(close(c[NY * (NX + 1)], rc * a_e / 3.0));
+    }
+
+    #[test]
+    fn uniform_insulated_stays_uniform() {
+        let m = Mesh::rectangle(W, H, NX, NY);
+        let t = solve(&m, &CONCRETE, 20.0, &[], 60.0, 10);
+        assert!(t.iter().all(|v| (v - 20.0).abs() < 1e-9));
+    }
+
+    #[test]
+    fn uniform_all_fixed_same_stays_uniform() {
+        let m = Mesh::rectangle(W, H, NX, NY);
+        let all = [
+            (Face::Left, 20.0),
+            (Face::Right, 20.0),
+            (Face::Top, 20.0),
+            (Face::Bottom, 20.0),
+        ];
+        let t = solve(&m, &CONCRETE, 20.0, &all, 60.0, 10);
+        assert!(t.iter().all(|v| (v - 20.0).abs() < 1e-9));
+    }
+
+    #[test]
+    fn fixed_nodes_hold_value() {
+        let m = Mesh::rectangle(W, H, NX, NY);
+        let t = solve(&m, &CONCRETE, 20.0, &[(Face::Left, 1000.0)], 60.0, 5);
+        for j in 0..=NY {
+            assert!((t[j * (NX + 1)] - 1000.0).abs() < 1e-9, "row {j}");
+        }
+    }
+
+    fn strip() -> (Mesh, Vec<f64>) {
+        let m = Mesh::rectangle(0.3, 0.01, 30, 1);
+        let fixed = [(Face::Left, 1000.0), (Face::Right, 20.0)];
+        let t = solve(&m, &CONCRETE, 20.0, &fixed, 3600.0 / 60.0, 60);
+        (m, t)
+    }
+
+    #[test]
+    fn strip_matches_thermal1d() {
+        // On right triangles the diagonal edge has zero conductivity coupling,
+        // so T3 reduces to the 5-point stencil, and top/bottom masses are equal
+        // per column: identical to the 1D finite-difference solver.
+        let (_, t) = strip();
+        let slab = crate::thermal1d::Slab {
+            material: CONCRETE,
+            length: 0.3,
+            nodes: 31,
+        };
+        let t1 = crate::thermal1d::solve(&slab, 20.0, 1000.0, 20.0, 3600.0 / 60.0, 60);
+        let mut max_diff: f64 = 0.0;
+        for j in 0..2 {
+            for i in 0..31 {
+                max_diff = max_diff.max((t[j * 31 + i] - t1[i]).abs());
+            }
+        }
+        assert!(max_diff < 1e-9, "max diff {max_diff}");
+    }
+
+    #[test]
+    fn strip_matches_semi_infinite_erfc() {
+        // Measured max error: 2.40 °C (same as M0 1D); strip vs 1D differs by 1.9e-12.
+        let (m, t) = strip();
+        let alpha = CONCRETE.diffusivity();
+        let max_err = m
+            .nodes
+            .iter()
+            .zip(&t)
+            .map(|(p, v)| {
+                let exact = 20.0 + 980.0 * libm::erfc(p[0] / (2.0 * (alpha * 3600.0).sqrt()));
+                (v - exact).abs()
+            })
+            .fold(0.0, f64::max);
+        assert!(max_err < 3.0, "max error {max_err}");
+    }
+
+    #[test]
+    #[should_panic(expected = "conflicting fixed temperatures")]
+    fn conflicting_corner_panics() {
+        let m = Mesh::rectangle(W, H, NX, NY);
+        solve(
+            &m,
+            &CONCRETE,
+            20.0,
+            &[(Face::Left, 1000.0), (Face::Bottom, 20.0)],
+            60.0,
+            1,
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "dt must be finite and positive")]
+    fn non_positive_dt_panics() {
+        let m = Mesh::rectangle(W, H, NX, NY);
+        solve(&m, &CONCRETE, 20.0, &[], 0.0, 1);
     }
 }

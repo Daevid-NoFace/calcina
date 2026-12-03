@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M1 step 3, implicit time step with `faer` (`PYRO-3`).
+**Current step:** M1 step 4, convection per face + ISO 834 (`PYRO-4`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -37,7 +37,7 @@ is one commit; commits require the maintainer's permission.
    assembly.
    Check: one element K against a hand calculation; K symmetric; rows of K sum
    to 0; Σ C = ρ·c·width·height.
-3. [ ] **Implicit time step with `faer`.** Backward Euler
+3. [x] **Implicit time step with `faer`.** Backward Euler
    (C/dt + K)·Tⁿ⁺¹ = C/dt·Tⁿ, sparse Cholesky, fixed-temperature nodes.
    Check: uniform field preserved with insulated faces; a 2D strip with
    Dirichlet faces reproduces the M0 erfc case; `cargo build --target
