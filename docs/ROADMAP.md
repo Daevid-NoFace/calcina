@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M1 thermal core, step 1: rectangular T3 mesh.
+**Current step:** M1 thermal core, step 2: conductivity assembly.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -28,7 +28,7 @@ commits require the maintainer's permission. File names are provisional.
 
 ### Thermal core
 
-1. [ ] **Rectangular T3 mesh.** Generate nodes, oriented triangles, and boundary
+1. [x] **Rectangular T3 mesh.** Generate nodes, oriented triangles, and boundary
    edges by face. Files: `crates/core/src/mesh.rs`, `crates/core/src/lib.rs`.
    Acceptance: verify counts, positive element areas, total area, boundary
    identification, and invalid inputs. Rust: structs, `Vec`, indexing, borrowing.
