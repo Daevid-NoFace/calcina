@@ -100,6 +100,11 @@ pub enum Boundary {
 /// `bcs`: boundary condition per face; faces not listed are insulated, and a
 /// face may be listed only once. At a node shared by a fixed and a convective
 /// face, the fixed temperature wins.
+///
+/// `on_step` is called once after each completed step with `n` = number of
+/// completed steps (`1..=steps`) and the field at time `n·dt` [°C]. It is never
+/// called with the initial field (frame 0 is the caller's job) and is called
+/// exactly `steps` times.
 pub fn solve(
     mesh: &Mesh,
     material: &Material,
@@ -107,6 +112,7 @@ pub fn solve(
     bcs: &[(Face, Boundary)],
     dt: f64,
     steps: usize,
+    mut on_step: impl FnMut(usize, &[f64]),
 ) -> Vec<f64> {
     assert!(
         dt.is_finite() && dt > 0.0,
@@ -229,6 +235,7 @@ pub fn solve(
             t[node] += w * gas.temperature(time);
         }
         llt.solve_in_place(MatMut::from_column_major_slice_mut(&mut t, n, 1));
+        on_step(step + 1, &t);
     }
     t
 }
@@ -369,7 +376,7 @@ mod tests {
     #[test]
     fn uniform_insulated_stays_uniform() {
         let m = Mesh::rectangle(W, H, NX, NY);
-        let t = solve(&m, &CONCRETE, 20.0, &[], 60.0, 10);
+        let t = solve(&m, &CONCRETE, 20.0, &[], 60.0, 10, |_, _| {});
         assert!(t.iter().all(|v| (v - 20.0).abs() < 1e-9));
     }
 
@@ -382,7 +389,7 @@ mod tests {
             (Face::Top, Boundary::Fixed(20.0)),
             (Face::Bottom, Boundary::Fixed(20.0)),
         ];
-        let t = solve(&m, &CONCRETE, 20.0, &all, 60.0, 10);
+        let t = solve(&m, &CONCRETE, 20.0, &all, 60.0, 10, |_, _| {});
         assert!(t.iter().all(|v| (v - 20.0).abs() < 1e-9));
     }
 
@@ -396,6 +403,7 @@ mod tests {
             &[(Face::Left, Boundary::Fixed(1000.0))],
             60.0,
             5,
+            |_, _| {},
         );
         for j in 0..=NY {
             assert!((t[j * (NX + 1)] - 1000.0).abs() < 1e-9, "row {j}");
@@ -408,7 +416,7 @@ mod tests {
             (Face::Left, Boundary::Fixed(1000.0)),
             (Face::Right, Boundary::Fixed(20.0)),
         ];
-        let t = solve(&m, &CONCRETE, 20.0, &fixed, 3600.0 / 60.0, 60);
+        let t = solve(&m, &CONCRETE, 20.0, &fixed, 3600.0 / 60.0, 60, |_, _| {});
         (m, t)
     }
 
@@ -464,6 +472,7 @@ mod tests {
             ],
             60.0,
             1,
+            |_, _| {},
         );
     }
 
@@ -471,7 +480,7 @@ mod tests {
     #[should_panic(expected = "dt must be finite and positive")]
     fn non_positive_dt_panics() {
         let m = Mesh::rectangle(W, H, NX, NY);
-        solve(&m, &CONCRETE, 20.0, &[], 0.0, 1);
+        solve(&m, &CONCRETE, 20.0, &[], 0.0, 1, |_, _| {});
     }
 
     fn hot(h: f64) -> Boundary {
@@ -484,7 +493,15 @@ mod tests {
     /// Strip with a convective left face and everything else insulated, after 1 h.
     fn convective_strip(left: Boundary) -> (Mesh, Vec<f64>) {
         let m = Mesh::rectangle(0.3, 0.01, 30, 1);
-        let t = solve(&m, &CONCRETE, 20.0, &[(Face::Left, left)], 60.0, 60);
+        let t = solve(
+            &m,
+            &CONCRETE,
+            20.0,
+            &[(Face::Left, left)],
+            60.0,
+            60,
+            |_, _| {},
+        );
         (m, t)
     }
 
@@ -501,14 +518,22 @@ mod tests {
             (Face::Top, b),
             (Face::Bottom, b),
         ];
-        let t = solve(&m, &CONCRETE, 300.0, &all, 60.0, 20);
+        let t = solve(&m, &CONCRETE, 300.0, &all, 60.0, 20, |_, _| {});
         assert!(t.iter().all(|v| (v - 300.0).abs() < 1e-9));
     }
 
     #[test]
     fn convection_heats_toward_gas() {
         let m = Mesh::rectangle(W, H, NX, NY);
-        let t = solve(&m, &CONCRETE, 20.0, &[(Face::Left, hot(25.0))], 60.0, 30);
+        let t = solve(
+            &m,
+            &CONCRETE,
+            20.0,
+            &[(Face::Left, hot(25.0))],
+            60.0,
+            30,
+            |_, _| {},
+        );
         assert!(t.iter().all(|&v| v >= 20.0 - 1e-9));
         for j in 0..=NY {
             let row = j * (NX + 1);
@@ -562,7 +587,7 @@ mod tests {
             (Face::Left, Boundary::Fixed(500.0)),
             (Face::Bottom, hot(25.0)),
         ];
-        let t = solve(&m, &CONCRETE, 20.0, &bcs, 60.0, 10);
+        let t = solve(&m, &CONCRETE, 20.0, &bcs, 60.0, 10, |_, _| {});
         assert_eq!(t[0], 500.0);
     }
 
@@ -573,7 +598,15 @@ mod tests {
         let m = Mesh::rectangle(W, H, NX, NY);
         let run = |gas: Gas| {
             let left = Boundary::Convection { h: 25.0, gas };
-            solve(&m, &CONCRETE, 20.0, &[(Face::Left, left)], 60.0, 1)
+            solve(
+                &m,
+                &CONCRETE,
+                20.0,
+                &[(Face::Left, left)],
+                60.0,
+                1,
+                |_, _| {},
+            )
         };
         let iso = run(Gas::Iso834);
         let constant = run(Gas::Constant(Gas::Iso834.temperature(60.0)));
@@ -602,7 +635,7 @@ mod tests {
         ];
         let asym = |n: usize| {
             let m = Mesh::rectangle(0.3, 0.3, n, n);
-            let t = solve(&m, &CONCRETE, 20.0, &all, 30.0, 120);
+            let t = solve(&m, &CONCRETE, 20.0, &all, 30.0, 120, |_, _| {});
             let mut max_asym: f64 = 0.0;
             for j in 0..=n {
                 for i in 0..=n {
@@ -622,14 +655,30 @@ mod tests {
     #[should_panic(expected = "h must be finite and positive")]
     fn zero_h_panics() {
         let m = Mesh::rectangle(W, H, NX, NY);
-        solve(&m, &CONCRETE, 20.0, &[(Face::Left, hot(0.0))], 60.0, 1);
+        solve(
+            &m,
+            &CONCRETE,
+            20.0,
+            &[(Face::Left, hot(0.0))],
+            60.0,
+            1,
+            |_, _| {},
+        );
     }
 
     #[test]
     #[should_panic(expected = "h must be finite and positive")]
     fn nan_h_panics() {
         let m = Mesh::rectangle(W, H, NX, NY);
-        solve(&m, &CONCRETE, 20.0, &[(Face::Left, hot(f64::NAN))], 60.0, 1);
+        solve(
+            &m,
+            &CONCRETE,
+            20.0,
+            &[(Face::Left, hot(f64::NAN))],
+            60.0,
+            1,
+            |_, _| {},
+        );
     }
 
     #[test]
@@ -637,6 +686,43 @@ mod tests {
     fn duplicate_face_panics() {
         let m = Mesh::rectangle(W, H, NX, NY);
         let bcs = [(Face::Left, hot(25.0)), (Face::Left, Boundary::Fixed(20.0))];
-        solve(&m, &CONCRETE, 20.0, &bcs, 60.0, 1);
+        solve(&m, &CONCRETE, 20.0, &bcs, 60.0, 1, |_, _| {});
+    }
+
+    #[test]
+    fn observer_called_once_per_step() {
+        let m = Mesh::rectangle(W, H, NX, NY);
+        let mut calls = Vec::new();
+        solve(
+            &m,
+            &CONCRETE,
+            20.0,
+            &[(Face::Left, hot(25.0))],
+            60.0,
+            7,
+            |n, f| {
+                assert_eq!(f.len(), m.nodes.len());
+                calls.push(n);
+            },
+        );
+        assert_eq!(calls, (1..=7).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn observer_last_field_equals_result() {
+        let m = Mesh::rectangle(W, H, NX, NY);
+        let mut last = Vec::new();
+        let t = solve(
+            &m,
+            &CONCRETE,
+            20.0,
+            &[(Face::Left, hot(25.0))],
+            60.0,
+            5,
+            |_, f| {
+                last = f.to_vec();
+            },
+        );
+        assert_eq!(last, t);
     }
 }

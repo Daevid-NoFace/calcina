@@ -1,3 +1,4 @@
+pub mod contour;
 pub mod fire;
 pub mod material;
 pub mod mesh;

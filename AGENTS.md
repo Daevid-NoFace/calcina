@@ -37,6 +37,7 @@ crates/core/          pyrosec-core: solvers + standards (pure Rust, no I/O)
   src/mesh.rs         structured T3 rectangle mesh
   src/material.rs     thermal material properties
   src/thermal2d.rs    2D transient FEM solver (conduction, fixed and convective faces)
+  src/contour.rs      isotherm extraction (marching triangles)
   src/fire.rs         gas temperature curves (ISO 834, constant)
 .github/workflows/    CI
 docs/ROADMAP.md       milestones and current status
