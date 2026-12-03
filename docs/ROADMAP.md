@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M1 step 5, WASM + Web Worker + basic heat map (`PYRO-5`).
+**Current step:** M1 step 6, radiation + Picard iteration (`PYRO-6`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -56,12 +56,18 @@ is one commit; commits require the maintainer's permission.
 
 ### B. End-to-end slice
 
-5. [ ] **WASM + Web Worker + basic heat map.** `crates/wasm` (wasm-bindgen) and
+5. [x] **WASM + Web Worker + basic heat map.** `crates/wasm` (wasm-bindgen) and
    `web/` (Vite, React, TypeScript, Tailwind, i18n ES/EN from day 1). Minimal
    form (b, h, exposed faces, duration) and an animated heat map on the linear
    solver.
    Check: builds and runs locally; heat map animates; UI switches ES/EN; CI
    builds the web app.
+   Done: `solve` per-step observer; `contour::isotherm` (marching triangles);
+   `simulate` returns one frame per minute, 500 °C isotherm and its depth on the
+   axis. Measured (native release): default beam 300×500, 120 min ≈ 40 ms;
+   worst case 2000×2000, 240 min ≈ 2 s, so the UI coalesces requests (one in
+   flight, latest pending wins). Without radiation the beam's bottom face
+   reaches 500 °C only at ≈ 66 min.
 
 ### C. Nonlinear physics
 
