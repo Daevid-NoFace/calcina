@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M1 step 4, convection per face + ISO 834 (`PYRO-4`).
+**Current step:** M1 step 5, WASM + Web Worker + basic heat map (`PYRO-5`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -42,12 +42,17 @@ is one commit; commits require the maintainer's permission.
    Check: uniform field preserved with insulated faces; a 2D strip with
    Dirichlet faces reproduces the M0 erfc case; `cargo build --target
    wasm32-unknown-unknown -p pyrosec-core` passes and runs in CI.
-4. [ ] **Convection per face + ISO 834** (`fire.rs`). Robin terms, h = 25 W/m²K
+4. [x] **Convection per face + ISO 834** (`fire.rs`). Robin terms, h = 25 W/m²K
    exposed and 4 W/m²K unexposed.
    Check: ISO 834 values against an independent calculation; zero flux at equal
    temperatures; semi-infinite solid with a convective boundary against its
-   analytical solution (formula verified against its source). Measure the
-   single-diagonal asymmetry error; alternate diagonals if it matters.
+   analytical solution (Incropera 6th ed. §5.7, case 3).
+   Measured: convective strip max error 1.57 °C vs analytical; h = 1e6 vs
+   fixed 0.017 °C; corner mirror asymmetry (ISO 834 square, 60 min) 10.05 /
+   3.26 / 1.03 / 0.32 °C at 12/24/48/96 cells per 0.3 m: it converges, so the
+   single diagonal is kept. Quadrant-symmetric mesh rejected (removes the
+   asymmetry but not the ~7 °C corner error); checkerboard rejected (interior
+   lumped masses alternate 2/3 and 4/3 of hx·hy).
 
 ### B. End-to-end slice
 
@@ -78,6 +83,7 @@ is one commit; commits require the maintainer's permission.
    sensitivity in `docs/validation/`.
    Check: all compared points within ±5 % or ±25 °C (combination rule decided
    and recorded in this step); test bound ≈1.25× the measured error.
+   Note: corners need hx ≲ 6 mm for < 1 °C mesh asymmetry (single diagonal).
 
 ### D. Release
 
