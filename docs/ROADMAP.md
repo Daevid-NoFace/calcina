@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M1 done (v0.1.0 released). Next: plan M2 (section builder).
+**Current step:** M2 step 1, name check + logo (`PYRO-12`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -160,9 +160,47 @@ is one commit; commits require the maintainer's permission.
     job publishes the tested `web/dist` on push to `main`). Tag `v0.1.0` and its
     GitHub Release, notes from `CHANGELOG.md`.
 
+## M2: Section builder (planned, v0.2.0)
+
+Parametric orthogonal sections (rectangle, slab, T, I) with fire exposure per
+polygon edge, an automatic mesh, the web on a general triangle mesh, and
+projects as JSON or URL. Tasks are `PYRO-12` to `PYRO-21` (`M2.n` = `PYRO-(n+11)`).
+Decided: no circle (columns are v2) and no hollow sections; clipped orthogonal
+grid mesher (unstructured meshing waits for M6 free polygons); uniform
+automatic cell size; SVG + form builder (no Konva until M6).
+
+1. [ ] **Name check + logo.** Quick clash search for "Pyrosec" (software,
+   trademarks, domains), recorded here; symbol, horizontal logo, favicon,
+   monochrome and dark variants in `docs/brand/` and `web/public/`.
+   Check: legible at 16 px; shown in the app header and README.
+2. [ ] **Section model** (core). Orthogonal polygon with an `Exposure` per edge;
+   templates rectangle, slab, T, I with default exposure; typed validation
+   errors; replaces `RectSection`.
+   Check: rectangle and Annex A results unchanged; degenerate T (flange = web)
+   equals the rectangle.
+3. [ ] **Clipped-grid mesher.** Grid lines at every vertex coordinate,
+   subdivided to ≈ 10 mm (at least 4 cells per thickness, node cap); keep
+   interior cells, 2 T3 each; boundary edges tagged by polygon edge.
+   Check: exact area and per-edge boundary length; conforming nodes; rectangle
+   mesh unchanged.
+4. [ ] **T/I validation.** Mesh convergence on a T beam (ratio ≈ 4); energy
+   balance (boundary heat in = stored enthalpy, < 0.1 %); bounded search for a
+   published T-beam case, digitized in `docs/validation/` if found.
+5. [ ] **Project JSON** (serde in core, no I/O) and CLI `--project`.
+   Check: same JSON gives the same CSV in CLI and core; lossless round trip.
+6. [ ] **WASM + web on a general mesh.** Nodes + triangles from WASM; raster,
+   isotherms and pinned points per triangle (barycentric).
+   Check: rectangle equals the M1.10 fixtures; a T equals core at every node.
+7. [ ] **Builder mockup** (canvas with 2-3 variants).
+8. [ ] **Builder UI.** Template picker, dimensions, scaled SVG with clickable
+   edges, live validation, optional mesh overlay, ES/EN.
+9. [ ] **Save/open `.json` and shareable link** (`#p=…`).
+   Check: lossless round trip; a web-saved JSON gives the same numbers in the
+   CLI; a link reproduces the result.
+10. [ ] **Release v0.2.0.**
+
 ## Later milestones
 
-- **M2:** section builder (parametric templates, live validation, automatic mesh)
 - **M3:** steel reinforcement (500 °C isotherm, zone method) and the calc report
 - **M4:** FRP and comparison
 - **M5:** parametric fire (EN 1991-1-2 Annex A) with cooling
