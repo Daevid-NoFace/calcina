@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M1 step 6, radiation + Picard iteration (`PYRO-6`).
+**Current step:** M1 step 7, EC2 thermal properties + T_max per node (`PYRO-7`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -71,12 +71,26 @@ is one commit; commits require the maintainer's permission.
 
 ### C. Nonlinear physics
 
-6. [ ] **Radiation (ε = 0.7) + Picard iteration.** Kelvin in fourth powers. Picard
+6. [x] **Radiation (ε = 0.7) + Picard iteration.** Kelvin in fourth powers. Picard
    defaults: converged when max |ΔT| < 0.01 °C, at most 50 iterations, explicit
    error on non-convergence, no damping until a test needs it.
    Check: zero flux at equal temperatures; flux direction; steady case against a
    hand calculation; linear case converges in one iteration; non-convergence
    returns `Err`.
+   Done: `Boundary::Convection { h, emissivity, gas }`, secant coefficient
+   h_r = εσ(Tg² + T²)(Tg + T) lumped per edge node; `solve` returns
+   `Result<_, SolveError>`; no radiating face means one factorization and no
+   loop. Between iterations only the diagonal changes, so faer's symbolic
+   Cholesky is computed once and reused (numeric refactor per iteration).
+   The wasm app now uses ε = 0.7 on all faces (h = 25 exposed, 4 unexposed).
+   Measured: steady 1D case T_left = 910.8574 °C vs hand calculation 910.857
+   (error 3.6e-4 °C); Picard path with ε = 0 equals the linear shortcut exactly
+   (diff 0); at most 5 Picard iterations per step in the app case (300×500 mm,
+   3 faces ISO 834, 120 min, dt 30 s). Wall time of that case: 0.81 s release,
+   0.58 s dev (`opt-level = 2` in the workspace; at opt-level 0 it took 60-70 s
+   because generic faer code is monomorphized in our crate). Before radiation it
+   was ≈ 40 ms (release). The beam's 500 °C isotherm now reaches the bottom face
+   at minute 14 (was 66); d500 at 120 min is 86.5 mm (was 29.9).
 7. [ ] **EC2 thermal properties + T_max per node** (`standards/ec2_2004.rs`).
    Density, specific heat with the moisture peak, lower-limit conductivity
    (EN 1992-1-2:2004 §3.3). Outside 20–1200 °C, hold the end value.

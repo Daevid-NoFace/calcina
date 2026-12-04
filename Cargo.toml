@@ -1,3 +1,8 @@
 [workspace]
 members = ["crates/core", "crates/wasm"]
 resolver = "3"
+
+# Unoptimized generic faer code is ~70x slower; the Picard path refactorizes every
+# iteration, so debug test runs of the app case would take minutes.
+[profile.dev]
+opt-level = 2

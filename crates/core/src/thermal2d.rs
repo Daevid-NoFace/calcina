@@ -4,19 +4,43 @@
 //! SI units, temperatures in °C.
 //!
 //! Time stepping is backward Euler: (C/dt + K + H)·T_new = C/dt·T_old + f,
-//! where H and f come from convective faces (Robin, q = h·(T_gas − T)), lumped
-//! per edge: h·L/2 on the diagonal of each edge node, h·L/2·T_gas(t_new) on
-//! the right-hand side. Fixed temperatures (Dirichlet) are imposed by
-//! symmetric elimination and win over convection at shared nodes. The matrix
-//! is constant, symmetric positive definite and factorized once (sparse
-//! Cholesky from `faer`); only the right-hand side changes per step.
+//! where H and f come from the exposed faces. The net flux into the body is
+//! convection plus radiation to the gas (EN 1991-1-2 §3.1):
+//! q = h·(T_gas − T) + ε·σ·(T_gas_K⁴ − T_K⁴), with temperatures in kelvin
+//! inside the fourth powers.
+//!
+//! Radiation is linearised with the secant coefficient
+//! h_r = ε·σ·(Tg² + T²)·(Tg + T) (kelvin), so that q = (h + h_r)·(T_gas − T)
+//! exactly. Both terms are lumped per edge: (h + h_r)·L/2 on the diagonal of
+//! each edge node and (h + h_r)·L/2·T_gas(t_new) on the right-hand side. Since
+//! h_r depends on the unknown T, each step is solved by Picard iteration: start
+//! from the previous step's field, rebuild the diagonal with h_r at the current
+//! iterate, solve, repeat until the largest change of a free node is below
+//! [`PICARD_TOL`]. The C/dt·T_old term always uses the previous *converged*
+//! step, never the iterate. Without radiation the matrix is constant, so it is
+//! factorized once and there is no iteration.
+//!
+//! Fixed temperatures (Dirichlet) are imposed by symmetric elimination and win
+//! over convection at shared nodes. The matrix is symmetric positive definite
+//! (sparse Cholesky from `faer`); between Picard iterations only the diagonal
+//! changes, so the symbolic analysis is computed once and reused.
 
 use crate::fire::Gas;
 use crate::material::Material;
 use crate::mesh::{Face, Mesh};
 use faer::linalg::solvers::Solve;
+use faer::sparse::linalg::solvers::{Llt, SymbolicLlt};
 use faer::sparse::{SparseColMat, Triplet};
 use faer::{MatMut, Side};
+
+/// Picard convergence tolerance on the largest nodal change between iterations [°C].
+pub const PICARD_TOL: f64 = 0.01;
+/// Maximum number of Picard iterations (linear solves) per time step.
+pub const PICARD_MAX_ITER: usize = 50;
+/// Stefan-Boltzmann constant [W/(m²·K⁴)] (EN 1991-1-2 §3.1).
+const STEFAN_BOLTZMANN: f64 = 5.67e-8;
+/// Offset from °C to K [K].
+const KELVIN: f64 = 273.15;
 
 /// Conductivity matrix of one T3 element [W/K per m of depth].
 ///
@@ -85,26 +109,100 @@ pub fn lumped_capacity(mesh: &Mesh, material: &Material) -> Vec<f64> {
 pub enum Boundary {
     /// Fixed temperature [°C] (Dirichlet)
     Fixed(f64),
-    /// Convection q = h·(T_gas − T) (Robin)
+    /// Convection and radiation to the gas (Robin / nonlinear):
+    /// q = h·(T_gas − T) + ε·σ·(T_gas_K⁴ − T_K⁴), EN 1991-1-2 §3.1
     Convection {
         /// Heat transfer coefficient [W/(m²·K)]
         h: f64,
+        /// Surface emissivity [-], in 0..=1; 0 means no radiation
+        emissivity: f64,
         /// Gas temperature curve [°C]
         gas: Gas,
     },
 }
 
-/// Backward-Euler transient conduction; returns nodal temperatures [°C] after `steps` steps of size `dt` [s].
+/// Error returned by [`solve`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum SolveError {
+    /// Picard iteration did not converge within the iteration limit.
+    NotConverged {
+        /// Time step that failed, 1-based like the `on_step` argument
+        step: usize,
+        /// Linear solves done in that step
+        iterations: usize,
+        /// Largest nodal change in the last iteration [°C]
+        max_change: f64,
+    },
+}
+
+impl std::fmt::Display for SolveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SolveError::NotConverged {
+                step,
+                iterations,
+                max_change,
+            } => write!(
+                f,
+                "Picard iteration did not converge at step {step} after {iterations} iterations \
+                 (last change {max_change:.3e} °C)"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for SolveError {}
+
+/// Time stepping and Picard controls for [`solve_with`].
+struct Controls {
+    /// Time step [s]
+    dt: f64,
+    /// Number of steps
+    steps: usize,
+    /// Picard tolerance [°C]
+    tol: f64,
+    /// Maximum Picard iterations per step
+    max_iter: usize,
+    /// Run the Picard loop even when no face radiates (tests)
+    force_picard: bool,
+}
+
+/// One edge node of a convective face: lumped weight and film parameters.
+struct Lump {
+    /// Node index
+    node: usize,
+    /// Half the edge length, L/2 [m]
+    w: f64,
+    /// Convection coefficient [W/(m²·K)]
+    h: f64,
+    /// Emissivity [-]
+    emissivity: f64,
+    /// Gas temperature curve [°C]
+    gas: Gas,
+}
+
+/// Secant radiation coefficient ε·σ·(Tg² + T²)·(Tg + T) [W/(m²·K)], temperatures in °C.
+fn radiative_h(emissivity: f64, t_gas: f64, t: f64) -> f64 {
+    let (g, s) = (t_gas + KELVIN, t + KELVIN);
+    emissivity * STEFAN_BOLTZMANN * (g * g + s * s) * (g + s)
+}
+
+/// Transient conduction with convection and radiation faces; returns nodal
+/// temperatures [°C] after `steps` backward-Euler steps of size `dt` [s].
 ///
 /// `t_initial`: initial uniform temperature [°C].
 /// `bcs`: boundary condition per face; faces not listed are insulated, and a
 /// face may be listed only once. At a node shared by a fixed and a convective
 /// face, the fixed temperature wins.
 ///
-/// `on_step` is called once after each completed step with `n` = number of
-/// completed steps (`1..=steps`) and the field at time `n·dt` [°C]. It is never
-/// called with the initial field (frame 0 is the caller's job) and is called
-/// exactly `steps` times.
+/// `on_step` is called once after each completed (converged) step with `n` =
+/// number of completed steps (`1..=steps`) and the field at time `n·dt` [°C].
+/// It is never called with the initial field (frame 0 is the caller's job) and
+/// is called exactly `steps` times.
+///
+/// Returns [`SolveError::NotConverged`] if the Picard iteration (needed only
+/// when some face has emissivity > 0) exceeds [`PICARD_MAX_ITER`] solves in a
+/// step. Invalid input panics.
 pub fn solve(
     mesh: &Mesh,
     material: &Material,
@@ -112,8 +210,29 @@ pub fn solve(
     bcs: &[(Face, Boundary)],
     dt: f64,
     steps: usize,
+    on_step: impl FnMut(usize, &[f64]),
+) -> Result<Vec<f64>, SolveError> {
+    let ctl = Controls {
+        dt,
+        steps,
+        tol: PICARD_TOL,
+        max_iter: PICARD_MAX_ITER,
+        force_picard: false,
+    };
+    solve_with(mesh, material, t_initial, bcs, ctl, on_step).map(|(t, _)| t)
+}
+
+/// [`solve`] with explicit controls; also returns the largest number of linear
+/// solves needed by any step (1 on the linear path).
+fn solve_with(
+    mesh: &Mesh,
+    material: &Material,
+    t_initial: f64,
+    bcs: &[(Face, Boundary)],
+    ctl: Controls,
     mut on_step: impl FnMut(usize, &[f64]),
-) -> Vec<f64> {
+) -> Result<(Vec<f64>, usize), SolveError> {
+    let Controls { dt, steps, .. } = ctl;
     assert!(
         dt.is_finite() && dt > 0.0,
         "dt must be finite and positive, got {dt}"
@@ -125,6 +244,7 @@ pub fn solve(
         material.rho * material.cp
     );
     assert!(t_initial.is_finite(), "t_initial must be finite");
+    let mut radiates = false;
     for (i, (face, bc)) in bcs.iter().enumerate() {
         assert!(
             bcs[..i].iter().all(|(f, _)| f != face),
@@ -132,14 +252,35 @@ pub fn solve(
         );
         match *bc {
             Boundary::Fixed(t) => assert!(t.is_finite(), "fixed temperatures must be finite"),
-            Boundary::Convection { h, gas } => {
+            Boundary::Convection { h, emissivity, gas } => {
                 assert!(
                     h.is_finite() && h > 0.0,
                     "h must be finite and positive, got {h}"
                 );
+                assert!(
+                    emissivity.is_finite() && (0.0..=1.0).contains(&emissivity),
+                    "emissivity must be in [0, 1], got {emissivity}"
+                );
+                radiates |= emissivity > 0.0;
                 if let Gas::Constant(t) = gas {
                     assert!(t.is_finite(), "gas temperature must be finite");
                 }
+            }
+        }
+    }
+    if radiates {
+        let above = |t: f64| t > -KELVIN;
+        assert!(above(t_initial), "t_initial must be above absolute zero");
+        for (_, bc) in bcs {
+            match *bc {
+                Boundary::Fixed(t) => {
+                    assert!(above(t), "fixed temperature must be above absolute zero")
+                }
+                Boundary::Convection {
+                    gas: Gas::Constant(t),
+                    ..
+                } => assert!(above(t), "gas temperature must be above absolute zero"),
+                Boundary::Convection { .. } => {}
             }
         }
     }
@@ -167,28 +308,36 @@ pub fn solve(
     }
 
     // Lumped convection: each edge of length L gives h·L/2 to each of its nodes.
-    // h_diag goes into the matrix; `conv` keeps (node, h·L/2, gas) for the RHS.
+    // h_diag is the convective (constant) part of the matrix diagonal; `lumps`
+    // keeps the per-node data for the radiative part and the RHS.
     // Fixed nodes are skipped (Dirichlet wins).
     let mut h_diag = vec![0.0; n];
-    let mut conv: Vec<(usize, f64, Gas)> = Vec::new();
+    let mut lumps: Vec<Lump> = Vec::new();
     for edge in &mesh.boundary {
         for &(face, bc) in bcs {
-            let Boundary::Convection { h, gas } = bc else {
+            let Boundary::Convection { h, emissivity, gas } = bc else {
                 continue;
             };
             if edge.face != face {
                 continue;
             }
             let [p, q] = edge.nodes.map(|i| mesh.nodes[i]);
-            let w = h * ((q[0] - p[0]).hypot(q[1] - p[1])) / 2.0;
+            let w = (q[0] - p[0]).hypot(q[1] - p[1]) / 2.0;
             for node in edge.nodes {
                 if fixed_t[node].is_none() {
-                    h_diag[node] += w;
-                    conv.push((node, w, gas));
+                    h_diag[node] += h * w;
+                    lumps.push(Lump {
+                        node,
+                        w,
+                        h,
+                        emissivity,
+                        gas,
+                    });
                 }
             }
         }
     }
+    let nonlinear = ctl.force_picard || lumps.iter().any(|l| l.emissivity > 0.0);
 
     let c = lumped_capacity(mesh, material);
     let k_triplets = assemble_conductivity(mesh, material);
@@ -206,38 +355,114 @@ pub fn solve(
             None => a.push(Triplet::new(r, col, v)),
         }
     }
-    for i in 0..n {
-        let diag = if fixed_t[i].is_some() {
-            1.0
-        } else {
-            c[i] / dt + h_diag[i]
-        };
-        a.push(Triplet::new(i, i, diag));
+    // Diagonal without radiation; Picard adds h_r·L/2 on top of it.
+    let base_diag: Vec<f64> = (0..n)
+        .map(|i| {
+            if fixed_t[i].is_some() {
+                1.0
+            } else {
+                c[i] / dt + h_diag[i]
+            }
+        })
+        .collect();
+    for (i, &d) in base_diag.iter().enumerate() {
+        a.push(Triplet::new(i, i, d));
     }
     // Duplicate entries are summed by faer.
-    let a =
+    let mut a =
         SparseColMat::<usize, f64>::try_new_from_triplets(n, n, &a).expect("valid sparse matrix");
-    let llt = a
-        .sp_cholesky(Side::Lower)
+    // Position of each diagonal entry in the value array, to update it in place.
+    let diag_pos: Vec<usize> = {
+        let sym = a.symbolic();
+        (0..n)
+            .map(|i| {
+                let range = sym.col_ptr()[i]..sym.col_ptr()[i + 1];
+                range.start
+                    + sym.row_idx()[range]
+                        .iter()
+                        .position(|&r| r == i)
+                        .expect("diagonal entry")
+            })
+            .collect()
+    };
+    // Diagonal values without radiation (K and C/dt and convection summed).
+    let diag_base: Vec<f64> = diag_pos.iter().map(|&p| a.val()[p]).collect();
+    // The sparsity pattern never changes, so the symbolic analysis is done once.
+    let symbolic = SymbolicLlt::try_new(a.symbolic(), Side::Lower)
         .expect("system matrix must be symmetric positive definite");
+    let factor = |a: &SparseColMat<usize, f64>| {
+        Llt::try_new_with_symbolic(symbolic.clone(), a.as_ref(), Side::Lower)
+            .expect("system matrix must be symmetric positive definite")
+    };
+    let mut llt = factor(&a);
 
+    // `t` is the previous converged step Tⁿ; `iterate` is the Picard iterate T^(k).
     let mut t: Vec<f64> = (0..n).map(|i| fixed_t[i].unwrap_or(t_initial)).collect();
+    let mut iterate = t.clone();
+    let mut base = vec![0.0; n];
+    let mut x = vec![0.0; n];
+    let mut radiative = vec![0.0; n];
+    let mut max_iterations = 0;
     for step in 0..steps {
         // Gas at the end of the step (backward Euler).
         let time = (step + 1) as f64 * dt;
+        let t_gas: Vec<f64> = lumps.iter().map(|l| l.gas.temperature(time)).collect();
+        // C/dt·Tⁿ − g, from the previous converged step only.
         for i in 0..n {
-            t[i] = match fixed_t[i] {
+            base[i] = match fixed_t[i] {
                 Some(td) => td,
                 None => c[i] / dt * t[i] - g[i],
             };
         }
-        for &(node, w, gas) in &conv {
-            t[node] += w * gas.temperature(time);
+        iterate.copy_from_slice(&t);
+        let mut iterations = 0;
+        loop {
+            iterations += 1;
+            x.copy_from_slice(&base);
+            radiative.fill(0.0);
+            for (l, &tg) in lumps.iter().zip(&t_gas) {
+                let h_r = if l.emissivity > 0.0 {
+                    radiative_h(l.emissivity, tg, iterate[l.node])
+                } else {
+                    0.0
+                };
+                x[l.node] += (l.h + h_r) * l.w * tg;
+                radiative[l.node] += h_r * l.w;
+            }
+            if nonlinear {
+                // Only the diagonal changes: update it in place and refactor.
+                let val = a.val_mut();
+                for i in 0..n {
+                    val[diag_pos[i]] = diag_base[i] + radiative[i];
+                }
+                llt = factor(&a);
+            }
+            llt.solve_in_place(MatMut::from_column_major_slice_mut(&mut x, n, 1));
+            if !nonlinear {
+                iterate.copy_from_slice(&x);
+                break;
+            }
+            let max_change = (0..n)
+                .filter(|&i| fixed_t[i].is_none())
+                .map(|i| (x[i] - iterate[i]).abs())
+                .fold(0.0, f64::max);
+            iterate.copy_from_slice(&x);
+            if max_change < ctl.tol {
+                break;
+            }
+            if iterations >= ctl.max_iter {
+                return Err(SolveError::NotConverged {
+                    step: step + 1,
+                    iterations,
+                    max_change,
+                });
+            }
         }
-        llt.solve_in_place(MatMut::from_column_major_slice_mut(&mut t, n, 1));
+        max_iterations = max_iterations.max(iterations);
+        t.copy_from_slice(&iterate);
         on_step(step + 1, &t);
     }
-    t
+    Ok((t, max_iterations))
 }
 
 #[cfg(test)]
@@ -376,7 +601,7 @@ mod tests {
     #[test]
     fn uniform_insulated_stays_uniform() {
         let m = Mesh::rectangle(W, H, NX, NY);
-        let t = solve(&m, &CONCRETE, 20.0, &[], 60.0, 10, |_, _| {});
+        let t = solve(&m, &CONCRETE, 20.0, &[], 60.0, 10, |_, _| {}).unwrap();
         assert!(t.iter().all(|v| (v - 20.0).abs() < 1e-9));
     }
 
@@ -389,7 +614,7 @@ mod tests {
             (Face::Top, Boundary::Fixed(20.0)),
             (Face::Bottom, Boundary::Fixed(20.0)),
         ];
-        let t = solve(&m, &CONCRETE, 20.0, &all, 60.0, 10, |_, _| {});
+        let t = solve(&m, &CONCRETE, 20.0, &all, 60.0, 10, |_, _| {}).unwrap();
         assert!(t.iter().all(|v| (v - 20.0).abs() < 1e-9));
     }
 
@@ -404,7 +629,8 @@ mod tests {
             60.0,
             5,
             |_, _| {},
-        );
+        )
+        .unwrap();
         for j in 0..=NY {
             assert!((t[j * (NX + 1)] - 1000.0).abs() < 1e-9, "row {j}");
         }
@@ -416,7 +642,7 @@ mod tests {
             (Face::Left, Boundary::Fixed(1000.0)),
             (Face::Right, Boundary::Fixed(20.0)),
         ];
-        let t = solve(&m, &CONCRETE, 20.0, &fixed, 3600.0 / 60.0, 60, |_, _| {});
+        let t = solve(&m, &CONCRETE, 20.0, &fixed, 3600.0 / 60.0, 60, |_, _| {}).unwrap();
         (m, t)
     }
 
@@ -473,19 +699,21 @@ mod tests {
             60.0,
             1,
             |_, _| {},
-        );
+        )
+        .unwrap();
     }
 
     #[test]
     #[should_panic(expected = "dt must be finite and positive")]
     fn non_positive_dt_panics() {
         let m = Mesh::rectangle(W, H, NX, NY);
-        solve(&m, &CONCRETE, 20.0, &[], 0.0, 1, |_, _| {});
+        solve(&m, &CONCRETE, 20.0, &[], 0.0, 1, |_, _| {}).unwrap();
     }
 
     fn hot(h: f64) -> Boundary {
         Boundary::Convection {
             h,
+            emissivity: 0.0,
             gas: Gas::Constant(1000.0),
         }
     }
@@ -501,7 +729,8 @@ mod tests {
             60.0,
             60,
             |_, _| {},
-        );
+        )
+        .unwrap();
         (m, t)
     }
 
@@ -510,6 +739,7 @@ mod tests {
         let m = Mesh::rectangle(W, H, NX, NY);
         let b = Boundary::Convection {
             h: 25.0,
+            emissivity: 0.0,
             gas: Gas::Constant(300.0),
         };
         let all = [
@@ -518,7 +748,7 @@ mod tests {
             (Face::Top, b),
             (Face::Bottom, b),
         ];
-        let t = solve(&m, &CONCRETE, 300.0, &all, 60.0, 20, |_, _| {});
+        let t = solve(&m, &CONCRETE, 300.0, &all, 60.0, 20, |_, _| {}).unwrap();
         assert!(t.iter().all(|v| (v - 300.0).abs() < 1e-9));
     }
 
@@ -533,7 +763,8 @@ mod tests {
             60.0,
             30,
             |_, _| {},
-        );
+        )
+        .unwrap();
         assert!(t.iter().all(|&v| v >= 20.0 - 1e-9));
         for j in 0..=NY {
             let row = j * (NX + 1);
@@ -587,7 +818,7 @@ mod tests {
             (Face::Left, Boundary::Fixed(500.0)),
             (Face::Bottom, hot(25.0)),
         ];
-        let t = solve(&m, &CONCRETE, 20.0, &bcs, 60.0, 10, |_, _| {});
+        let t = solve(&m, &CONCRETE, 20.0, &bcs, 60.0, 10, |_, _| {}).unwrap();
         assert_eq!(t[0], 500.0);
     }
 
@@ -597,7 +828,11 @@ mod tests {
         // would give a 20 °C gas on the first step and fail.
         let m = Mesh::rectangle(W, H, NX, NY);
         let run = |gas: Gas| {
-            let left = Boundary::Convection { h: 25.0, gas };
+            let left = Boundary::Convection {
+                h: 25.0,
+                emissivity: 0.0,
+                gas,
+            };
             solve(
                 &m,
                 &CONCRETE,
@@ -607,6 +842,7 @@ mod tests {
                 1,
                 |_, _| {},
             )
+            .unwrap()
         };
         let iso = run(Gas::Iso834);
         let constant = run(Gas::Constant(Gas::Iso834.temperature(60.0)));
@@ -625,6 +861,7 @@ mod tests {
         // Measured max |T(i,j) - T(n-i,j)| [°C]: 10.047 (n=12), 3.259 (n=24), 1.032 (n=48).
         let b = Boundary::Convection {
             h: 25.0,
+            emissivity: 0.0,
             gas: Gas::Iso834,
         };
         let all = [
@@ -635,7 +872,7 @@ mod tests {
         ];
         let asym = |n: usize| {
             let m = Mesh::rectangle(0.3, 0.3, n, n);
-            let t = solve(&m, &CONCRETE, 20.0, &all, 30.0, 120, |_, _| {});
+            let t = solve(&m, &CONCRETE, 20.0, &all, 30.0, 120, |_, _| {}).unwrap();
             let mut max_asym: f64 = 0.0;
             for j in 0..=n {
                 for i in 0..=n {
@@ -663,7 +900,8 @@ mod tests {
             60.0,
             1,
             |_, _| {},
-        );
+        )
+        .unwrap();
     }
 
     #[test]
@@ -678,7 +916,8 @@ mod tests {
             60.0,
             1,
             |_, _| {},
-        );
+        )
+        .unwrap();
     }
 
     #[test]
@@ -686,7 +925,7 @@ mod tests {
     fn duplicate_face_panics() {
         let m = Mesh::rectangle(W, H, NX, NY);
         let bcs = [(Face::Left, hot(25.0)), (Face::Left, Boundary::Fixed(20.0))];
-        solve(&m, &CONCRETE, 20.0, &bcs, 60.0, 1, |_, _| {});
+        solve(&m, &CONCRETE, 20.0, &bcs, 60.0, 1, |_, _| {}).unwrap();
     }
 
     #[test]
@@ -704,7 +943,8 @@ mod tests {
                 assert_eq!(f.len(), m.nodes.len());
                 calls.push(n);
             },
-        );
+        )
+        .unwrap();
         assert_eq!(calls, (1..=7).collect::<Vec<_>>());
     }
 
@@ -722,7 +962,238 @@ mod tests {
             |_, f| {
                 last = f.to_vec();
             },
-        );
+        )
+        .unwrap();
         assert_eq!(last, t);
+    }
+
+    // ---- Radiation + Picard (PYRO-6) ----
+
+    fn rad(h: f64, emissivity: f64, gas: Gas) -> Boundary {
+        Boundary::Convection { h, emissivity, gas }
+    }
+
+    fn all_faces(b: Boundary) -> [(Face, Boundary); 4] {
+        [
+            (Face::Left, b),
+            (Face::Right, b),
+            (Face::Top, b),
+            (Face::Bottom, b),
+        ]
+    }
+
+    fn ctl(dt: f64, steps: usize, max_iter: usize, force_picard: bool) -> Controls {
+        Controls {
+            dt,
+            steps,
+            tol: PICARD_TOL,
+            max_iter,
+            force_picard,
+        }
+    }
+
+    #[test]
+    fn radiation_zero_flux_at_equal_temperatures() {
+        let m = Mesh::rectangle(W, H, NX, NY);
+        let b = rad(25.0, 0.7, Gas::Constant(300.0));
+        let t = solve(&m, &CONCRETE, 300.0, &all_faces(b), 60.0, 20, |_, _| {}).unwrap();
+        assert!(t.iter().all(|v| (v - 300.0).abs() < 1e-9));
+    }
+
+    #[test]
+    fn radiation_flux_direction() {
+        let m = Mesh::rectangle(W, H, NX, NY);
+        let hot_gas = rad(25.0, 0.7, Gas::Constant(1000.0));
+        let t = solve(
+            &m,
+            &CONCRETE,
+            20.0,
+            &[(Face::Left, hot_gas)],
+            60.0,
+            30,
+            |_, _| {},
+        )
+        .unwrap();
+        assert!(t.iter().all(|&v| v >= 20.0 - 1e-9));
+        assert!(t[0] > 20.0);
+        let cold_gas = rad(25.0, 0.7, Gas::Constant(20.0));
+        let t = solve(
+            &m,
+            &CONCRETE,
+            500.0,
+            &[(Face::Left, cold_gas)],
+            60.0,
+            30,
+            |_, _| {},
+        )
+        .unwrap();
+        assert!(t.iter().all(|&v| v <= 500.0 + 1e-9));
+        assert!(t[0] < 500.0);
+    }
+
+    #[test]
+    fn steady_radiation_matches_hand_calculation() {
+        // Left face: h = 25, ε = 0.7, gas 1000 °C; right face fixed 20 °C; k = 1.6, L = 0.05 m.
+        // Steady state: k/L·(Ts − 20) = h·(1000 − Ts) + ε·σ·(1273.15⁴ − (Ts + 273.15)⁴)
+        // Bisection gives Ts = 910.857 °C (q = 28.5 kW/m²). T3 reproduces the linear
+        // profile exactly, so only the Picard tolerance remains.
+        // Measured T_left = 910.85736 °C, error 3.6e-4 °C (the reference is rounded to
+        // 1e-3, which dominates); bound 1e-3.
+        let m = Mesh::rectangle(0.05, 0.01, 20, 1);
+        let bcs = [
+            (Face::Left, rad(25.0, 0.7, Gas::Constant(1000.0))),
+            (Face::Right, Boundary::Fixed(20.0)),
+        ];
+        let t = solve(&m, &CONCRETE, 20.0, &bcs, 1e9, 3, |_, _| {}).unwrap();
+        let err = (t[0] - 910.857).abs();
+        assert!(err < 1e-3, "T_left = {}, error {err}", t[0]);
+    }
+
+    #[test]
+    fn radiation_heats_faster_than_convection_alone() {
+        let m = Mesh::rectangle(0.3, 0.01, 30, 1);
+        let run = |emissivity: f64| {
+            let bcs = [(Face::Left, rad(25.0, emissivity, Gas::Iso834))];
+            solve(&m, &CONCRETE, 20.0, &bcs, 30.0, 60, |_, _| {}).unwrap()
+        };
+        let (with, without) = (run(0.7), run(0.0));
+        assert!(with[0] > without[0] + 1.0, "{} vs {}", with[0], without[0]);
+    }
+
+    #[test]
+    fn picard_path_matches_linear_shortcut() {
+        // Forcing the Picard loop with ε = 0 must reproduce the linear shortcut. It
+        // fails if the RHS used the iterate instead of Tⁿ (C/dt·T^(k) would be
+        // added once per iteration). Measured max diff: 0 (same matrix, same RHS, bit-identical); bound 1e-6.
+        let m = Mesh::rectangle(0.3, 0.01, 30, 1);
+        let bcs = [(Face::Left, hot(25.0))];
+        let linear = solve(&m, &CONCRETE, 20.0, &bcs, 60.0, 60, |_, _| {}).unwrap();
+        let (picard, iters) = solve_with(
+            &m,
+            &CONCRETE,
+            20.0,
+            &bcs,
+            ctl(60.0, 60, 50, true),
+            |_, _| {},
+        )
+        .unwrap();
+        let max_diff = linear
+            .iter()
+            .zip(&picard)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+        assert!(max_diff < 1e-6, "max diff {max_diff}");
+        assert_eq!(iters, 2, "second solve confirms convergence");
+    }
+
+    #[test]
+    fn non_convergence_returns_err() {
+        let m = Mesh::rectangle(W, H, NX, NY);
+        let bcs = [(Face::Left, rad(25.0, 0.7, Gas::Constant(1000.0)))];
+        let r = solve_with(&m, &CONCRETE, 20.0, &bcs, ctl(60.0, 5, 1, false), |_, _| {});
+        assert!(
+            matches!(
+                r,
+                Err(SolveError::NotConverged {
+                    step: 1,
+                    iterations: 1,
+                    ..
+                })
+            ),
+            "{r:?}"
+        );
+        assert!(r.unwrap_err().to_string().contains("did not converge"));
+    }
+
+    #[test]
+    #[should_panic(expected = "emissivity must be in [0, 1]")]
+    fn negative_emissivity_panics() {
+        let m = Mesh::rectangle(W, H, NX, NY);
+        let _ = solve(
+            &m,
+            &CONCRETE,
+            20.0,
+            &[(Face::Left, rad(25.0, -0.1, Gas::Iso834))],
+            60.0,
+            1,
+            |_, _| {},
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "emissivity must be in [0, 1]")]
+    fn emissivity_above_one_panics() {
+        let m = Mesh::rectangle(W, H, NX, NY);
+        let _ = solve(
+            &m,
+            &CONCRETE,
+            20.0,
+            &[(Face::Left, rad(25.0, 1.1, Gas::Iso834))],
+            60.0,
+            1,
+            |_, _| {},
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "emissivity must be in [0, 1]")]
+    fn nan_emissivity_panics() {
+        let m = Mesh::rectangle(W, H, NX, NY);
+        let _ = solve(
+            &m,
+            &CONCRETE,
+            20.0,
+            &[(Face::Left, rad(25.0, f64::NAN, Gas::Iso834))],
+            60.0,
+            1,
+            |_, _| {},
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "above absolute zero")]
+    fn below_absolute_zero_panics_with_radiation() {
+        let m = Mesh::rectangle(W, H, NX, NY);
+        let _ = solve(
+            &m,
+            &CONCRETE,
+            -300.0,
+            &[(Face::Left, rad(25.0, 0.7, Gas::Iso834))],
+            60.0,
+            1,
+            |_, _| {},
+        );
+    }
+
+    #[test]
+    fn app_case_picard_iterations() {
+        // 120 min ISO 834 on the app mesh (300x500 mm, 10 mm cells, dt 30 s), three
+        // exposed faces and the top at 20 °C, all with ε = 0.7. Prints wall time.
+        // Measured max Picard iterations per step is 5; the assert guards the
+        // convergence margin against PICARD_MAX_ITER (50).
+        let m = Mesh::rectangle(0.3, 0.5, 30, 50);
+        let fire = rad(25.0, 0.7, Gas::Iso834);
+        let amb = rad(4.0, 0.7, Gas::Constant(20.0));
+        let bcs = [
+            (Face::Bottom, fire),
+            (Face::Left, fire),
+            (Face::Right, fire),
+            (Face::Top, amb),
+        ];
+        let start = std::time::Instant::now();
+        let (_, iters) = solve_with(
+            &m,
+            &CONCRETE,
+            20.0,
+            &bcs,
+            ctl(30.0, 240, 50, false),
+            |_, _| {},
+        )
+        .unwrap();
+        eprintln!(
+            "app case: {:?}, max Picard iterations per step = {iters}",
+            start.elapsed()
+        );
+        assert!(iters <= 6, "max Picard iterations {iters}");
     }
 }

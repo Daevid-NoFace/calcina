@@ -23,10 +23,13 @@ const CONCRETE: Material = Material {
 };
 /// Initial temperature [°C].
 const T_INITIAL: f64 = 20.0;
-/// Convection coefficient on exposed faces (ISO 834) [W/(m²·K)].
+/// Convection coefficient on exposed faces (ISO 834) [W/(m²·K)]; radiation is added separately.
 const H_EXPOSED: f64 = 25.0;
-/// Convection coefficient on unexposed faces [W/(m²·K)].
+/// Convection coefficient on unexposed faces [W/(m²·K)]: 4 plus radiation (EN 1991-1-2 §3.1);
+/// the 9 W/(m²·K) alternative lumps radiation in and is not used.
 const H_UNEXPOSED: f64 = 4.0;
+/// Surface emissivity of concrete [-] (EN 1991-1-2 §3.1), on all faces.
+const EMISSIVITY: f64 = 0.7;
 /// Ambient gas temperature on unexposed faces [°C].
 const T_AMBIENT: f64 = 20.0;
 /// Isotherm level reported to the UI [°C].
@@ -124,7 +127,8 @@ fn min_y_on_axis(segs: &[[[f64; 2]; 2]], xm: f64) -> Option<f64> {
 /// Section `b_mm` x `h_mm` [mm] (each in 100..=2000), cells of ≈10 mm
 /// (`nx = round(b_mm / 10)`, so the cell size is `b_mm / nx`), concrete
 /// k = 1.6 W/(m·K), rho = 2300 kg/m³, cp = 900 J/(kg·K), initial 20 °C.
-/// Exposed faces: ISO 834 with h = 25 W/(m²·K); others: 20 °C with h = 4 W/(m²·K).
+/// Exposed faces: ISO 834 with h = 25 W/(m²·K) and ε = 0.7; others: 20 °C with
+/// h = 4 W/(m²·K) and ε = 0.7 (convection plus radiation, Picard iteration).
 /// Time step 30 s, `duration_min` in 15..=240; one frame per minute plus the
 /// initial one.
 ///
@@ -170,11 +174,13 @@ pub fn run(
         let bc = if exposed {
             Boundary::Convection {
                 h: H_EXPOSED,
+                emissivity: EMISSIVITY,
                 gas: Gas::Iso834,
             }
         } else {
             Boundary::Convection {
                 h: H_UNEXPOSED,
+                emissivity: EMISSIVITY,
                 gas: Gas::Constant(T_AMBIENT),
             }
         };
@@ -217,7 +223,8 @@ pub fn run(
                 record(field);
             }
         },
-    );
+    )
+    .map_err(|e| e.to_string())?;
     iso_offsets.push(iso.len() as u32);
 
     Ok(Simulation {
@@ -276,10 +283,12 @@ mod tests {
         let mesh = Mesh::rectangle(0.3, 0.5, 30, 50);
         let exposed = Boundary::Convection {
             h: 25.0,
+            emissivity: 0.7,
             gas: Gas::Iso834,
         };
         let cold = Boundary::Convection {
             h: 4.0,
+            emissivity: 0.7,
             gas: Gas::Constant(20.0),
         };
         let bcs = [
@@ -289,7 +298,7 @@ mod tests {
             (Face::Right, exposed),
         ];
         let m = 30;
-        let reference = solve(&mesh, &CONCRETE, 20.0, &bcs, 30.0, 2 * m, |_, _| {});
+        let reference = solve(&mesh, &CONCRETE, 20.0, &bcs, 30.0, 2 * m, |_, _| {}).unwrap();
         for (a, b) in s.frames[m * n..(m + 1) * n].iter().zip(&reference) {
             assert!((*a as f64 - b).abs() < 1e-3, "{a} vs {b}");
         }
@@ -299,9 +308,11 @@ mod tests {
     fn d500_grows_with_time() {
         let s = beam(120);
         assert!(s.d500[0].is_nan());
-        // Convection only (h = 25): the bottom surface reaches 500 °C at about minute 66.
-        assert!(s.d500[60].is_nan());
-        assert!(s.d500[90].is_finite());
+        // With radiation (ε = 0.7) the bottom surface reaches 500 °C at minute 14
+        // (without radiation it was minute 66). Measured d500 [mm]: 36.8 at
+        // 60 min, 58.9 at 90 min, 86.5 at 120 min (before radiation: -, 12.6, 29.9).
+        assert!(s.d500[10].is_nan());
+        assert!(s.d500[30].is_finite());
         let finite: Vec<f32> = s.d500.iter().copied().filter(|d| d.is_finite()).collect();
         assert!(finite.windows(2).all(|w| w[0] <= w[1]), "{finite:?}");
     }
