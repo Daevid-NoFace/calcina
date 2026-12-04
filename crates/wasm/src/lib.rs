@@ -5,32 +5,12 @@
 //! Lengths are in metres [m] unless a name says `_mm`, temperatures in °C.
 
 use pyrosec_core::contour::isotherm;
-use pyrosec_core::fire::Gas;
-use pyrosec_core::mesh::{Face, Mesh};
-use pyrosec_core::standards::ec2_2004::Ec2Concrete;
-use pyrosec_core::thermal2d::{Boundary, solve};
+use pyrosec_core::section::{DEFAULT_CONCRETE, DT, Exposure, RectSection, T_INITIAL};
+use pyrosec_core::thermal2d::solve;
 use wasm_bindgen::prelude::*;
 
-/// Target mesh cell size [mm]; the actual size is `b / round(b / CELL_MM)`, so ≈10 mm.
-const CELL_MM: f64 = 10.0;
-/// Time step [s].
-const DT: f64 = 30.0;
-/// Concrete: EN 1992-1-2:2004 properties, moisture 1.5 % by weight, 2300 kg/m³ at 20 °C.
-const CONCRETE: Ec2Concrete = Ec2Concrete {
-    moisture: 1.5,
-    rho_20: 2300.0,
-};
-/// Initial temperature [°C].
-const T_INITIAL: f64 = 20.0;
-/// Convection coefficient on exposed faces (ISO 834) [W/(m²·K)]; radiation is added separately.
-const H_EXPOSED: f64 = 25.0;
-/// Convection coefficient on unexposed faces [W/(m²·K)]: 4 plus radiation (EN 1991-1-2 §3.1);
-/// the 9 W/(m²·K) alternative lumps radiation in and is not used.
-const H_UNEXPOSED: f64 = 4.0;
-/// Surface emissivity of concrete [-] (EN 1991-1-2 §3.1), on all faces.
-const EMISSIVITY: f64 = 0.7;
-/// Ambient gas temperature on unexposed faces [°C].
-const T_AMBIENT: f64 = 20.0;
+/// Target mesh cell size [m]; the actual size is `b / round(b / CELL)`, so ≈10 mm.
+const CELL: f64 = 0.01;
 /// Isotherm level reported to the UI [°C].
 const ISO_LEVEL: f64 = 500.0;
 
@@ -158,34 +138,25 @@ pub fn run(
         return Err("at least one face must be exposed to fire".to_string());
     }
 
-    let nx = (b_mm / CELL_MM).round() as usize;
-    let ny = (h_mm / CELL_MM).round() as usize;
-    let (w, h) = (b_mm / 1000.0, h_mm / 1000.0);
-    let mesh = Mesh::rectangle(w, h, nx, ny);
-    let bcs: Vec<(Face, Boundary)> = [
-        (Face::Bottom, bottom),
-        (Face::Top, top),
-        (Face::Left, left),
-        (Face::Right, right),
-    ]
-    .into_iter()
-    .map(|(face, exposed)| {
-        let bc = if exposed {
-            Boundary::Convection {
-                h: H_EXPOSED,
-                emissivity: EMISSIVITY,
-                gas: Gas::Iso834,
-            }
+    let w = b_mm / 1000.0;
+    let fire_if = |on: bool| {
+        if on {
+            Exposure::Fire
         } else {
-            Boundary::Convection {
-                h: H_UNEXPOSED,
-                emissivity: EMISSIVITY,
-                gas: Gas::Constant(T_AMBIENT),
-            }
-        };
-        (face, bc)
-    })
-    .collect();
+            Exposure::Ambient
+        }
+    };
+    let section = RectSection {
+        b: w,
+        h: h_mm / 1000.0,
+        bottom: fire_if(bottom),
+        right: fire_if(right),
+        top: fire_if(top),
+        left: fire_if(left),
+    };
+    let (nx, ny) = section.cells(CELL);
+    let mesh = section.mesh(CELL);
+    let bcs = section.boundaries();
 
     let minutes = duration_min as usize;
     let n_nodes = mesh.nodes.len();
@@ -212,7 +183,7 @@ pub fn run(
     record(&vec![T_INITIAL; n_nodes]);
     solve(
         &mesh,
-        &CONCRETE,
+        &DEFAULT_CONCRETE,
         T_INITIAL,
         &bcs,
         DT,
@@ -254,6 +225,9 @@ pub fn simulate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pyrosec_core::fire::Gas;
+    use pyrosec_core::mesh::{Face, Mesh};
+    use pyrosec_core::thermal2d::Boundary;
 
     fn beam(duration: u32) -> Simulation {
         run(300.0, 500.0, true, false, true, true, duration).unwrap()
@@ -297,7 +271,7 @@ mod tests {
             (Face::Right, exposed),
         ];
         let m = 30;
-        let reference = solve(&mesh, &CONCRETE, 20.0, &bcs, 30.0, 2 * m, |_, _| {})
+        let reference = solve(&mesh, &DEFAULT_CONCRETE, 20.0, &bcs, 30.0, 2 * m, |_, _| {})
             .unwrap()
             .t;
         for (a, b) in s.frames[m * n..(m + 1) * n].iter().zip(&reference) {

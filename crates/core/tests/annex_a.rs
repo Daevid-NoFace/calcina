@@ -4,18 +4,11 @@
 //! Reference data: `docs/validation/ec2_annex_a/` (see its README).
 //! Acceptance rule: |T_solver - T_ref| <= max(5 % of T_ref, 25 C) at every point.
 
-use pyrosec_core::fire::Gas;
-use pyrosec_core::mesh::{Face, Mesh};
-use pyrosec_core::standards::ec2_2004::Ec2Concrete;
-use pyrosec_core::thermal2d::{Boundary, solve};
+use pyrosec_core::section::{DEFAULT_CONCRETE, DT, Exposure, RectSection, T_INITIAL};
+use pyrosec_core::thermal2d::solve;
 
 const SLAB_CSV: &str = include_str!("../../../docs/validation/ec2_annex_a/slab_200.csv");
 const BEAM_CSV: &str = include_str!("../../../docs/validation/ec2_annex_a/beam_600x300.csv");
-
-/// Annex A moisture content u [%].
-const MOISTURE: f64 = 1.5;
-/// Concrete density at 20 C [kg/m3].
-const RHO_20: f64 = 2300.0;
 
 /// Comparison of one point.
 struct Point {
@@ -46,71 +39,49 @@ fn rows(csv: &str) -> Vec<Vec<&str>> {
         .collect()
 }
 
-/// Linear interpolation of nodal field `t` at (x, y) [m] on `Mesh::rectangle(w, h, nx, ny)`.
-///
-/// Locates the cell, then the triangle of the rising-diagonal split
-/// ([n0, n1, n3] below the diagonal, [n0, n3, n2] above), and interpolates.
-fn interpolate(t: &[f64], w: f64, h: f64, nx: usize, ny: usize, x: f64, y: f64) -> f64 {
-    let (hx, hy) = (w / nx as f64, h / ny as f64);
-    let i = ((x / hx).floor() as usize).min(nx - 1);
-    let j = ((y / hy).floor() as usize).min(ny - 1);
-    let (u, v) = (x / hx - i as f64, y / hy - j as f64);
-    let id = |i: usize, j: usize| t[j * (nx + 1) + i];
-    let (t0, t1, t2, t3) = (id(i, j), id(i + 1, j), id(i, j + 1), id(i + 1, j + 1));
-    if u >= v {
-        t0 + (t1 - t0) * u + (t3 - t1) * v
-    } else {
-        t0 + (t3 - t2) * u + (t2 - t0) * v
-    }
-}
-
 /// Runs the solver for `minutes` and returns the field at each of `capture` minutes.
 fn run(
-    mesh: &Mesh,
-    bcs: &[(Face, Boundary)],
+    section: &RectSection,
+    cell: f64,
     dt: f64,
     minutes: usize,
     capture: &[usize],
 ) -> Vec<(usize, Vec<f64>)> {
+    let mesh = section.mesh(cell);
     let steps = (minutes as f64 * 60.0 / dt).round() as usize;
     let mut out = Vec::new();
-    let concrete = Ec2Concrete {
-        moisture: MOISTURE,
-        rho_20: RHO_20,
-    };
-    solve(mesh, &concrete, 20.0, bcs, dt, steps, |n, t| {
-        let min = n as f64 * dt / 60.0;
-        for &c in capture {
-            if (min - c as f64).abs() < 1e-9 {
-                out.push((c, t.to_vec()));
+    solve(
+        &mesh,
+        &DEFAULT_CONCRETE,
+        T_INITIAL,
+        &section.boundaries(),
+        dt,
+        steps,
+        |n, t| {
+            let min = n as f64 * dt / 60.0;
+            for &c in capture {
+                if (min - c as f64).abs() < 1e-9 {
+                    out.push((c, t.to_vec()));
+                }
             }
-        }
-    })
+        },
+    )
     .expect("Picard converges");
     out
 }
 
-fn exposed() -> Boundary {
-    Boundary::Convection {
-        h: 25.0,
-        emissivity: 0.7,
-        gas: Gas::Iso834,
-    }
-}
-
-fn unexposed() -> Boundary {
-    Boundary::Convection {
-        h: 4.0,
-        emissivity: 0.7,
-        gas: Gas::Constant(20.0),
-    }
-}
-
+/// Slab strip 10 mm wide, 200 mm deep, fire below, laterally adiabatic.
 fn slab_points() -> Vec<Point> {
-    let (w, h, nx, ny) = (0.01, 0.2, 1, 100);
-    let mesh = Mesh::rectangle(w, h, nx, ny);
-    let bcs = [(Face::Bottom, exposed()), (Face::Top, unexposed())];
-    let fields = run(&mesh, &bcs, 30.0, 240, &[30, 60, 90, 120, 180, 240]);
+    let section = RectSection {
+        b: 0.01,
+        h: 0.2,
+        bottom: Exposure::Fire,
+        right: Exposure::Adiabatic,
+        top: Exposure::Ambient,
+        left: Exposure::Adiabatic,
+    };
+    let cell = 0.002;
+    let fields = run(&section, cell, DT, 240, &[30, 60, 90, 120, 180, 240]);
     rows(SLAB_CSV)
         .iter()
         .map(|r| {
@@ -120,22 +91,25 @@ fn slab_points() -> Vec<Point> {
                 time,
                 label: format!("depth={depth} mm"),
                 reference: r[2].parse().unwrap(),
-                solver: interpolate(field, w, h, nx, ny, 0.005, depth / 1000.0),
+                solver: section.interpolate(cell, field, 0.005, depth / 1000.0),
             }
         })
         .collect()
 }
 
-/// Beam half section, `nx` x `ny` cells, time step `dt` [s].
+/// Beam half section (symmetry plane on the right), `nx` x `ny` cells, time step `dt` [s].
 fn beam_points(nx: usize, ny: usize, dt: f64) -> Vec<Point> {
-    let (w, h) = (0.15, 0.6);
-    let mesh = Mesh::rectangle(w, h, nx, ny);
-    let bcs = [
-        (Face::Left, exposed()),
-        (Face::Bottom, exposed()),
-        (Face::Top, unexposed()),
-    ];
-    let fields = run(&mesh, &bcs, dt, 120, &[60, 90, 120]);
+    let section = RectSection {
+        b: 0.15,
+        h: 0.6,
+        bottom: Exposure::Fire,
+        right: Exposure::Adiabatic,
+        top: Exposure::Ambient,
+        left: Exposure::Fire,
+    };
+    let cell = 0.15 / nx as f64;
+    assert_eq!(section.cells(cell), (nx, ny));
+    let fields = run(&section, cell, dt, 120, &[60, 90, 120]);
     rows(BEAM_CSV)
         .iter()
         .map(|r| {
@@ -146,7 +120,7 @@ fn beam_points(nx: usize, ny: usize, dt: f64) -> Vec<Point> {
                 time,
                 label: format!("x={x} y={y} [mm] {}", r[4]),
                 reference: r[3].parse().unwrap(),
-                solver: interpolate(field, w, h, nx, ny, x / 1000.0, y / 1000.0),
+                solver: section.interpolate(cell, field, x / 1000.0, y / 1000.0),
             }
         })
         .collect()
@@ -212,29 +186,12 @@ fn assert_within_tolerance(pts: &[Point]) {
 }
 
 #[test]
-fn interpolation_is_exact_on_linear_field() {
-    let (w, h, nx, ny) = (0.15, 0.6, 7, 9);
-    let mesh = Mesh::rectangle(w, h, nx, ny);
-    let f = |x: f64, y: f64| 3.0 + 40.0 * x - 25.0 * y;
-    let t: Vec<f64> = mesh.nodes.iter().map(|n| f(n[0], n[1])).collect();
-    for (x, y) in [
-        (0.0, 0.0),
-        (0.15, 0.6),
-        (0.071, 0.333),
-        (0.0213, 0.0667),
-        (0.149, 0.01),
-    ] {
-        assert!((interpolate(&t, w, h, nx, ny, x, y) - f(x, y)).abs() < 1e-9);
-    }
-}
-
-#[test]
 fn slab_matches_annex_a() {
     assert_eq!(rows(SLAB_CSV).len(), 54);
     let pts = slab_points();
     let (max, _, _) = report("slab 200 mm", &pts);
     assert_within_tolerance(&pts);
-    // Measured max |error| 9.7 C (240 min, 20 mm); bound about 1.25x.
+    // Measured max |error| 9.7 C (240 min, 20 mm); bound about 1.25x. Same with 10 mm and 2 mm lateral cells.
     assert!(max < 12.5, "slab max error regressed: {max}");
 }
 

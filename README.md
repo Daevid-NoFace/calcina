@@ -15,6 +15,16 @@ Node 24 and pnpm.
 cd web && pnpm install && pnpm dev
 ```
 
+## Command-line use
+
+```sh
+cargo run --release -p pyrosec-cli -- --b 300 --h 600 --fire bottom,left,right --minutes 120 --out beam.csv
+```
+
+Lengths in mm, ISO 834 fire on the listed faces, unlisted faces at 20 °C
+(`--adiabatic` for symmetry planes). Output: CSV of temperature and running
+maximum per node (or per `--points "x,y;x,y"`) every `--every` minutes. See `--help`.
+
 ## Predecessor
 
 Pyrosec is the successor of **SCBEAM**, the author's 2021 undergraduate thesis

@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M1 step 9, native CLI (`PYRO-9`).
+**Current step:** M1 step 10, heat map polish (`PYRO-10`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -132,9 +132,15 @@ is one commit; commits require the maintainer's permission.
 
 ### D. Release
 
-9. [ ] **Native CLI** (`crates/cli`). Runs a rectangular section under ISO 834
+9. [x] **Native CLI** (`crates/cli`). Runs a rectangular section under ISO 834
    and exports temperatures over time as CSV.
    Check: reproduces the step 8 case; runs in CI.
+   Status (done): `pyrosec` binary (clap); `RectSection` in core now shared by
+   CLI, WASM and the Annex A tests. Integration tests run the real binary on the
+   Annex A slab and beam: Annex A rule passes and CSV equals a core solve within
+   0.001 °C. Slab re-measured with 2 mm lateral cells: max 9.7 °C, mean 2.9
+   (unchanged); beam max 23.8 °C (unchanged). CI runs `pyrosec --help` as smoke.
+   300x600 mm, 3 faces, 120 min: about 0.7 s in release.
 10. [ ] **Heat map polish.** Nonlinear solver in the web app, isotherms, legend,
     time slider, T–t chart at a clicked point (ECharts), full ES/EN texts,
     spalling warning.

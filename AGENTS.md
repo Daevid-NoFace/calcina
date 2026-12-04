@@ -39,6 +39,8 @@ crates/core/          pyrosec-core: solvers + standards (pure Rust, no I/O)
   src/thermal2d.rs    2D transient FEM solver (conduction, fixed and convective faces)
   src/contour.rs      isotherm extraction (marching triangles)
   src/fire.rs         gas temperature curves (ISO 834, constant)
+  src/section.rs      RectSection: per-face exposure -> mesh, boundaries, interpolation; shared constants
+crates/cli/           pyrosec-cli: native CLI (`pyrosec` binary), CSV output
   tests/annex_a.rs    integration test: validation against EN 1992-1-2 Annex A
   src/standards/      code material laws: ec2_2004.rs (EN 1992-1-2 concrete)
 crates/wasm/          pyrosec-wasm: wasm-bindgen boundary for the web UI (`simulate`)
@@ -49,7 +51,7 @@ docs/ROADMAP.md       milestones and current status
 docs/validation/      reference data and reports (ec2_annex_a/)
 ```
 
-Planned crate: `crates/cli` (native CLI for validation runs). Create new crates with
+Create new crates with
 `cargo new --lib --vcs none crates/<name> --name pyrosec-<name>`. Without
 `--vcs none`, cargo creates a nested `.git`.
 
@@ -61,6 +63,12 @@ Toolchain: Rust stable (edition 2024), via rustup.
 cargo fmt --all                                  # format
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+```
+
+Native CLI (lengths in mm, CSV out; see `--help`):
+
+```sh
+cargo run --release -p pyrosec-cli -- --b 300 --h 600 --fire bottom,left,right --minutes 120 --out beam.csv
 ```
 
 Web app (from `web/`, Node 24 + pnpm, `wasm-bindgen-cli` =0.2.130):
