@@ -48,6 +48,7 @@ export default function App() {
     <LangProvider>
       <Header />
       <Lab />
+      <footer className="px-8 pb-6 text-xs text-slate-500">Pyrosec v{__APP_VERSION__}</footer>
     </LangProvider>
   )
 }

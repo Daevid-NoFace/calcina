@@ -155,6 +155,10 @@ is one commit; commits require the maintainer's permission.
 11. [ ] **Release v0.1.0.** Hosting, deploy from CI, README with validation
     summary, PR `develop` → `main`, tag.
     Check: public URL works; CI green on `main`.
+    Status: hosting is GitHub Pages at https://daevid-noface.github.io/pyrosec/;
+    the `deploy` job in CI publishes `web/dist` on push to `main` (after `check`
+    and `web` pass); README and CHANGELOG written. Tag and GitHub Release after
+    the merge to `main`.
 
 ## Later milestones
 
@@ -167,6 +171,5 @@ is one commit; commits require the maintainer's permission.
 ## Open questions
 
 - Which FRP-at-temperature model to use (Bisby, Saafi or Nigro)
-- Hosting: GitHub Pages or Cloudflare Pages (decided in M1 step 11)
 - When to add the general θ-method beyond default backward Euler
 - Whether the Pyrosec domain and trademark are free
