@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M1 step 8, EC2 Annex A validation (`PYRO-8`).
+**Current step:** M1 step 9, native CLI (`PYRO-9`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -116,12 +116,18 @@ is one commit; commits require the maintainer's permission.
    Beam d500 (300×500, 3 faces, u = 1.5 %): 21.6 / 30.8 / 39.9 mm at 60 / 90 /
    120 min (constant properties: 36.8 / 58.9 / 86.5); surface reaches 500 °C at
    minute 12 (was 14).
-8. [ ] **EC2 Annex A validation** (slab + beam). Figure numbers, moisture and
+8. [x] **EC2 Annex A validation** (slab + beam). Figure numbers, moisture and
    face conditions taken from the standard text, not from memory. Document
    source, digitization uncertainty, mesh, dt, measured error and refinement
    sensitivity in `docs/validation/`.
    Check: all compared points within ±5 % or ±25 °C (combination rule decided
    and recorded in this step); test bound ≈1.25× the measured error.
+   Status (done): slab (54 points) max 9.7 °C, mean 2.9; beam (49 points,
+   including the 3 R120 corner points) max 23.8 °C, mean 7.0; all within
+   tolerance. Rule decided: |ΔT| ≤ max(5 %, 25 °C). The corner points had been
+   assigned one isotherm too low (fixed after a 500 dpi visual re-check; see
+   `docs/validation/ec2_annex_a/README.md`). Marginal: R120 side scan, worst
+   +23.8 vs 25 limit.
    Note: corners need hx ≲ 6 mm for < 1 °C mesh asymmetry (single diagonal).
 
 ### D. Release
@@ -148,7 +154,6 @@ is one commit; commits require the maintainer's permission.
 ## Open questions
 
 - Which FRP-at-temperature model to use (Bisby, Saafi or Nigro)
-- Rule for combining the ±5 % and ±25 °C Annex A tolerances (decided in M1 step 8)
 - Hosting: GitHub Pages or Cloudflare Pages (decided in M1 step 11)
 - When to add the general θ-method beyond default backward Euler
 - Whether the Pyrosec domain and trademark are free
