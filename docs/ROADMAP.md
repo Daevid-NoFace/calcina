@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M1 step 10, heat map polish (`PYRO-10`).
+**Current step:** M1 step 11, release v0.1.0 (`PYRO-11`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -141,10 +141,17 @@ is one commit; commits require the maintainer's permission.
    0.001 °C. Slab re-measured with 2 mm lateral cells: max 9.7 °C, mean 2.9
    (unchanged); beam max 23.8 °C (unchanged). CI runs `pyrosec --help` as smoke.
    300x600 mm, 3 faces, 120 min: about 0.7 s in release.
-10. [ ] **Heat map polish.** Nonlinear solver in the web app, isotherms, legend,
+10. [x] **Heat map polish.** Nonlinear solver in the web app, isotherms, legend,
     time slider, T–t chart at a clicked point (ECharts), full ES/EN texts,
     spalling warning.
     Check: heat map matches CLI output for the same case.
+    Status (done): wasm frames equal a core solve on the same `RectSection` at
+    every node and minute (< 1e-3 °C); `sampleT3` equals the CLI's interpolated
+    points (< 2e-3 °C, 3-decimal CSV rounding); JS isotherms (100–1000 °C, port
+    of `contour.rs`) equal the core 500 °C segments. Up to 3 pins (mouse or x/y
+    form), collision-aware isotherm labels, spalling note citing EN 1992-1-2
+    §4.5.1. ECharts loads lazily in its own chunk (510 kB, 172 kB gzip); the
+    initial JS is 249 kB (79 kB gzip).
 11. [ ] **Release v0.1.0.** Hosting, deploy from CI, README with validation
     summary, PR `develop` → `main`, tag.
     Check: public URL works; CI green on `main`.

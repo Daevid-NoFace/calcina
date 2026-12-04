@@ -19,10 +19,6 @@ export interface SolverOk {
   minutes: number
   /** (minutes+1)·(nx+1)·(ny+1) nodal temperatures [°C], minute-major. */
   frames: Float32Array
-  /** Isotherm segments [m], flat [x1,y1,x2,y2,…]. */
-  iso: Float32Array
-  /** minutes+2 start indices into `iso`. */
-  isoOffsets: Uint32Array
   /** Depth [mm] of the 500 °C isotherm per minute; NaN = none. */
   d500: Float32Array
 }

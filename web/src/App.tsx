@@ -17,8 +17,7 @@ function Header() {
         <span className="text-slate-600">·</span>
         <span className="font-medium">Fire Lab</span>
       </div>
-      <span className="rounded-full border border-slate-300 bg-slate-100 px-2.5 py-[3px] text-xs font-medium text-slate-700">{t.badge}</span>
-      <span className="min-w-[200px] flex-[1_1_200px] text-[13px] text-slate-600">{t.preview}</span>
+      <a href={t.badgeHref} target="_blank" rel="noopener noreferrer" className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent border border-slate-300 bg-slate-100 px-2.5 py-[3px] text-xs font-medium text-slate-700 hover:bg-slate-200">{t.badge}</a>
       <div role="group" aria-label={t.langLabel} className="flex overflow-hidden rounded-lg border border-slate-300">
         <button type="button" aria-pressed={lang === 'es'} className={btn('es')} onClick={() => setLang('es')}>ES</button>
         <button type="button" aria-pressed={lang === 'en'} className={btn('en')} onClick={() => setLang('en')}>EN</button>

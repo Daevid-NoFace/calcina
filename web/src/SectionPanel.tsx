@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useT } from './i18n'
 
 export type FaceKey = 'bottom' | 'top' | 'left' | 'right'
@@ -50,6 +51,7 @@ function NumberField({ id, label, unit, value, onChange, error, attrs }: {
 
 export function SectionPanel({ form, setForm }: { form: Form; setForm: (f: Form) => void }) {
   const t = useT()
+  const [more, setMore] = useState(false)
   const chip = (on: boolean) =>
     `min-h-11 cursor-pointer rounded-full border px-4 text-[13px] font-semibold ${on ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white text-slate-700'}`
   const errB = inRange(form.b) ? undefined : t.errB
@@ -115,6 +117,21 @@ export function SectionPanel({ form, setForm }: { form: Form; setForm: (f: Form)
       <div className="flex flex-col gap-1 border-t border-slate-200 pt-4">
         <span className="text-xs font-semibold text-slate-700">{t.hypTitle}</span>
         <span className="text-xs leading-relaxed text-slate-600">{t.hyp}</span>
+      </div>
+
+      <div role="note" className="flex gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+        <span aria-hidden="true" className="text-base leading-none">⚠</span>
+        <div className="flex flex-col gap-1">
+          <strong>{t.spallingTitle}</strong>
+          <span id="spalling-text">{more ? t.spallingLong : t.spallingShort}</span>
+          <button
+            type="button"
+            aria-expanded={more}
+            aria-controls="spalling-text"
+            onClick={() => setMore(!more)}
+            className="min-h-8 w-fit cursor-pointer border-0 bg-transparent p-0 text-left text-xs font-semibold text-amber-900 underline focus-visible:outline-2 focus-visible:outline-accent"
+          >{more ? t.spallingLess : t.spallingMore}</button>
+        </div>
       </div>
     </section>
   )

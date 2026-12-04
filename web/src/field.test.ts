@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { chainSegments, sampleT3 } from './field'
+import nodesCsv from './fixtures/cli_beam_nodes_60.csv?raw'
+import pointsCsv from './fixtures/cli_beam_points_60.csv?raw'
+import { parseCliCsv } from './fixtures/csv'
 
 describe('sampleT3', () => {
   it('is exact at the nodes', () => {
@@ -24,6 +27,20 @@ describe('sampleT3', () => {
       for (let i = 0; i <= nx; i++) frame[j * (nx + 1) + i] = f((i * b) / nx, (j * h) / ny)
     for (const [x, y] of [[0.77, 0.31], [1.6, 1.2], [0.2, 0.9]])
       expect(sampleT3(frame, nx, ny, b, h, x, y)).toBeCloseTo(f(x, y), 3)
+  })
+})
+
+describe('sampleT3 vs the CLI', () => {
+  // CLI nodes are printed with 3 decimals (±5e-4) and so are the CLI points (±5e-4):
+  // together with the f32 frame this stays well under 2e-3 °C.
+  it('matches the CLI interpolated points at 60 min (incl. off-node points)', () => {
+    const frame = Float32Array.from(parseCliCsv(nodesCsv).filter((r) => r.time === 60).map((r) => r.t))
+    const points = parseCliCsv(pointsCsv).filter((r) => r.time === 60)
+    expect(points.length).toBeGreaterThanOrEqual(20)
+    for (const p of points) {
+      const got = sampleT3(frame, 30, 60, 300, 600, p.x, p.y)
+      expect(Math.abs(got - p.t), `(${p.x}, ${p.y})`).toBeLessThan(2e-3)
+    }
   })
 })
 

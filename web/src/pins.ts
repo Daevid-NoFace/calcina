@@ -1,0 +1,42 @@
+/** A point of the section whose temperature history is plotted. Position in mm. */
+export interface Pin {
+  /** Unique among the current pins. */
+  id: number
+  /** Position from the left face [mm]. */
+  x: number
+  /** Position from the bottom face [mm]. */
+  y: number
+  /** 0..MAX_PINS-1: palette slot, stable for the pin's life. */
+  color: number
+  /** 1-based label number, stable for the pin's life. */
+  num: number
+}
+
+export const MAX_PINS = 3
+
+/**
+ * Adds a pin at (x, y) [mm]. With 3 pins already, the oldest is replaced. The new
+ * pin takes the free colour slot (the one the replaced/absent pins do not use) and
+ * the next number after the largest in use.
+ */
+export function addPin(pins: Pin[], x: number, y: number): Pin[] {
+  const kept = pins.length >= MAX_PINS ? pins.slice(1) : pins
+  const color = [0, 1, 2].find((c) => !kept.some((p) => p.color === c)) ?? 0
+  const id = pins.reduce((m, p) => Math.max(m, p.id), 0) + 1
+  const num = pins.reduce((m, p) => Math.max(m, p.num), 0) + 1
+  return [...kept, { id, x, y, color, num }]
+}
+
+/** Removes the pin with this id. */
+export const removePin = (pins: Pin[], id: number): Pin[] => pins.filter((p) => p.id !== id)
+
+/** Drops the pins outside a section of `b_mm` x `h_mm` (borders are inside). */
+export const dropOutside = (pins: Pin[], b_mm: number, h_mm: number): Pin[] =>
+  pins.filter((p) => p.x >= 0 && p.x <= b_mm && p.y >= 0 && p.y <= h_mm)
+
+/** Marker/line colours by `Pin.color` slot (white-outlined on the map, plain on the chart). */
+export const PIN_COLORS = ['#1d4ed8', '#15803d', '#7e22ce']
+
+/** Fills `{n}`, `{x}`, `{y}` of an i18n template; x and y are rounded to whole mm. */
+export const pinLabel = (tpl: string, p: Pin): string =>
+  tpl.replace('{n}', String(p.num)).replace('{x}', String(Math.round(p.x))).replace('{y}', String(Math.round(p.y)))

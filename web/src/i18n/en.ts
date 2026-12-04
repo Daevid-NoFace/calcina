@@ -1,8 +1,8 @@
 import type { es } from './es'
 
 export const en: typeof es = {
-  badge: 'Linear model · constant properties',
-  preview: 'Preview: radiation and EC2 properties arrive in upcoming versions.',
+  badge: 'EN 1992-1-2:2004 · validated: Annex A slab and beam',
+  badgeHref: 'https://github.com/Daevid-NoFace/pyrosec/blob/main/docs/validation/ec2_annex_a/README.md',
   langLabel: 'Language',
   section: 'Section',
   beamPreset: 'Beam · 3 faces',
@@ -15,7 +15,7 @@ export const en: typeof es = {
   clickHint: 'Click a face to expose or protect it.',
   duration: 'Duration',
   hypTitle: 'Calculation assumptions',
-  hyp: 'ISO 834 · h = 25 W/m²K exposed, 4 W/m²K unexposed (20 °C) · concrete k = 1.6 W/mK, ρ = 2300 kg/m³, c = 900 J/kgK · mesh ≈10 mm · Δt = 30 s',
+  hyp: 'ISO 834 · h = 25 W/m²K + radiation (ε = 0.7) on exposed faces; 4 W/m²K + radiation on unexposed faces (20 °C) · concrete EN 1992-1-2:2004 (lower-limit λ, cp with 1.5 % moisture, ρ(20) = 2300 kg/m³) · mesh ≈10 mm · Δt = 30 s',
   map: 'Temperature map',
   computing: 'Computing…',
   time: 'Time',
@@ -42,4 +42,23 @@ export const en: typeof es = {
   aria: 'Temperature map of the section',
   tmax: 'T max',
   tmin: 'T min',
+  spallingTitle: 'Spalling not modelled',
+  spallingShort: 'Pyrosec assumes no explosive spalling of the concrete.',
+  spallingLong:
+    'Pyrosec assumes no explosive spalling. Per EN 1992-1-2 §4.5.1(2) it is unlikely when the moisture content is < k % by weight (k = 3 recommended; see the National Annex); for exposure classes X0/XC1 it may be assumed satisfied (§4.5.1(3)). If it is not satisfied, it must be assessed separately. The moisture of the thermal calculation (1.5 %) is a different parameter: it only affects the specific heat.',
+  spallingMore: 'More',
+  spallingLess: 'Less',
+  ttTitle: 'Temperature over time',
+  ttTime: 'Time [min]',
+  ttTemp: 'Temperature [°C]',
+  ttGas: 'ISO 834 gas',
+  ttPoint: 'Point {n} (x = {x} mm, y = {y} mm)',
+  ttEmpty: 'Click the map to see how the temperature evolves at a point',
+  ttRemove: 'Remove point {n}',
+  ttLoadError: 'Could not load the chart. Reload the page.',
+  pinX: 'x [mm]',
+  pinY: 'y [mm]',
+  pinAdd: 'Add point',
+  pinOutside: 'The point must be inside the section.',
+  isoLegend: 'Isotherms',
 }

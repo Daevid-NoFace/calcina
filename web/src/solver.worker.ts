@@ -14,11 +14,9 @@ self.addEventListener('message', async (e: MessageEvent<SolverRequest>) => {
     const sim = simulate(b, h, faces.bottom, faces.top, faces.left, faces.right, duration)
     // Each getter copies; call it once.
     const frames = sim.frames
-    const iso = sim.iso
-    const isoOffsets = sim.iso_offsets
     const d500 = sim.d500
-    res = { id, ok: true, nx: sim.nx, ny: sim.ny, minutes: sim.minutes, frames, iso, isoOffsets, d500 }
-    transfer = [frames.buffer, iso.buffer, isoOffsets.buffer, d500.buffer]
+    res = { id, ok: true, nx: sim.nx, ny: sim.ny, minutes: sim.minutes, frames, d500 }
+    transfer = [frames.buffer, d500.buffer]
     sim.free()
   } catch (err) {
     res = { id, ok: false, error: err instanceof Error ? err.message : String(err) }

@@ -73,7 +73,7 @@ export function colorOf(t: number): number {
  * orientation. Each polyline is flat `[x,y,x,y,…]`; a closed loop repeats its
  * first point at the end.
  */
-export function chainSegments(flat: Float32Array, start: number, end: number): number[][] {
+export function chainSegments(flat: ArrayLike<number>, start: number, end: number): number[][] {
   const key = (x: number, y: number) => `${Math.round(x * 1e9)},${Math.round(y * 1e9)}`
   const count = Math.max(0, Math.floor((end - start) / 4))
   const at = new Map<string, number[]>()

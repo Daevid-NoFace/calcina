@@ -9,9 +9,11 @@
     "build": "pnpm build:wasm && tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "lint": "oxlint"
+    "lint": "oxlint",
+    "fixture": "cargo run --release -q -p pyrosec-cli -- --b 300 --h 600 --fire bottom,left,right --minutes 60 --every 60 --cell 10 --out src/fixtures/cli_beam_nodes_60.csv && cargo run --release -q -p pyrosec-cli -- --b 300 --h 600 --fire bottom,left,right --minutes 60 --every 60 --cell 10 --points '3.3,4.7;7.5,2.5;12.3,12.3;2,597;148.7,3.1;150,8.4;150,17.3;150,20.3;150,22.7;150,25.1;120.4,21.7;61.3,23.9;21.7,150.2;27.1,40.3;45.5,45.5;90,250.5;150,300;30.5,300.2;270.9,401.3;300,0.5' --out src/fixtures/cli_beam_points_60.csv && cargo test -q -p pyrosec-wasm write_web_fixtures -- --ignored"
   },
   "dependencies": {
+    "echarts": "^6.1.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

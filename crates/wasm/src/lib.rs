@@ -11,7 +11,7 @@ use wasm_bindgen::prelude::*;
 
 /// Target mesh cell size [m]; the actual size is `b / round(b / CELL)`, so ≈10 mm.
 const CELL: f64 = 0.01;
-/// Isotherm level reported to the UI [°C].
+/// Isotherm level used for `d500` [°C].
 const ISO_LEVEL: f64 = 500.0;
 
 /// Result of a simulation. Field data is nodal temperatures [°C] as f32, minute-major.
@@ -21,8 +21,6 @@ pub struct Simulation {
     ny: usize,
     minutes: usize,
     frames: Vec<f32>,
-    iso: Vec<f32>,
-    iso_offsets: Vec<u32>,
     d500: Vec<f32>,
 }
 
@@ -53,24 +51,6 @@ impl Simulation {
     #[wasm_bindgen(getter)]
     pub fn frames(&self) -> Vec<f32> {
         self.frames.clone()
-    }
-
-    /// 500 °C isotherm segments [m], flattened `[x1, y1, x2, y2, ...]` for all frames.
-    ///
-    /// Each call copies the whole buffer into a new JS typed array: call it once
-    /// from JS and keep the result.
-    #[wasm_bindgen(getter)]
-    pub fn iso(&self) -> Vec<f32> {
-        self.iso.clone()
-    }
-
-    /// `minutes + 2` start indices into `iso` (f32 units); the last equals `iso.len()`.
-    ///
-    /// Each call copies the whole buffer into a new JS typed array: call it once
-    /// from JS and keep the result.
-    #[wasm_bindgen(getter)]
-    pub fn iso_offsets(&self) -> Vec<u32> {
-        self.iso_offsets.clone()
     }
 
     /// Depth [mm] of the 500 °C isotherm per frame (see [`run`]).
@@ -161,17 +141,11 @@ pub fn run(
     let minutes = duration_min as usize;
     let n_nodes = mesh.nodes.len();
     let mut frames: Vec<f32> = Vec::with_capacity((minutes + 1) * n_nodes);
-    let mut iso: Vec<f32> = Vec::new();
-    let mut iso_offsets: Vec<u32> = Vec::with_capacity(minutes + 2);
     let mut d500: Vec<f32> = Vec::with_capacity(minutes + 1);
 
     let mut record = |field: &[f64]| {
         frames.extend(field.iter().map(|&t| t as f32));
-        iso_offsets.push(iso.len() as u32);
         let segs = isotherm(&mesh, field, ISO_LEVEL);
-        for [[x1, y1], [x2, y2]] in &segs {
-            iso.extend([*x1 as f32, *y1 as f32, *x2 as f32, *y2 as f32]);
-        }
         let d = if bottom {
             min_y_on_axis(&segs, w / 2.0).map_or(f32::NAN, |y| (y * 1000.0) as f32)
         } else {
@@ -195,15 +169,12 @@ pub fn run(
         },
     )
     .map_err(|e| e.to_string())?;
-    iso_offsets.push(iso.len() as u32);
 
     Ok(Simulation {
         nx,
         ny,
         minutes,
         frames,
-        iso,
-        iso_offsets,
         d500,
     })
 }
@@ -225,9 +196,6 @@ pub fn simulate(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pyrosec_core::fire::Gas;
-    use pyrosec_core::mesh::{Face, Mesh};
-    use pyrosec_core::thermal2d::Boundary;
 
     fn beam(duration: u32) -> Simulation {
         run(300.0, 500.0, true, false, true, true, duration).unwrap()
@@ -244,39 +212,42 @@ mod tests {
         assert_eq!(s.minutes, 120);
         assert_eq!(s.frames.len(), 121 * n);
         assert!(s.frames[..n].iter().all(|&t| t == 20.0));
-        assert_eq!(s.iso_offsets.len(), 122);
-        assert!(s.iso_offsets.windows(2).all(|w| w[0] <= w[1]));
-        assert_eq!(*s.iso_offsets.last().unwrap() as usize, s.iso.len());
     }
 
     #[test]
-    fn frame_matches_independent_solve() {
-        let s = beam(120);
-        let n = n_nodes(&s);
-        let mesh = Mesh::rectangle(0.3, 0.5, 30, 50);
-        let exposed = Boundary::Convection {
-            h: 25.0,
-            emissivity: 0.7,
-            gas: Gas::Iso834,
+    fn frame_matches_core_solve() {
+        let s = run(300.0, 600.0, true, false, true, true, 120).unwrap();
+        let section = RectSection {
+            b: 0.3,
+            h: 0.6,
+            bottom: Exposure::Fire,
+            right: Exposure::Fire,
+            top: Exposure::Ambient,
+            left: Exposure::Fire,
         };
-        let cold = Boundary::Convection {
-            h: 4.0,
-            emissivity: 0.7,
-            gas: Gas::Constant(20.0),
+        let mesh = section.mesh(CELL);
+        let n = mesh.nodes.len();
+        assert_eq!(n, n_nodes(&s));
+        let close = |minute: usize, field: &[f64]| {
+            for (a, b) in s.frames[minute * n..(minute + 1) * n].iter().zip(field) {
+                assert!((*a as f64 - b).abs() < 1e-3, "minute {minute}: {a} vs {b}");
+            }
         };
-        let bcs = [
-            (Face::Bottom, exposed),
-            (Face::Top, cold),
-            (Face::Left, exposed),
-            (Face::Right, exposed),
-        ];
-        let m = 30;
-        let reference = solve(&mesh, &DEFAULT_CONCRETE, 20.0, &bcs, 30.0, 2 * m, |_, _| {})
-            .unwrap()
-            .t;
-        for (a, b) in s.frames[m * n..(m + 1) * n].iter().zip(&reference) {
-            assert!((*a as f64 - b).abs() < 1e-3, "{a} vs {b}");
-        }
+        close(0, &vec![T_INITIAL; n]);
+        solve(
+            &mesh,
+            &DEFAULT_CONCRETE,
+            T_INITIAL,
+            &section.boundaries(),
+            DT,
+            240,
+            |step, field| {
+                if step % 2 == 0 {
+                    close(step / 2, field);
+                }
+            },
+        )
+        .unwrap();
     }
 
     #[test]
@@ -385,5 +356,57 @@ mod tests {
             [true, false, true, true],
             120,
         );
+    }
+
+    /// Regenerates `web/src/fixtures/core_iso500_60.json`: the core 500 °C isotherm of
+    /// the 300 x 600 mm beam (bottom, left, right exposed) after 60 min.
+    ///
+    /// The field is rounded to 3 decimals first, exactly like the CLI CSV
+    /// (`cli_beam_nodes_60.csv`), so the web tests can feed the same numbers to the
+    /// TypeScript port. Run with `pnpm fixture` (from `web/`) or
+    /// `cargo test -p pyrosec-wasm write_web_fixtures -- --ignored`.
+    #[test]
+    #[ignore]
+    fn write_web_fixtures() {
+        let section = RectSection {
+            b: 0.3,
+            h: 0.6,
+            bottom: Exposure::Fire,
+            right: Exposure::Fire,
+            top: Exposure::Ambient,
+            left: Exposure::Fire,
+        };
+        let mesh = section.mesh(CELL);
+        let mut field = Vec::new();
+        solve(
+            &mesh,
+            &DEFAULT_CONCRETE,
+            T_INITIAL,
+            &section.boundaries(),
+            DT,
+            120,
+            |step, t| {
+                if step == 120 {
+                    field = t
+                        .iter()
+                        .map(|v| format!("{v:.3}").parse().unwrap())
+                        .collect();
+                }
+            },
+        )
+        .unwrap();
+        let segs: Vec<String> = isotherm(&mesh, &field, ISO_LEVEL)
+            .iter()
+            .map(|[[x1, y1], [x2, y2]]| format!("[{x1},{y1},{x2},{y2}]"))
+            .collect();
+        let json = format!(
+            "{{\"level\":{ISO_LEVEL},\"segments\":[{}]}}\n",
+            segs.join(",")
+        );
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../web/src/fixtures/core_iso500_60.json"
+        );
+        std::fs::write(path, json).unwrap();
     }
 }
