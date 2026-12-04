@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M1 step 11, release v0.1.0 (`PYRO-11`).
+**Current step:** M1 done (v0.1.0 released). Next: plan M2 (section builder).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -15,7 +15,7 @@ when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
       (31 nodes), 0.60 °C (61 nodes), convergence ratio 4.00
 - [x] GitHub Actions CI: fmt, clippy `-D warnings`, test
 
-## M1: Fire Lab (~3 months, first public release)
+## M1: Fire Lab (done, v0.1.0)
 
 Rectangular section, ISO 834 fire, 2D FEM (T3, lumped mass, backward Euler,
 Picard), an animated heat map in the browser, and validation against EC2
@@ -152,13 +152,13 @@ is one commit; commits require the maintainer's permission.
     form), collision-aware isotherm labels, spalling note citing EN 1992-1-2
     §4.5.1. ECharts loads lazily in its own chunk (510 kB, 172 kB gzip); the
     initial JS is 249 kB (79 kB gzip).
-11. [ ] **Release v0.1.0.** Hosting, deploy from CI, README with validation
+11. [x] **Release v0.1.0.** Hosting, deploy from CI, README with validation
     summary, PR `develop` → `main`, tag.
     Check: public URL works; CI green on `main`.
-    Status: hosting is GitHub Pages at https://daevid-noface.github.io/pyrosec/;
-    the `deploy` job in CI publishes `web/dist` on push to `main` (after `check`
-    and `web` pass); README and CHANGELOG written. Tag and GitHub Release after
-    the merge to `main`.
+    Status (done): PR #2 merged; CI green on `main` (`check`, `web`, `deploy`).
+    Live at https://daevid-noface.github.io/pyrosec/ (GitHub Pages; the `deploy`
+    job publishes the tested `web/dist` on push to `main`). Tag `v0.1.0` and its
+    GitHub Release, notes from `CHANGELOG.md`.
 
 ## Later milestones
 
