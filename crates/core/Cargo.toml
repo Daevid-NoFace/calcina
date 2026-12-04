@@ -5,6 +5,7 @@ edition = "2024"
 license = "AGPL-3.0-or-later"
 
 [dependencies]
+faer = { version = "0.24", default-features = false, features = ["std", "sparse-linalg"] }
 
 [dev-dependencies]
 libm = "0.2.16"

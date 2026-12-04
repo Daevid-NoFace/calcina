@@ -1,0 +1,18 @@
+[package]
+name = "pyrosec-cli"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+
+[lib]
+name = "pyrosec_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pyrosec"
+path = "src/main.rs"
+
+[dependencies]
+pyrosec-core = { path = "../core" }
+# Argument parsing with --help and typed validation.
+clap = { version = "4", features = ["derive"] }

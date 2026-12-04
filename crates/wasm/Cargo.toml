@@ -1,0 +1,12 @@
+[package]
+name = "pyrosec-wasm"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyrosec-core = { path = "../core" }
+wasm-bindgen = "=0.2.130"

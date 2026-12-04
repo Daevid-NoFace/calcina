@@ -1,0 +1,55 @@
+# EN 1992-1-2:2004 Annex A, Figures A.7 (R60, R90) and A.8 (R120), page 67: beam h x b = 600 x 300, three faces exposed.
+# Quarter-section figure: x_mm = distance from side face, y_mm = distance from bottom face, symmetry axis at x = 150.
+# Each row: a point where the isotherm iso_c crosses a scan line. Digitized by Pyrosec at 300 dpi; position uncertainty about +/-0.5 mm (+/-1 mm for R120, light print, and rows marked visual).
+# Points closer than 5 mm to a surface are excluded.
+# Correction: the three corner-zone rows (y = 50 mm, R120) were first assigned one isotherm too low (600/500/400 C); corrected to 700/600/500 C after a 500 dpi visual re-check of Figure A.8 (the curve labels sit on top of the curves). Positions unchanged; rows marked visual-recheck. A later blind re-read confirmed the corrected assignment (see README, provenance note).
+time_min,x_mm,y_mm,iso_c,note
+60,9.5,250,700,scan
+60,14.7,250,600,scan
+60,21.5,250,500,scan
+60,29.3,250,400,scan
+60,40.3,250,300,scan
+60,55.1,250,200,scan
+60,80.6,250,100,scan
+90,8.2,250,800,scan
+90,14.2,250,700,scan
+90,21.1,250,600,scan
+90,29.8,250,500,scan
+90,39.2,250,400,scan
+90,53.1,250,300,scan
+90,71.0,250,200,scan
+90,104.4,250,100,scan
+120,6.4,250,900,scan
+120,11.8,250,800,scan
+120,18.3,250,700,scan
+120,25.6,250,600,scan
+120,34.9,250,500,visual
+120,45.5,250,400,scan
+120,59.9,250,300,scan
+120,79.9,250,200,scan
+60,130,9.0,700,scan
+60,130,15.1,600,scan
+60,130,22.0,500,scan
+60,130,29.9,400,scan
+60,130,41.1,300,scan
+60,130,56.6,200,scan
+60,130,85.5,100,scan
+90,130,9.5,800,scan
+90,130,15.2,700,scan
+90,130,23.2,600,scan
+90,130,31.7,500,scan
+90,130,41.9,400,scan
+90,130,56.9,300,scan
+90,130,77.8,200,scan
+90,130,126.0,100,scan
+120,130,8.2,900,visual
+120,130,14.6,800,visual
+120,130,21.7,700,visual
+120,130,30.6,600,visual
+120,130,41.0,500,visual
+120,130,54.2,400,visual
+120,130,72.3,300,visual
+120,130,99.5,200,visual
+120,34.2,50,700,visual-recheck
+120,48.8,50,600,visual-recheck
+120,77.6,50,500,visual-recheck

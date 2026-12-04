@@ -1,0 +1,22 @@
+# Changelog
+
+All notable changes to this project are documented here, following
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [0.1.0] - 2026-12-04
+
+### Added
+
+- 1D transient solver (finite differences, backward Euler), validated against
+  the erfc solution; GitHub Actions CI.
+- Structured T3 mesh and 2D FEM backward Euler with `faer` sparse Cholesky.
+- Convection and radiation boundaries with Picard iteration; ISO 834 curve.
+- EN 1992-1-2:2004 thermal properties (moisture peak, lower-limit
+  conductivity) and maximum temperature per node.
+- Validation against EN 1992-1-2 Annex A slab and beam profiles.
+- `pyrosec` CLI with CSV export.
+- Web Fire Lab: WASM solver in a Web Worker, heat map, isotherms, T-t chart at
+  pinned points, ES/EN interface, spalling note.
+- Deploy of the web app to GitHub Pages from CI on pushes to `main`.
+
+[0.1.0]: https://github.com/Daevid-NoFace/pyrosec/releases/tag/v0.1.0
