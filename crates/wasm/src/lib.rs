@@ -6,8 +6,8 @@
 
 use pyrosec_core::contour::isotherm;
 use pyrosec_core::fire::Gas;
-use pyrosec_core::material::Material;
 use pyrosec_core::mesh::{Face, Mesh};
+use pyrosec_core::standards::ec2_2004::Ec2Concrete;
 use pyrosec_core::thermal2d::{Boundary, solve};
 use wasm_bindgen::prelude::*;
 
@@ -15,11 +15,10 @@ use wasm_bindgen::prelude::*;
 const CELL_MM: f64 = 10.0;
 /// Time step [s].
 const DT: f64 = 30.0;
-/// Concrete properties: k [W/(m·K)], rho [kg/m³], cp [J/(kg·K)].
-const CONCRETE: Material = Material {
-    k: 1.6,
-    rho: 2300.0,
-    cp: 900.0,
+/// Concrete: EN 1992-1-2:2004 properties, moisture 1.5 % by weight, 2300 kg/m³ at 20 °C.
+const CONCRETE: Ec2Concrete = Ec2Concrete {
+    moisture: 1.5,
+    rho_20: 2300.0,
 };
 /// Initial temperature [°C].
 const T_INITIAL: f64 = 20.0;
@@ -125,8 +124,8 @@ fn min_y_on_axis(segs: &[[[f64; 2]; 2]], xm: f64) -> Option<f64> {
 /// Runs the simulation (plain Rust; [`simulate`] wraps it for JS).
 ///
 /// Section `b_mm` x `h_mm` [mm] (each in 100..=2000), cells of ≈10 mm
-/// (`nx = round(b_mm / 10)`, so the cell size is `b_mm / nx`), concrete
-/// k = 1.6 W/(m·K), rho = 2300 kg/m³, cp = 900 J/(kg·K), initial 20 °C.
+/// (`nx = round(b_mm / 10)`, so the cell size is `b_mm / nx`), EN 1992-1-2
+/// concrete (u = 1.5 %, 2300 kg/m³ at 20 °C, lower-limit conductivity), initial 20 °C.
 /// Exposed faces: ISO 834 with h = 25 W/(m²·K) and ε = 0.7; others: 20 °C with
 /// h = 4 W/(m²·K) and ε = 0.7 (convection plus radiation, Picard iteration).
 /// Time step 30 s, `duration_min` in 15..=240; one frame per minute plus the
@@ -298,7 +297,9 @@ mod tests {
             (Face::Right, exposed),
         ];
         let m = 30;
-        let reference = solve(&mesh, &CONCRETE, 20.0, &bcs, 30.0, 2 * m, |_, _| {}).unwrap();
+        let reference = solve(&mesh, &CONCRETE, 20.0, &bcs, 30.0, 2 * m, |_, _| {})
+            .unwrap()
+            .t;
         for (a, b) in s.frames[m * n..(m + 1) * n].iter().zip(&reference) {
             assert!((*a as f64 - b).abs() < 1e-3, "{a} vs {b}");
         }
@@ -308,11 +309,19 @@ mod tests {
     fn d500_grows_with_time() {
         let s = beam(120);
         assert!(s.d500[0].is_nan());
-        // With radiation (ε = 0.7) the bottom surface reaches 500 °C at minute 14
-        // (without radiation it was minute 66). Measured d500 [mm]: 36.8 at
-        // 60 min, 58.9 at 90 min, 86.5 at 120 min (before radiation: -, 12.6, 29.9).
+        // EC2 concrete (u = 1.5 %, lower-limit conductivity) with radiation (ε = 0.7):
+        // the bottom surface reaches 500 °C at minute 12 (constant k = 1.6, cp = 900:
+        // minute 14; no radiation: 66). Measured d500 [mm] at 60 / 90 / 120 min:
+        // 21.56 / 30.78 / 39.91 (constant properties: 36.8 / 58.9 / 86.5).
         assert!(s.d500[10].is_nan());
-        assert!(s.d500[30].is_finite());
+        assert!(s.d500[12].is_finite());
+        for (min, want) in [(60, 21.56), (90, 30.78), (120, 39.91)] {
+            assert!(
+                (s.d500[min] - want).abs() < 0.5,
+                "d500[{min}] = {}",
+                s.d500[min]
+            );
+        }
         let finite: Vec<f32> = s.d500.iter().copied().filter(|d| d.is_finite()).collect();
         assert!(finite.windows(2).all(|w| w[0] <= w[1]), "{finite:?}");
     }

@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M1 step 7, EC2 thermal properties + T_max per node (`PYRO-7`).
+**Current step:** M1 step 8, EC2 Annex A validation (`PYRO-8`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -91,12 +91,31 @@ is one commit; commits require the maintainer's permission.
    because generic faer code is monomorphized in our crate). Before radiation it
    was ≈ 40 ms (release). The beam's 500 °C isotherm now reaches the bottom face
    at minute 14 (was 66); d500 at 120 min is 86.5 mm (was 29.9).
-7. [ ] **EC2 thermal properties + T_max per node** (`standards/ec2_2004.rs`).
+7. [x] **EC2 thermal properties + T_max per node** (`standards/ec2_2004.rs`).
    Density, specific heat with the moisture peak, lower-limit conductivity
    (EN 1992-1-2:2004 §3.3). Outside 20–1200 °C, hold the end value.
    Check: values at limits and breakpoints from the standard text; continuity
    where the standard is continuous; dt sensitivity across the moisture peak;
    Picard converges with variable properties; T_max never decreases.
+   Done: `Thermal` trait (`k`, `rho`, `cp` at T, `is_constant`) implemented by
+   `Material` and `standards::ec2_2004::Ec2Concrete { moisture, rho_20 }`.
+   Capacity is the enthalpy secant (H tabulated every 1 °C, cell-midpoint rule: exact for the cp jump at 100 °C), so a
+   node crossing the moisture peak takes its latent energy whatever dt is;
+   conductivity is evaluated per element at the mean nodal temperature. Every
+   Picard iteration rewrites all matrix values in place (same sparsity, symbolic
+   analysis reused). `solve` returns `Solution { t, t_max }`. The §3.3.2(2) moisture
+   branch applies to every u, u = 0 included (cp_peak = 900): cp is continuous in
+   u and differs from the dry curve of §3.3.2(1) by at most 15 J/(kg·K) between
+   100 and 200 °C.
+   Measured: dt sensitivity (strip, ISO 834, h 25, ε 0.7, u = 3 %, 30 min, dt
+   60/30/15 s): at 40 mm 141.19 / 140.37 / 139.93 °C (differences 0.82 and 0.44,
+   ratio 1.85); at 20 mm 331.42 / 331.31 / 331.22 °C (0.11 and 0.084, ratio 1.34,
+   thin peak layer not yet asymptotic). Wetter concrete: 331.3 °C (u = 3) vs
+   356.4 °C (u = 0) at 20 mm. Picard: at most 8 iterations per step in the app
+   case (was 5 with constant properties); wall time 0.71 s dev.
+   Beam d500 (300×500, 3 faces, u = 1.5 %): 21.6 / 30.8 / 39.9 mm at 60 / 90 /
+   120 min (constant properties: 36.8 / 58.9 / 86.5); surface reaches 500 °C at
+   minute 12 (was 14).
 8. [ ] **EC2 Annex A validation** (slab + beam). Figure numbers, moisture and
    face conditions taken from the standard text, not from memory. Document
    source, digitization uncertainty, mesh, dt, measured error and refinement
