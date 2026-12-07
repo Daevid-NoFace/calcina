@@ -5,7 +5,8 @@
 //! Lengths are in metres [m] unless a name says `_mm`, temperatures in °C.
 
 use calcina_core::contour::isotherm;
-use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, RectSection, T_INITIAL};
+use calcina_core::mesh::face;
+use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, Section, T_INITIAL};
 use calcina_core::thermal2d::solve;
 use wasm_bindgen::prelude::*;
 
@@ -126,16 +127,21 @@ pub fn run(
             Exposure::Ambient
         }
     };
-    let section = RectSection {
-        b: w,
-        h: h_mm / 1000.0,
-        bottom: fire_if(bottom),
-        right: fire_if(right),
-        top: fire_if(top),
-        left: fire_if(left),
-    };
+    let mut edges = Section::rect(w, h_mm / 1000.0)
+        .map_err(|e| e.to_string())?
+        .edges()
+        .to_vec();
+    for (i, on) in [
+        (face::BOTTOM, bottom),
+        (face::RIGHT, right),
+        (face::TOP, top),
+        (face::LEFT, left),
+    ] {
+        edges[i].exposure = fire_if(on);
+    }
+    let section = Section::new(edges).map_err(|e| e.to_string())?;
     let (nx, ny) = section.cells(CELL);
-    let mesh = section.mesh(CELL);
+    let mesh = section.mesh(CELL).map_err(|e| e.to_string())?;
     let bcs = section.boundaries();
 
     let minutes = duration_min as usize;
@@ -217,15 +223,8 @@ mod tests {
     #[test]
     fn frame_matches_core_solve() {
         let s = run(300.0, 600.0, true, false, true, true, 120).unwrap();
-        let section = RectSection {
-            b: 0.3,
-            h: 0.6,
-            bottom: Exposure::Fire,
-            right: Exposure::Fire,
-            top: Exposure::Ambient,
-            left: Exposure::Fire,
-        };
-        let mesh = section.mesh(CELL);
+        let section = Section::rect(0.3, 0.6).unwrap();
+        let mesh = section.mesh(CELL).unwrap();
         let n = mesh.nodes.len();
         assert_eq!(n, n_nodes(&s));
         let close = |minute: usize, field: &[f64]| {
@@ -368,15 +367,8 @@ mod tests {
     #[test]
     #[ignore]
     fn write_web_fixtures() {
-        let section = RectSection {
-            b: 0.3,
-            h: 0.6,
-            bottom: Exposure::Fire,
-            right: Exposure::Fire,
-            top: Exposure::Ambient,
-            left: Exposure::Fire,
-        };
-        let mesh = section.mesh(CELL);
+        let section = Section::rect(0.3, 0.6).unwrap();
+        let mesh = section.mesh(CELL).unwrap();
         let mut field = Vec::new();
         solve(
             &mesh,

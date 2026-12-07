@@ -5,7 +5,8 @@
 //! internally everything is SI. Temperatures are in °C. User input is validated
 //! here, before the core (which panics on invalid input) is called.
 
-use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, RectSection, T_INITIAL};
+use calcina_core::mesh::face;
+use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, Section, T_INITIAL};
 use calcina_core::thermal2d::{Solution, solve};
 use clap::{Parser, ValueEnum};
 use std::error::Error;
@@ -63,13 +64,13 @@ pub struct Args {
 }
 
 /// Exposure of each face from the two face lists; fails if a face is in both.
-fn exposures(args: &Args) -> Result<RectSection, String> {
+fn exposures(args: &Args) -> Result<Section, String> {
     let mut e = [Exposure::Ambient; 4];
     let idx = |f: FaceArg| match f {
-        FaceArg::Bottom => 0,
-        FaceArg::Right => 1,
-        FaceArg::Top => 2,
-        FaceArg::Left => 3,
+        FaceArg::Bottom => face::BOTTOM,
+        FaceArg::Right => face::RIGHT,
+        FaceArg::Top => face::TOP,
+        FaceArg::Left => face::LEFT,
     };
     for &f in &args.fire {
         e[idx(f)] = Exposure::Fire;
@@ -80,14 +81,12 @@ fn exposures(args: &Args) -> Result<RectSection, String> {
         }
         e[idx(f)] = Exposure::Adiabatic;
     }
-    Ok(RectSection {
-        b: args.b / 1000.0,
-        h: args.h / 1000.0,
-        bottom: e[0],
-        right: e[1],
-        top: e[2],
-        left: e[3],
-    })
+    let rect = Section::rect(args.b / 1000.0, args.h / 1000.0).map_err(|e| e.to_string())?;
+    let mut edges = rect.edges().to_vec();
+    for (edge, exposure) in edges.iter_mut().zip(e) {
+        edge.exposure = exposure;
+    }
+    Section::new(edges).map_err(|e| e.to_string())
 }
 
 /// Parses `"x,y;x,y"` [mm] into points [m]; every point must lie inside the section.
@@ -118,7 +117,7 @@ const MAX_NODES: f64 = 1_000_000.0;
 /// Longest fire accepted [min] (24 h).
 const MAX_MINUTES: u32 = 1440;
 
-type Validated = (RectSection, Option<Vec<[f64; 2]>>);
+type Validated = (Section, Option<Vec<[f64; 2]>>);
 
 /// Validates the arguments; returns the section and the points [m] (if any).
 fn validate(args: &Args) -> Result<Validated, String> {
@@ -156,7 +155,7 @@ fn validate(args: &Args) -> Result<Validated, String> {
     let points = args
         .points
         .as_deref()
-        .map(|s| parse_points(s, section.b, section.h))
+        .map(|s| parse_points(s, args.b / 1000.0, args.h / 1000.0))
         .transpose()?;
     Ok((section, points))
 }
@@ -168,7 +167,7 @@ fn validate(args: &Args) -> Result<Validated, String> {
 fn write_csv<W: Write>(args: &Args, out: &mut W) -> Result<(Solution, Vec<f64>), Box<dyn Error>> {
     let (section, points) = validate(args)?;
     let cell = args.cell / 1000.0;
-    let mesh = section.mesh(cell);
+    let mesh = section.mesh(cell)?;
     let bcs = section.boundaries();
 
     let names = |v: &[FaceArg]| {
@@ -300,10 +299,11 @@ mod tests {
     fn face_lists_parse() {
         let a = with(&["--fire", "bottom,left", "--adiabatic", "right"]);
         let s = validate(&a).unwrap().0;
-        assert_eq!(s.bottom, Exposure::Fire);
-        assert_eq!(s.left, Exposure::Fire);
-        assert_eq!(s.right, Exposure::Adiabatic);
-        assert_eq!(s.top, Exposure::Ambient);
+        let x = |i: usize| s.edges()[i].exposure;
+        assert_eq!(x(face::BOTTOM), Exposure::Fire);
+        assert_eq!(x(face::LEFT), Exposure::Fire);
+        assert_eq!(x(face::RIGHT), Exposure::Adiabatic);
+        assert_eq!(x(face::TOP), Exposure::Ambient);
     }
 
     #[test]

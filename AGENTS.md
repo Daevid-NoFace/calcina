@@ -39,7 +39,7 @@ crates/core/          calcina-core: solvers + standards (pure Rust, no I/O)
   src/thermal2d.rs    2D transient FEM solver (conduction, fixed and convective faces)
   src/contour.rs      isotherm extraction (marching triangles)
   src/fire.rs         gas temperature curves (ISO 834, constant)
-  src/section.rs      RectSection: per-face exposure -> mesh, boundaries, interpolation; shared constants
+  src/section.rs      Section: orthogonal polygon with per-edge exposure, templates; shared constants
   src/standards/      code material laws: ec2_2004.rs (EN 1992-1-2 concrete)
   tests/annex_a.rs    integration test: validation against EN 1992-1-2 Annex A
 crates/cli/           calcina-cli: native CLI (`calcina` binary), CSV output

@@ -4,7 +4,8 @@
 //! Reference data: `docs/validation/ec2_annex_a/` (see its README).
 //! Acceptance rule: |T_solver - T_ref| <= max(5 % of T_ref, 25 C) at every point.
 
-use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, RectSection, T_INITIAL};
+use calcina_core::mesh::face;
+use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, Section, T_INITIAL};
 use calcina_core::thermal2d::solve;
 
 const SLAB_CSV: &str = include_str!("../../../docs/validation/ec2_annex_a/slab_200.csv");
@@ -41,13 +42,13 @@ fn rows(csv: &str) -> Vec<Vec<&str>> {
 
 /// Runs the solver for `minutes` and returns the field at each of `capture` minutes.
 fn run(
-    section: &RectSection,
+    section: &Section,
     cell: f64,
     dt: f64,
     minutes: usize,
     capture: &[usize],
 ) -> Vec<(usize, Vec<f64>)> {
-    let mesh = section.mesh(cell);
+    let mesh = section.mesh(cell).unwrap();
     let steps = (minutes as f64 * 60.0 / dt).round() as usize;
     let mut out = Vec::new();
     solve(
@@ -72,14 +73,7 @@ fn run(
 
 /// Slab strip 10 mm wide, 200 mm deep, fire below, laterally adiabatic.
 fn slab_points() -> Vec<Point> {
-    let section = RectSection {
-        b: 0.01,
-        h: 0.2,
-        bottom: Exposure::Fire,
-        right: Exposure::Adiabatic,
-        top: Exposure::Ambient,
-        left: Exposure::Adiabatic,
-    };
+    let section = Section::slab(0.2).unwrap();
     let cell = 0.002;
     let fields = run(&section, cell, DT, 240, &[30, 60, 90, 120, 180, 240]);
     rows(SLAB_CSV)
@@ -99,14 +93,9 @@ fn slab_points() -> Vec<Point> {
 
 /// Beam half section (symmetry plane on the right), `nx` x `ny` cells, time step `dt` [s].
 fn beam_points(nx: usize, ny: usize, dt: f64) -> Vec<Point> {
-    let section = RectSection {
-        b: 0.15,
-        h: 0.6,
-        bottom: Exposure::Fire,
-        right: Exposure::Adiabatic,
-        top: Exposure::Ambient,
-        left: Exposure::Fire,
-    };
+    let mut edges = Section::rect(0.15, 0.6).unwrap().edges().to_vec();
+    edges[face::RIGHT].exposure = Exposure::Adiabatic;
+    let section = Section::new(edges).unwrap();
     let cell = 0.15 / nx as f64;
     assert_eq!(section.cells(cell), (nx, ny));
     let fields = run(&section, cell, dt, 120, &[60, 90, 120]);

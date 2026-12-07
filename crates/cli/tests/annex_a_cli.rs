@@ -1,7 +1,8 @@
 //! End-to-end tests of the `calcina` binary: it must reproduce the EN 1992-1-2
 //! Annex A cases (rule: |ΔT| <= max(5 %, 25 °C)) and agree with the core solver.
 
-use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, RectSection, T_INITIAL};
+use calcina_core::mesh::face;
+use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, Section, T_INITIAL};
 use calcina_core::thermal2d::solve;
 use std::process::{Command, Output};
 
@@ -47,11 +48,11 @@ fn data_rows(csv: &str) -> Vec<Vec<&str>> {
 }
 
 /// Core solve on `section`; returns (minute, field) for each of `minutes`.
-fn core_fields(section: &RectSection, cell: f64, minutes: &[usize]) -> Vec<(usize, Vec<f64>)> {
+fn core_fields(section: &Section, cell: f64, minutes: &[usize]) -> Vec<(usize, Vec<f64>)> {
     let last = *minutes.iter().max().unwrap();
     let mut out = Vec::new();
     solve(
-        &section.mesh(cell),
+        &section.mesh(cell).unwrap(),
         &DEFAULT_CONCRETE,
         T_INITIAL,
         &section.boundaries(),
@@ -68,7 +69,7 @@ fn core_fields(section: &RectSection, cell: f64, minutes: &[usize]) -> Vec<(usiz
 }
 
 /// Checks CLI rows against Annex A references `(minute, x_mm, y_mm, ref)` and the core solve.
-fn check(rows: &[[f64; 5]], refs: &[(usize, f64, f64, f64)], section: &RectSection, cell: f64) {
+fn check(rows: &[[f64; 5]], refs: &[(usize, f64, f64, f64)], section: &Section, cell: f64) {
     let minutes: Vec<usize> = refs.iter().map(|r| r.0).collect();
     let fields = core_fields(section, cell, &minutes);
     for &(min, x, y, reference) in refs {
@@ -94,14 +95,7 @@ fn check(rows: &[[f64; 5]], refs: &[(usize, f64, f64, f64)], section: &RectSecti
 
 #[test]
 fn cli_reproduces_annex_a_slab() {
-    let section = RectSection {
-        b: 0.01,
-        h: 0.2,
-        bottom: Exposure::Fire,
-        right: Exposure::Adiabatic,
-        top: Exposure::Ambient,
-        left: Exposure::Adiabatic,
-    };
+    let section = Section::slab(0.2).unwrap();
     let refs: Vec<(usize, f64, f64, f64)> = data_rows(SLAB_CSV)
         .iter()
         .map(|r| {
@@ -144,14 +138,9 @@ fn cli_reproduces_annex_a_slab() {
 
 #[test]
 fn cli_reproduces_annex_a_beam() {
-    let section = RectSection {
-        b: 0.15,
-        h: 0.6,
-        bottom: Exposure::Fire,
-        right: Exposure::Adiabatic,
-        top: Exposure::Ambient,
-        left: Exposure::Fire,
-    };
+    let mut edges = Section::rect(0.15, 0.6).unwrap().edges().to_vec();
+    edges[face::RIGHT].exposure = Exposure::Adiabatic;
+    let section = Section::new(edges).unwrap();
     let refs: Vec<(usize, f64, f64, f64)> = data_rows(BEAM_CSV)
         .iter()
         .map(|r| {

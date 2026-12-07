@@ -11,6 +11,7 @@ All notable changes to this project are documented here, following
 
 ### Changed
 
+- Core: `RectSection` is replaced by `Section`, an orthogonal polygon with an exposure per edge (templates rectangle, slab, T and I; typed `SectionError`). Results unchanged; only rectangles can be meshed until M2.3.
 - UI font is IBM Plex Sans (was Inter); the T–t chart uses the page font.
 - Renamed the project from Pyrosec to Calcina (name clash with Promat PYROSEC® fire-rated glass). Crates are now `calcina-core`, `calcina-cli`, `calcina-wasm`; the binary is `calcina`; the web app moves to /calcina/.
 

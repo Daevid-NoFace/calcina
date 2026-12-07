@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M2 step 2, section model (`PYRO-13`).
+**Current step:** M2 step 3, clipped-grid mesher (`PYRO-14`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -174,11 +174,23 @@ automatic cell size; SVG + form builder (no Konva until M6).
    UI font: IBM Plex Sans (the only shortlisted family with basic Greek, ² and ≤/≥ on Google Fonts).
    Logo: "beam under slab with isotherm bands"; the light palette is one inferno step darker for contrast (`#d97706`, 3.19:1 on white).
    Files in `docs/brand/` and `web/public/`; shown in the app header and README.
-2. [ ] **Section model** (core). Orthogonal polygon with an `Exposure` per edge;
+2. [x] **Section model** (core). Orthogonal polygon with an `Exposure` per edge;
    templates rectangle, slab, T, I with default exposure; typed validation
    errors; replaces `RectSection`.
    Check: rectangle and Annex A results unchanged; degenerate T (flange = web)
    equals the rectangle.
+   **Done:** `Section::new(Vec<Edge>)` (private field, so a `Section` is always
+   valid), templates `rect`, `slab`, `tee`, `i_beam`, `SectionError` (9
+   variants). `new` normalizes in a fixed order: finite check, drop zero-length
+   edges, merge collinear same-exposure edges (also across the wrap), edge
+   count, orthogonality, CCW orientation (exposure stays on its geometric
+   edge), translation to the origin, canonical start (lowest y, then x),
+   self-intersection, at least one fire edge. Degenerate T equals the rectangle
+   once its adiabatic flange ends are set to fire; `i_beam` accepts
+   hft + hfb = h within a 1e-9 relative tolerance (flanges stacked, no web).
+   `mesh` returns `NotMeshableYet`
+   for anything but a rectangle until M2.3; `interpolate` is rectangle-only until
+   M2.6. Annex A summary and CLI CSVs unchanged.
 3. [ ] **Clipped-grid mesher.** Grid lines at every vertex coordinate,
    subdivided to ≈ 10 mm (at least 4 cells per thickness, node cap); keep
    interior cells, 2 T3 each; boundary edges tagged by polygon edge.
