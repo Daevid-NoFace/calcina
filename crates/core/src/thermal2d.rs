@@ -1487,4 +1487,68 @@ mod tests {
         );
         assert!(iters <= 10, "max Picard iterations {iters}");
     }
+
+    #[test]
+    fn tee_energy_balance() {
+        // Discrete energy balance on a T section (flange 480x160, web 160, h 480 mm, ISO 834
+        // on web and underside, adiabatic flange ends, ambient top), EC2 concrete u = 1.5 %,
+        // cell 40 mm, dt 30 s, 60 min. Q_in sums, per step and per boundary edge node, the
+        // lumped film flux (h + h_r(T^n))·L/2·(Tg(t_n) − T^n) with end-of-step temperatures;
+        // dH = Σ M_i·(H(T_i^N) − H(T_i^0)) with the solver's own enthalpy table and lumped
+        // areas. They differ only through the Picard tolerance (h_r is evaluated at the
+        // last iterate, not at T^n). Energies per metre of depth [J/m].
+        // Measured: Q_in = 8.72510e7 J/m, dH = 8.72507e7 J/m, rel = 3.30e-6 (ticket bound 1e-3;
+        // test bound ≈1.25× measured).
+        use crate::section::{DEFAULT_CONCRETE, DT, Section, T_INITIAL};
+        let section = Section::tee(0.48, 0.16, 0.16, 0.48).unwrap();
+        let mesh = section.mesh(0.04);
+        let bcs = section.boundaries();
+        let steps = 120;
+        let mut fields: Vec<Vec<f64>> = Vec::new();
+        solve(
+            &mesh,
+            &DEFAULT_CONCRETE,
+            T_INITIAL,
+            &bcs,
+            DT,
+            steps,
+            |_, t| fields.push(t.to_vec()),
+        )
+        .unwrap();
+        let mut q_in = 0.0;
+        for (n, t) in fields.iter().enumerate() {
+            let time = (n + 1) as f64 * DT;
+            for edge in &mesh.boundary {
+                for &(face, bc) in &bcs {
+                    let Boundary::Convection { h, emissivity, gas } = bc else {
+                        continue;
+                    };
+                    if edge.edge != face {
+                        continue;
+                    }
+                    let [p, q] = edge.nodes.map(|i| mesh.nodes[i]);
+                    let w = (q[0] - p[0]).hypot(q[1] - p[1]) / 2.0;
+                    let tg = gas.temperature(time);
+                    for node in edge.nodes {
+                        let h_r = radiative_h(emissivity, tg, t[node]);
+                        q_in += DT * (h + h_r) * w * (tg - t[node]);
+                    }
+                }
+            }
+        }
+        let enthalpy = Enthalpy::new(&DEFAULT_CONCRETE);
+        let mut area = vec![0.0; mesh.nodes.len()];
+        for (e, tri) in mesh.triangles.iter().enumerate() {
+            for &i in tri {
+                area[i] += mesh.signed_area(e) / 3.0;
+            }
+        }
+        let last = fields.last().unwrap();
+        let d_h: f64 = (0..mesh.nodes.len())
+            .map(|i| area[i] * (enthalpy.h(last[i]) - enthalpy.h(T_INITIAL)))
+            .sum();
+        let rel = (q_in - d_h).abs() / d_h.abs();
+        eprintln!("tee energy: q_in = {q_in}, dH = {d_h}, rel = {rel:e}");
+        assert!(rel < 4.2e-6, "rel imbalance {rel}");
+    }
 }

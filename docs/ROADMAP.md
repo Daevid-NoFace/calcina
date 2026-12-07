@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M2 step 4, T/I validation (`PYRO-15`).
+**Current step:** M2 step 5, project JSON (`PYRO-16`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -206,9 +206,18 @@ automatic cell size; SVG + form builder (no Konva until M6).
    `SectionError::NotMeshableYet` is gone (8 variants). The node cap is deferred
    to M2.8 (`ponytail:` note in `orthogonal`); `cells` and `interpolate` stay
    rectangle-only until M2.6.
-4. [ ] **T/I validation.** Mesh convergence on a T beam (ratio ≈ 4); energy
+4. [x] **T/I validation.** Mesh convergence on a T beam (ratio ≈ 4); energy
    balance (boundary heat in = stored enthalpy, < 0.1 %); bounded search for a
    published T-beam case, digitized in `docs/validation/` if found.
+   **Done:** energy balance (T 480×160×160×480 mm, EC2 concrete, 40 mm cells,
+   dt 30 s, 60 min): boundary heat in 8.72510e7 J/m vs stored enthalpy 8.72507e7
+   J/m, relative imbalance 3.3e-6 (bound 4.2e-6; ticket < 1e-3). Mesh convergence
+   (`tests/tee_convergence.rs`; constant material, 30 min, 40/20/10 mm with
+   dt ∝ cell²), away from the re-entrant corners (2c): e1 = 17.83 °C, e2 = 4.75
+   °C, r = 3.76; in the corner zone r = 1.49 (singular corner, not asserted).
+   Slow test (release, 20/10/5 mm): e1 = 4.75, e2 = 1.23, r = 3.87 away from
+   corners; corner zone e1 = 10.72, e2 = 5.24, r = 2.05. Literature search found
+   no usable published T/I case: `docs/validation/tee_search.md`.
 5. [ ] **Project JSON** (serde in core, no I/O) and CLI `--project`.
    Check: same JSON gives the same CSV in CLI and core; lossless round trip.
 6. [ ] **WASM + web on a general mesh.** Nodes + triangles from WASM; raster,
@@ -233,4 +242,5 @@ automatic cell size; SVG + form builder (no Konva until M6).
 
 - Which FRP-at-temperature model to use (Bisby, Saafi or Nigro)
 - When to add the general θ-method beyond default backward Euler
+- Published T/I temperature benchmark (Wickström 2016, EN 1992-1-2:2023): see `docs/validation/tee_search.md`
 - EUIPO/USPTO check for "Calcina" (web search found no clash; registers not yet queried)
