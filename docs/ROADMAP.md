@@ -7,7 +7,7 @@ when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
 ## M0: Toolchain and 1D solver (done)
 
-- [x] Cargo workspace and `pyrosec-core` crate
+- [x] Cargo workspace and `calcina-core` crate
 - [x] LICENSE (AGPL-3.0-or-later), README crediting SCBEAM, `.gitignore`
 - [x] `thermal1d`: `Material`, `Slab`, Thomas solver, backward-Euler `solve`
       with fixed-temperature faces
@@ -41,7 +41,7 @@ is one commit; commits require the maintainer's permission.
    (C/dt + K)·Tⁿ⁺¹ = C/dt·Tⁿ, sparse Cholesky, fixed-temperature nodes.
    Check: uniform field preserved with insulated faces; a 2D strip with
    Dirichlet faces reproduces the M0 erfc case; `cargo build --target
-   wasm32-unknown-unknown -p pyrosec-core` passes and runs in CI.
+   wasm32-unknown-unknown -p calcina-core` passes and runs in CI.
 4. [x] **Convection per face + ISO 834** (`fire.rs`). Robin terms, h = 25 W/m²K
    exposed and 4 W/m²K unexposed.
    Check: ISO 834 values against an independent calculation; zero flux at equal
@@ -135,11 +135,11 @@ is one commit; commits require the maintainer's permission.
 9. [x] **Native CLI** (`crates/cli`). Runs a rectangular section under ISO 834
    and exports temperatures over time as CSV.
    Check: reproduces the step 8 case; runs in CI.
-   Status (done): `pyrosec` binary (clap); `RectSection` in core now shared by
+   Status (done): `calcina` binary (clap); `RectSection` in core now shared by
    CLI, WASM and the Annex A tests. Integration tests run the real binary on the
    Annex A slab and beam: Annex A rule passes and CSV equals a core solve within
    0.001 °C. Slab re-measured with 2 mm lateral cells: max 9.7 °C, mean 2.9
-   (unchanged); beam max 23.8 °C (unchanged). CI runs `pyrosec --help` as smoke.
+   (unchanged); beam max 23.8 °C (unchanged). CI runs `calcina --help` as smoke.
    300x600 mm, 3 faces, 120 min: about 0.7 s in release.
 10. [x] **Heat map polish.** Nonlinear solver in the web app, isotherms, legend,
     time slider, T–t chart at a clicked point (ECharts), full ES/EN texts,
@@ -156,7 +156,7 @@ is one commit; commits require the maintainer's permission.
     summary, PR `develop` → `main`, tag.
     Check: public URL works; CI green on `main`.
     Status (done): PR #2 merged; CI green on `main` (`check`, `web`, `deploy`).
-    Live at https://daevid-noface.github.io/pyrosec/ (GitHub Pages; the `deploy`
+    Live at https://daevid-noface.github.io/calcina/ (GitHub Pages; the `deploy`
     job publishes the tested `web/dist` on push to `main`). Tag `v0.1.0` and its
     GitHub Release, notes from `CHANGELOG.md`.
 
@@ -169,8 +169,9 @@ Decided: no circle (columns are v2) and no hollow sections; clipped orthogonal
 grid mesher (unstructured meshing waits for M6 free polygons); uniform
 automatic cell size; SVG + form builder (no Konva until M6).
 
-1. [ ] **Name check + logo.** Quick clash search for "Pyrosec" (software,
-   trademarks, domains), recorded here; symbol, horizontal logo, favicon,
+1. [ ] **Name check → Calcina, UI font, logo.**
+   Name check done 2026-12-07: "Pyrosec" clashes with Promat PYROSEC® fire-rated glass (EI 30–120, same sector); renamed to Calcina (free on crates.io and npm, no product found in fire/structural engineering). Pending: manual EUIPO/USPTO search for "Calcina".
+   UI font replaces Inter; symbol, horizontal logo, favicon,
    monochrome and dark variants in `docs/brand/` and `web/public/`.
    Check: legible at 16 px; shown in the app header and README.
 2. [ ] **Section model** (core). Orthogonal polygon with an `Exposure` per edge;
@@ -210,4 +211,4 @@ automatic cell size; SVG + form builder (no Konva until M6).
 
 - Which FRP-at-temperature model to use (Bisby, Saafi or Nigro)
 - When to add the general θ-method beyond default backward Euler
-- Whether the Pyrosec domain and trademark are free
+- EUIPO/USPTO check for "Calcina" (web search found no clash; registers not yet queried)

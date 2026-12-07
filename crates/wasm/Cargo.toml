@@ -1,5 +1,5 @@
 [package]
-name = "pyrosec-wasm"
+name = "calcina-wasm"
 version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
@@ -8,5 +8,5 @@ license = "AGPL-3.0-or-later"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-pyrosec-core = { path = "../core" }
+calcina-core = { path = "../core" }
 wasm-bindgen = "=0.2.130"

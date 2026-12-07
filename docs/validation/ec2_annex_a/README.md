@@ -3,7 +3,7 @@
 Status: **slab and beam pass at every point** (slab 54 points, beam 49, rule below).
 
 Test: `crates/core/tests/annex_a.rs`. Run with
-`cargo test -p pyrosec-core --test annex_a -- --nocapture` to see every point.
+`cargo test -p calcina-core --test annex_a -- --nocapture` to see every point.
 
 ## Source
 
@@ -19,7 +19,7 @@ thermal conductivity (§3.3.3), emissivity 0.7, convection coefficient
 
 ## Digitization
 
-Figures were digitized by Pyrosec from a 300 dpi render, using the gridlines for
+Figures were digitized by Calcina from a 300 dpi render, using the gridlines for
 piecewise calibration. Data and uncertainty notes are in `slab_200.csv` and
 `beam_600x300.csv` (header comments).
 
@@ -36,7 +36,7 @@ piecewise calibration. Data and uncertainty notes are in `slab_200.csv` and
 - Material: `Ec2Concrete { moisture: 1.5, rho_20: 2300 }`, T0 = 20 °C.
 - Exposed faces: ISO 834, h = 25 W/(m²·K), ε = 0.7.
 - Unexposed faces: h = 4 W/(m²·K), ε = 0.7, gas 20 °C. The Annex text says
-  nothing here; this is the Pyrosec rule (EN 1991-1-2 §3.1). Symmetry planes are
+  nothing here; this is the Calcina rule (EN 1991-1-2 §3.1). Symmetry planes are
   insulated.
 - Slab: strip `Mesh::rectangle(0.01, 0.2, 1, 100)` (2 mm through the thickness),
   bottom exposed, top unexposed, sides insulated.
@@ -79,7 +79,7 @@ Test bounds: slab 12.5 °C, beam 30 °C.
 ## Refinement sensitivity (beam, all 49 points, max / mean abs vs Annex A)
 
 Run once with
-`cargo test --release -p pyrosec-core --test annex_a -- --ignored --nocapture`.
+`cargo test --release -p calcina-core --test annex_a -- --ignored --nocapture`.
 
 | Mesh (cells) | dx | dt | Max | Mean |
 | --- | --- | --- | --- | --- |

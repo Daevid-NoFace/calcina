@@ -1,11 +1,11 @@
-# Pyrosec
+# Calcina
 
-Fire resistance analysis of reinforced concrete sections (steel and FRP),
+Calcina (formerly Pyrosec) is a fire resistance analysis tool for reinforced concrete sections (steel and FRP),
 with a transient thermal solver written in Rust.
 
 ## Try it
 
-<https://daevid-noface.github.io/pyrosec/>
+<https://daevid-noface.github.io/calcina/>
 
 ## What v0.1.0 does
 
@@ -54,13 +54,13 @@ Node 24 and pnpm.
 cd web && pnpm install && pnpm dev
 ```
 
-`pnpm dev` serves at `/`; the production build (`pnpm build`) uses base `/pyrosec/`
+`pnpm dev` serves at `/`; the production build (`pnpm build`) uses base `/calcina/`
 for GitHub Pages.
 
 ## Command-line use
 
 ```sh
-cargo run --release -p pyrosec-cli -- --b 300 --h 600 --fire bottom,left,right --minutes 120 --out beam.csv
+cargo run --release -p calcina-cli -- --b 300 --h 600 --fire bottom,left,right --minutes 120 --out beam.csv
 ```
 
 Lengths in mm, ISO 834 fire on the listed faces, unlisted faces at 20 °C
@@ -74,7 +74,7 @@ Commands (fmt, clippy, test, `pnpm build`, `pnpm test`) and conventions are in
 
 ## Predecessor
 
-Pyrosec is the successor of **SCBEAM**, the author's 2021 undergraduate thesis
+Calcina is the successor of **SCBEAM**, the author's 2021 undergraduate thesis
 (Ingeniería Informática, CUJAE) on bending and shear checks of FRP-reinforced
 concrete beams under fire.
 

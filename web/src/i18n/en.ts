@@ -2,7 +2,7 @@ import type { es } from './es'
 
 export const en: typeof es = {
   badge: 'EN 1992-1-2:2004 · validated: Annex A slab and beam',
-  badgeHref: 'https://github.com/Daevid-NoFace/pyrosec/blob/main/docs/validation/ec2_annex_a/README.md',
+  badgeHref: 'https://github.com/Daevid-NoFace/calcina/blob/main/docs/validation/ec2_annex_a/README.md',
   langLabel: 'Language',
   section: 'Section',
   beamPreset: 'Beam · 3 faces',
@@ -43,9 +43,9 @@ export const en: typeof es = {
   tmax: 'T max',
   tmin: 'T min',
   spallingTitle: 'Spalling not modelled',
-  spallingShort: 'Pyrosec assumes no explosive spalling of the concrete.',
+  spallingShort: 'Calcina assumes no explosive spalling of the concrete.',
   spallingLong:
-    'Pyrosec assumes no explosive spalling. Per EN 1992-1-2 §4.5.1(2) it is unlikely when the moisture content is < k % by weight (k = 3 recommended; see the National Annex); for exposure classes X0/XC1 it may be assumed satisfied (§4.5.1(3)). If it is not satisfied, it must be assessed separately. The moisture of the thermal calculation (1.5 %) is a different parameter: it only affects the specific heat.',
+    'Calcina assumes no explosive spalling. Per EN 1992-1-2 §4.5.1(2) it is unlikely when the moisture content is < k % by weight (k = 3 recommended; see the National Annex); for exposure classes X0/XC1 it may be assumed satisfied (§4.5.1(3)). If it is not satisfied, it must be assessed separately. The moisture of the thermal calculation (1.5 %) is a different parameter: it only affects the specific heat.',
   spallingMore: 'More',
   spallingLess: 'Less',
   ttTitle: 'Temperature over time',

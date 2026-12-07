@@ -1,13 +1,13 @@
-//! Native command line for Pyrosec: runs a rectangular section under ISO 834
+//! Native command line for Calcina: runs a rectangular section under ISO 834
 //! and writes temperatures over time as CSV.
 //!
 //! Lengths on the command line are in millimetres [mm], times in minutes [min];
 //! internally everything is SI. Temperatures are in °C. User input is validated
 //! here, before the core (which panics on invalid input) is called.
 
+use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, RectSection, T_INITIAL};
+use calcina_core::thermal2d::{Solution, solve};
 use clap::{Parser, ValueEnum};
-use pyrosec_core::section::{DEFAULT_CONCRETE, DT, Exposure, RectSection, T_INITIAL};
-use pyrosec_core::thermal2d::{Solution, solve};
 use std::error::Error;
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
@@ -180,7 +180,7 @@ fn write_csv<W: Write>(args: &Args, out: &mut W) -> Result<(Solution, Vec<f64>),
             .collect::<Vec<_>>()
             .join(",")
     };
-    writeln!(out, "# pyrosec {}", env!("CARGO_PKG_VERSION"))?;
+    writeln!(out, "# calcina {}", env!("CARGO_PKG_VERSION"))?;
     writeln!(out, "# section: b = {} mm, h = {} mm", args.b, args.h)?;
     writeln!(
         out,
@@ -274,7 +274,7 @@ mod tests {
     use super::*;
 
     fn args(extra: &[&str]) -> Result<Args, clap::Error> {
-        let mut v = vec!["pyrosec"];
+        let mut v = vec!["calcina"];
         v.extend(extra);
         Args::try_parse_from(v)
     }
@@ -380,7 +380,7 @@ mod tests {
         let (sol, tmax) = write_csv(&a, &mut buf).unwrap();
         let text = String::from_utf8(buf).unwrap();
         let lines: Vec<&str> = text.lines().collect();
-        assert!(lines[0].starts_with("# pyrosec "));
+        assert!(lines[0].starts_with("# calcina "));
         assert!(lines.iter().any(|l| l.starts_with("# section: b = 100 mm")));
         assert!(lines.iter().any(|l| l.contains("ISO 834")));
         assert!(lines.iter().any(|l| l.contains("EN 1992-1-2:2004 u=1.5 %")));

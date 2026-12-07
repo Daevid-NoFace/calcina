@@ -4,9 +4,9 @@
 //! is a thin `wasm-bindgen` wrapper that turns errors into JS exceptions.
 //! Lengths are in metres [m] unless a name says `_mm`, temperatures in °C.
 
-use pyrosec_core::contour::isotherm;
-use pyrosec_core::section::{DEFAULT_CONCRETE, DT, Exposure, RectSection, T_INITIAL};
-use pyrosec_core::thermal2d::solve;
+use calcina_core::contour::isotherm;
+use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, RectSection, T_INITIAL};
+use calcina_core::thermal2d::solve;
 use wasm_bindgen::prelude::*;
 
 /// Target mesh cell size [m]; the actual size is `b / round(b / CELL)`, so ≈10 mm.
@@ -364,7 +364,7 @@ mod tests {
     /// The field is rounded to 3 decimals first, exactly like the CLI CSV
     /// (`cli_beam_nodes_60.csv`), so the web tests can feed the same numbers to the
     /// TypeScript port. Run with `pnpm fixture` (from `web/`) or
-    /// `cargo test -p pyrosec-wasm write_web_fixtures -- --ignored`.
+    /// `cargo test -p calcina-wasm write_web_fixtures -- --ignored`.
     #[test]
     #[ignore]
     fn write_web_fixtures() {

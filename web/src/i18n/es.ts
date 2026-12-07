@@ -1,6 +1,6 @@
 export const es = {
   badge: 'EN 1992-1-2:2004 · validado: losa y viga del Anejo A',
-  badgeHref: 'https://github.com/Daevid-NoFace/pyrosec/blob/main/docs/validation/ec2_annex_a/README.md',
+  badgeHref: 'https://github.com/Daevid-NoFace/calcina/blob/main/docs/validation/ec2_annex_a/README.md',
   langLabel: 'Idioma',
   section: 'Sección',
   beamPreset: 'Viga · 3 caras',
@@ -41,9 +41,9 @@ export const es = {
   tmax: 'T máx',
   tmin: 'T mín',
   spallingTitle: 'Spalling no modelado',
-  spallingShort: 'Pyrosec supone que no hay desprendimiento explosivo del hormigón.',
+  spallingShort: 'Calcina supone que no hay desprendimiento explosivo del hormigón.',
   spallingLong:
-    'Pyrosec supone que no hay desprendimiento explosivo. Según EN 1992-1-2 §4.5.1(2) es improbable con humedad < k % en peso (k = 3 recomendado; ver Anejo Nacional); en clases X0/XC1 puede suponerse cumplido (§4.5.1(3)). Si no se cumple, debe evaluarse aparte. La humedad del cálculo térmico (1,5 %) es otro parámetro: solo afecta al calor específico.',
+    'Calcina supone que no hay desprendimiento explosivo. Según EN 1992-1-2 §4.5.1(2) es improbable con humedad < k % en peso (k = 3 recomendado; ver Anejo Nacional); en clases X0/XC1 puede suponerse cumplido (§4.5.1(3)). Si no se cumple, debe evaluarse aparte. La humedad del cálculo térmico (1,5 %) es otro parámetro: solo afecta al calor específico.',
   spallingMore: 'Más',
   spallingLess: 'Menos',
   ttTitle: 'Temperatura en el tiempo',

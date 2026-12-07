@@ -3,6 +3,12 @@
 All notable changes to this project are documented here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Renamed the project from Pyrosec to Calcina (name clash with Promat PYROSEC® fire-rated glass). Crates are now `calcina-core`, `calcina-cli`, `calcina-wasm`; the binary is `calcina`; the web app moves to /calcina/.
+
 ## [0.1.0] - 2026-12-04
 
 ### Added
@@ -19,4 +25,4 @@ All notable changes to this project are documented here, following
   pinned points, ES/EN interface, spalling note.
 - Deploy of the web app to GitHub Pages from CI on pushes to `main`.
 
-[0.1.0]: https://github.com/Daevid-NoFace/pyrosec/releases/tag/v0.1.0
+[0.1.0]: https://github.com/Daevid-NoFace/calcina/releases/tag/v0.1.0

@@ -1,4 +1,4 @@
-import init, { simulate } from './wasm/pyrosec_wasm.js'
+import init, { simulate } from './wasm/calcina_wasm.js'
 import type { SolverRequest, SolverResponse } from './types'
 
 // The wasm module is initialised once, on the first request.

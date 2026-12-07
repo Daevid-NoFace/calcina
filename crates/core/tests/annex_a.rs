@@ -4,8 +4,8 @@
 //! Reference data: `docs/validation/ec2_annex_a/` (see its README).
 //! Acceptance rule: |T_solver - T_ref| <= max(5 % of T_ref, 25 C) at every point.
 
-use pyrosec_core::section::{DEFAULT_CONCRETE, DT, Exposure, RectSection, T_INITIAL};
-use pyrosec_core::thermal2d::solve;
+use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, RectSection, T_INITIAL};
+use calcina_core::thermal2d::solve;
 
 const SLAB_CSV: &str = include_str!("../../../docs/validation/ec2_annex_a/slab_200.csv");
 const BEAM_CSV: &str = include_str!("../../../docs/validation/ec2_annex_a/beam_600x300.csv");

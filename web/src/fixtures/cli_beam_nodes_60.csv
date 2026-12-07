@@ -1,4 +1,4 @@
-# pyrosec 0.1.0
+# calcina 0.1.0
 # section: b = 300 mm, h = 600 mm
 # fire faces: bottom,left,right; adiabatic faces: none; other faces ambient 20 C
 # fire: ISO 834; concrete: EN 1992-1-2:2004 u=1.5 % lower lambda

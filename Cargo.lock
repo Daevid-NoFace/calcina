@@ -97,6 +97,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
 
 [[package]]
+name = "calcina-cli"
+version = "0.1.0"
+dependencies = [
+ "calcina-core",
+ "clap",
+]
+
+[[package]]
+name = "calcina-core"
+version = "0.1.0"
+dependencies = [
+ "faer",
+ "libm",
+]
+
+[[package]]
+name = "calcina-wasm"
+version = "0.1.0"
+dependencies = [
+ "calcina-core",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -599,30 +623,6 @@ name = "pulp-wasm-simd-flag"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d8f70e07b9c3962945a74e59ca1c511bba65b6419468acc217c457d93f3c740"
-
-[[package]]
-name = "pyrosec-cli"
-version = "0.1.0"
-dependencies = [
- "clap",
- "pyrosec-core",
-]
-
-[[package]]
-name = "pyrosec-core"
-version = "0.1.0"
-dependencies = [
- "faer",
- "libm",
-]
-
-[[package]]
-name = "pyrosec-wasm"
-version = "0.1.0"
-dependencies = [
- "pyrosec-core",
- "wasm-bindgen",
-]
 
 [[package]]
 name = "qd"

@@ -1,5 +1,5 @@
 # EN 1992-1-2:2004 Annex A, Figure A.2 (page 64): slab h = 200 mm, standard fire, one face exposed.
-# Digitized by Pyrosec from a 300 dpi render, gridlines used for piecewise calibration.
+# Digitized by Calcina from a 300 dpi render, gridlines used for piecewise calibration.
 # Uncertainty: about +/-5 C (line width). Depth 60 mm omitted (curve labels overlap). Figure also shows R30 although its title says R60-R240.
 # depth_mm = distance from the exposed surface
 time_min,depth_mm,temp_c

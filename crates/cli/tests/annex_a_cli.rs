@@ -1,15 +1,15 @@
-//! End-to-end tests of the `pyrosec` binary: it must reproduce the EN 1992-1-2
+//! End-to-end tests of the `calcina` binary: it must reproduce the EN 1992-1-2
 //! Annex A cases (rule: |ΔT| <= max(5 %, 25 °C)) and agree with the core solver.
 
-use pyrosec_core::section::{DEFAULT_CONCRETE, DT, Exposure, RectSection, T_INITIAL};
-use pyrosec_core::thermal2d::solve;
+use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, RectSection, T_INITIAL};
+use calcina_core::thermal2d::solve;
 use std::process::{Command, Output};
 
 const SLAB_CSV: &str = include_str!("../../../docs/validation/ec2_annex_a/slab_200.csv");
 const BEAM_CSV: &str = include_str!("../../../docs/validation/ec2_annex_a/beam_600x300.csv");
 
-fn pyrosec(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_pyrosec"))
+fn calcina(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_calcina"))
         .args(args)
         .output()
         .unwrap()
@@ -18,11 +18,11 @@ fn pyrosec(args: &[&str]) -> Output {
 /// Runs the binary with `--out` to a unique temp file; returns the data rows
 /// as (minute, x_mm, y_mm, temp_c, tmax_c).
 fn run_csv(name: &str, args: &[&str]) -> Vec<[f64; 5]> {
-    let path = std::env::temp_dir().join(format!("pyrosec_{name}_{}.csv", std::process::id()));
+    let path = std::env::temp_dir().join(format!("calcina_{name}_{}.csv", std::process::id()));
     let path_s = path.to_str().unwrap();
     let mut full = args.to_vec();
     full.extend(["--out", path_s]);
-    let out = pyrosec(&full);
+    let out = calcina(&full);
     assert!(
         out.status.success(),
         "{}",
@@ -203,7 +203,7 @@ fn bad_input_exits_nonzero() {
     for extra in cases {
         let mut args = ok.to_vec();
         args.extend(extra);
-        let out = pyrosec(&args);
+        let out = calcina(&args);
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success(), "{extra:?}");
         assert!(err.starts_with("error:"), "{extra:?}: {err}");
@@ -218,7 +218,7 @@ fn bad_input_exits_nonzero() {
     for extra in cases {
         let mut args = vec!["--b", "100", "--h", "100", "--fire", "bottom"];
         args.extend(extra);
-        let out = pyrosec(&args);
+        let out = calcina(&args);
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success(), "{extra:?}");
         assert!(err.starts_with("error:"), "{extra:?}: {err}");

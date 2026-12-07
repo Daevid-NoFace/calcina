@@ -13,7 +13,7 @@ function Header() {
   return (
     <header className="flex flex-wrap items-center gap-4 border-b border-slate-200 bg-white px-8 py-4">
       <div className="flex items-baseline gap-2 text-lg">
-        <span className="font-bold tracking-tight">Pyrosec</span>
+        <span className="font-bold tracking-tight">Calcina</span>
         <span className="text-slate-600">·</span>
         <span className="font-medium">Fire Lab</span>
       </div>
@@ -48,7 +48,7 @@ export default function App() {
     <LangProvider>
       <Header />
       <Lab />
-      <footer className="px-8 pb-6 text-xs text-slate-500">Pyrosec v{__APP_VERSION__}</footer>
+      <footer className="px-8 pb-6 text-xs text-slate-500">Calcina v{__APP_VERSION__}</footer>
     </LangProvider>
   )
 }
