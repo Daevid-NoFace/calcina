@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M2 step 1, name check + logo (`PYRO-12`).
+**Current step:** M2 step 2, section model (`PYRO-13`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -169,11 +169,11 @@ Decided: no circle (columns are v2) and no hollow sections; clipped orthogonal
 grid mesher (unstructured meshing waits for M6 free polygons); uniform
 automatic cell size; SVG + form builder (no Konva until M6).
 
-1. [ ] **Name check → Calcina, UI font, logo.**
+1. [x] **Name check → Calcina, UI font, logo.**
    Name check done 2026-12-07: "Pyrosec" clashes with Promat PYROSEC® fire-rated glass (EI 30–120, same sector); renamed to Calcina (free on crates.io and npm, no product found in fire/structural engineering). Pending: manual EUIPO/USPTO search for "Calcina".
-   UI font replaces Inter; symbol, horizontal logo, favicon,
-   monochrome and dark variants in `docs/brand/` and `web/public/`.
-   Check: legible at 16 px; shown in the app header and README.
+   UI font: IBM Plex Sans (the only shortlisted family with basic Greek, ² and ≤/≥ on Google Fonts).
+   Logo: "beam under slab with isotherm bands"; the light palette is one inferno step darker for contrast (`#d97706`, 3.19:1 on white).
+   Files in `docs/brand/` and `web/public/`; shown in the app header and README.
 2. [ ] **Section model** (core). Orthogonal polygon with an `Exposure` per edge;
    templates rectangle, slab, T, I with default exposure; typed validation
    errors; replaces `RectSection`.

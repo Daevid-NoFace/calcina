@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/calcina-logo-dark.svg">
+  <img alt="Calcina" src="docs/brand/calcina-logo-light.svg" width="320">
+</picture>
+
 # Calcina
 
 Calcina (formerly Pyrosec) is a fire resistance analysis tool for reinforced concrete sections (steel and FRP),

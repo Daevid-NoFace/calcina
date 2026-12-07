@@ -12,8 +12,8 @@ function Header() {
     `min-h-11 min-w-11 cursor-pointer border-0 px-3.5 text-[13px] font-semibold ${lang === l ? 'bg-slate-900 text-white' : 'bg-white text-slate-700'}`
   return (
     <header className="flex flex-wrap items-center gap-4 border-b border-slate-200 bg-white px-8 py-4">
-      <div className="flex items-baseline gap-2 text-lg">
-        <span className="font-bold tracking-tight">Calcina</span>
+      <div className="flex items-center gap-2 text-lg">
+        <img src={`${import.meta.env.BASE_URL}calcina-logo-light.svg`} alt="Calcina" className="block h-6 w-auto" />
         <span className="text-slate-600">·</span>
         <span className="font-medium">Fire Lab</span>
       </div>

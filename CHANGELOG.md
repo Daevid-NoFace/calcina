@@ -5,8 +5,13 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+### Added
+
+- Calcina logo (symbol, horizontal logo, monochrome and dark variants) in `docs/brand/`; new favicon (SVG with dark mode, PNG 32 px, Apple touch icon); logo in the app header and README.
+
 ### Changed
 
+- UI font is IBM Plex Sans (was Inter); the T–t chart uses the page font.
 - Renamed the project from Pyrosec to Calcina (name clash with Promat PYROSEC® fire-rated glass). Crates are now `calcina-core`, `calcina-cli`, `calcina-wasm`; the binary is `calcina`; the web app moves to /calcina/.
 
 ## [0.1.0] - 2026-12-04
