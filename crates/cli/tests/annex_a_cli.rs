@@ -52,7 +52,7 @@ fn core_fields(section: &Section, cell: f64, minutes: &[usize]) -> Vec<(usize, V
     let last = *minutes.iter().max().unwrap();
     let mut out = Vec::new();
     solve(
-        &section.mesh(cell).unwrap(),
+        &section.mesh(cell),
         &DEFAULT_CONCRETE,
         T_INITIAL,
         &section.boundaries(),
@@ -229,9 +229,9 @@ fn every_and_points_limit_rows() {
         "--cell",
         "50",
     ];
-    // 3 x 3 nodes, reports at 0, 5, 10 min.
+    // 2 cells of 50 mm are raised to N_MIN = 4: 5 x 5 nodes, reports at 0, 5, 10 min.
     let nodes = run_csv("rows_nodes", &[&base[..], &["--every", "5"]].concat());
-    assert_eq!(nodes.len(), 9 * 3);
+    assert_eq!(nodes.len(), 25 * 3);
     // 2 points, reports at 0, 2, 4, 6, 8, 10 min.
     let pts = run_csv(
         "rows_pts",

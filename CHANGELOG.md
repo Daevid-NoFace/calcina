@@ -7,10 +7,12 @@ All notable changes to this project are documented here, following
 
 ### Added
 
+- Core: clipped-grid mesher `Mesh::orthogonal` for any orthogonal polygon (T, I, L, ...); boundary edges are tagged by polygon edge. `Section::mesh` now meshes every section.
 - Calcina logo (symbol, horizontal logo, monochrome and dark variants) in `docs/brand/`; new favicon (SVG with dark mode, PNG 32 px, Apple touch icon); logo in the app header and README.
 
 ### Changed
 
+- Meshes have at least 4 cells per axis interval (`N_MIN`): the CLI's very coarse `--cell` now yields 4 cells, and the 10 mm slab strip gets 4 cells across instead of 1.
 - Core: `RectSection` is replaced by `Section`, an orthogonal polygon with an exposure per edge (templates rectangle, slab, T and I; typed `SectionError`). Results unchanged; only rectangles can be meshed until M2.3.
 - UI font is IBM Plex Sans (was Inter); the T–t chart uses the page font.
 - Renamed the project from Pyrosec to Calcina (name clash with Promat PYROSEC® fire-rated glass). Crates are now `calcina-core`, `calcina-cli`, `calcina-wasm`; the binary is `calcina`; the web app moves to /calcina/.

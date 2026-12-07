@@ -167,7 +167,7 @@ fn validate(args: &Args) -> Result<Validated, String> {
 fn write_csv<W: Write>(args: &Args, out: &mut W) -> Result<(Solution, Vec<f64>), Box<dyn Error>> {
     let (section, points) = validate(args)?;
     let cell = args.cell / 1000.0;
-    let mesh = section.mesh(cell)?;
+    let mesh = section.mesh(cell);
     let bcs = section.boundaries();
 
     let names = |v: &[FaceArg]| {

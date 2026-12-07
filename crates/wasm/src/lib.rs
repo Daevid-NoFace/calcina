@@ -141,7 +141,7 @@ pub fn run(
     }
     let section = Section::new(edges).map_err(|e| e.to_string())?;
     let (nx, ny) = section.cells(CELL);
-    let mesh = section.mesh(CELL).map_err(|e| e.to_string())?;
+    let mesh = section.mesh(CELL);
     let bcs = section.boundaries();
 
     let minutes = duration_min as usize;
@@ -224,7 +224,7 @@ mod tests {
     fn frame_matches_core_solve() {
         let s = run(300.0, 600.0, true, false, true, true, 120).unwrap();
         let section = Section::rect(0.3, 0.6).unwrap();
-        let mesh = section.mesh(CELL).unwrap();
+        let mesh = section.mesh(CELL);
         let n = mesh.nodes.len();
         assert_eq!(n, n_nodes(&s));
         let close = |minute: usize, field: &[f64]| {
@@ -368,7 +368,7 @@ mod tests {
     #[ignore]
     fn write_web_fixtures() {
         let section = Section::rect(0.3, 0.6).unwrap();
-        let mesh = section.mesh(CELL).unwrap();
+        let mesh = section.mesh(CELL);
         let mut field = Vec::new();
         solve(
             &mesh,

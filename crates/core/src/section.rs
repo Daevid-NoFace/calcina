@@ -7,7 +7,7 @@
 //! Origin: bottom-left corner, x to the right, y up (see [`crate::mesh`]).
 
 use crate::fire::Gas;
-use crate::mesh::Mesh;
+use crate::mesh::{Mesh, N_MIN, round_ratio};
 use crate::standards::ec2_2004::Ec2Concrete;
 use crate::thermal2d::Boundary;
 
@@ -88,8 +88,6 @@ pub enum SectionError {
     WebWiderThanFlange,
     /// The flanges are taller than the section
     FlangesTooTall,
-    /// The mesher only handles rectangles until M2.3
-    NotMeshableYet,
 }
 
 impl std::fmt::Display for SectionError {
@@ -107,7 +105,6 @@ impl std::fmt::Display for SectionError {
             }
             Self::WebWiderThanFlange => write!(f, "the web is wider than a flange"),
             Self::FlangesTooTall => write!(f, "the flanges are taller than the section"),
-            Self::NotMeshableYet => write!(f, "only rectangles can be meshed for now"),
         }
     }
 }
@@ -122,14 +119,6 @@ impl std::error::Error for SectionError {}
 #[derive(Debug, Clone, PartialEq)]
 pub struct Section {
     edges: Vec<Edge>,
-}
-
-/// Rounds a length ratio to the nearest integer, half up, ignoring float noise.
-///
-/// `(145.0 / 1000.0) / 0.01` is 14.499999999999998 although the exact ratio is 14.5;
-/// the tiny relative nudge makes such near-halves round up like an exact .5 does.
-fn round_ratio(r: f64) -> usize {
-    (r * (1.0 + 1e-9)).round() as usize
 }
 
 /// Axis-aligned bounding box `[min_x, max_x, min_y, max_y]` of the segment `p`-`q`.
@@ -412,12 +401,13 @@ impl Section {
         (max(0), max(1))
     }
 
-    /// Number of cells `(nx, ny)` for a target `cell` size [m]: `round(b/cell)`, `round(h/cell)`
-    /// on the bounding box.
+    /// Number of cells `(nx, ny)` for a target `cell` size [m]: `max(N_MIN, round(b/cell))`,
+    /// `max(N_MIN, round(h/cell))`, as [`Mesh::orthogonal`] does for a rectangle.
     ///
-    /// Panics unless `b`, `h`, `cell` are finite and positive and both counts are ≥ 1
-    /// (callers must validate user input first).
+    /// Panics unless `b`, `h`, `cell` are finite and positive and the section is a
+    /// rectangle (callers must validate user input first). Rectangles only, until M2.6.
     pub fn cells(&self, cell: f64) -> (usize, usize) {
+        assert!(self.edges.len() == 4, "cells: rectangle only until M2.6");
         let (b, h) = self.size();
         for (name, v) in [("b", b), ("h", h), ("cell", cell)] {
             assert!(
@@ -425,23 +415,18 @@ impl Section {
                 "{name} must be finite and positive, got {v}"
             );
         }
-        let nx = round_ratio(b / cell);
-        let ny = round_ratio(h / cell);
-        assert!(nx >= 1 && ny >= 1, "cell {cell} is too large for {b} x {h}");
-        (nx, ny)
+        (
+            N_MIN.max(round_ratio(b / cell)),
+            N_MIN.max(round_ratio(h / cell)),
+        )
     }
 
-    /// Structured mesh with cells of about `cell` [m] (see [`Section::cells`]).
-    ///
-    /// General polygons are meshed in M2.3; until then anything but a rectangle
-    /// returns [`SectionError::NotMeshableYet`].
-    pub fn mesh(&self, cell: f64) -> Result<Mesh, SectionError> {
-        if self.edges.len() != 4 {
-            return Err(SectionError::NotMeshableYet);
-        }
-        let (nx, ny) = self.cells(cell);
-        let (b, h) = self.size();
-        Ok(Mesh::rectangle(b, h, nx, ny))
+    /// Clipped-grid mesh with cells of about `cell` [m] (see [`Mesh::orthogonal`]);
+    /// boundary edges are tagged with the section edge index. Panics if `cell` is not
+    /// finite and positive.
+    pub fn mesh(&self, cell: f64) -> Mesh {
+        let outline: Vec<[f64; 2]> = self.edges.iter().map(|e| e.start).collect();
+        Mesh::orthogonal(&outline, cell)
     }
 
     /// Boundary conditions for [`crate::thermal2d::solve`], in edge order; adiabatic edges are not listed.
@@ -556,7 +541,7 @@ mod tests {
         ];
         for x in combos {
             let s = rect4(0.3, 0.6, x);
-            assert!(s.mesh(0.01).unwrap() == Mesh::rectangle(0.3, 0.6, 30, 60));
+            assert!(s.mesh(0.01) == Mesh::rectangle(0.3, 0.6, 30, 60));
             let want: Vec<usize> = (0..4).filter(|&i| x[i] != Adiabatic).collect();
             let got: Vec<usize> = s.boundaries().iter().map(|(i, _)| *i).collect();
             assert_eq!(got, want);
@@ -568,7 +553,7 @@ mod tests {
         let s = fire_bottom();
         assert_eq!(s.cells(0.01), (30, 60));
         assert_eq!(s.cells(0.0125), (24, 48));
-        let m = s.mesh(0.01).unwrap();
+        let m = s.mesh(0.01);
         assert_eq!(m.nodes.len(), 31 * 61);
         assert_eq!(m.triangles.len(), 2 * 30 * 60);
         let last = m.nodes.last().unwrap();
@@ -865,11 +850,6 @@ mod tests {
             Section::tee(0.3, 0.6, 0.1, 0.5),
             Err(SectionError::FlangesTooTall)
         );
-        // NotMeshableYet
-        assert_eq!(
-            Section::tee(0.3, 0.1, 0.1, 0.5).unwrap().mesh(0.01).err(),
-            Some(SectionError::NotMeshableYet)
-        );
     }
 
     #[test]
@@ -881,13 +861,75 @@ mod tests {
     #[test]
     #[should_panic(expected = "cell must be finite and positive")]
     fn cell_must_be_positive() {
-        fire_bottom().mesh(0.0).unwrap();
+        fire_bottom().mesh(0.0);
     }
 
     #[test]
-    #[should_panic(expected = "too large")]
-    fn cell_larger_than_section_panics() {
-        fire_bottom().mesh(1.0).unwrap();
+    fn oversized_cell_still_gets_n_min_cells() {
+        // The old "cell too large" panic is unreachable: N_MIN wins over round(b/cell).
+        let s = fire_bottom();
+        assert_eq!(s.cells(1.0), (N_MIN, N_MIN));
+        assert!(s.mesh(1.0) == Mesh::rectangle(0.3, 0.6, N_MIN, N_MIN));
+    }
+
+    #[test]
+    fn polygon_meshes_have_exact_area() {
+        let l = Section::new(vec![
+            e(0.0, 0.0, Fire),
+            e(0.3, 0.0, Fire),
+            e(0.3, 0.1, Fire),
+            e(0.1, 0.1, Fire),
+            e(0.1, 0.4, Fire),
+            e(0.0, 0.4, Fire),
+        ])
+        .unwrap();
+        for s in [
+            Section::tee(0.6, 0.12, 0.2, 0.5).unwrap(),
+            Section::i_beam(0.4, 0.1, 0.15, 0.3, 0.08, 0.6).unwrap(),
+            l,
+        ] {
+            let m = s.mesh(0.02);
+            let total: f64 = (0..m.triangles.len()).map(|k| m.signed_area(k)).sum();
+            assert!((total - area(&s)).abs() < 1e-12 * area(&s));
+            // every polygon edge has boundary segments
+            for k in 0..s.edges().len() {
+                assert!(m.boundary.iter().any(|b| b.edge == k), "edge {k}");
+            }
+        }
+    }
+
+    #[test]
+    fn tee_solves_hotter_at_the_web_bottom_than_in_the_core() {
+        use crate::thermal2d::solve;
+        let s = Section::tee(0.4, 0.1, 0.2, 0.4).unwrap();
+        let m = s.mesh(0.02);
+        let mut last = Vec::new();
+        solve(
+            &m,
+            &DEFAULT_CONCRETE,
+            T_INITIAL,
+            &s.boundaries(),
+            DT,
+            120,
+            |n, t| {
+                if n == 120 {
+                    last = t.to_vec();
+                }
+            },
+        )
+        .unwrap();
+        assert!(last.iter().all(|t| t.is_finite()));
+        let at = |x: f64, y: f64| {
+            let k = (0..m.nodes.len())
+                .min_by(|&a, &b| {
+                    let d = |k: usize| (m.nodes[k][0] - x).hypot(m.nodes[k][1] - y);
+                    d(a).total_cmp(&d(b))
+                })
+                .unwrap();
+            last[k]
+        };
+        // web bottom centre vs web core 50 mm below the flange
+        assert!(at(0.2, 0.0) > at(0.2, 0.25) + 50.0);
     }
 
     #[test]
@@ -903,8 +945,8 @@ mod tests {
         let s = rect4(0.15, 0.6, [Fire, Adiabatic, Ambient, Ambient]);
         let cell = 0.6 / 9.0;
         let (nx, ny) = s.cells(cell);
-        assert_eq!((nx, ny), (2, 9));
-        let mesh = s.mesh(cell).unwrap();
+        assert_eq!((nx, ny), (N_MIN, 9));
+        let mesh = s.mesh(cell);
         let f = |x: f64, y: f64| 3.0 + 40.0 * x - 25.0 * y;
         let t: Vec<f64> = mesh.nodes.iter().map(|n| f(n[0], n[1])).collect();
         for (x, y) in [

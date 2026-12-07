@@ -48,7 +48,7 @@ fn run(
     minutes: usize,
     capture: &[usize],
 ) -> Vec<(usize, Vec<f64>)> {
-    let mesh = section.mesh(cell).unwrap();
+    let mesh = section.mesh(cell);
     let steps = (minutes as f64 * 60.0 / dt).round() as usize;
     let mut out = Vec::new();
     solve(

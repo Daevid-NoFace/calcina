@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M2 step 3, clipped-grid mesher (`PYRO-14`).
+**Current step:** M2 step 4, T/I validation (`PYRO-15`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -191,11 +191,21 @@ automatic cell size; SVG + form builder (no Konva until M6).
    `mesh` returns `NotMeshableYet`
    for anything but a rectangle until M2.3; `interpolate` is rectangle-only until
    M2.6. Annex A summary and CLI CSVs unchanged.
-3. [ ] **Clipped-grid mesher.** Grid lines at every vertex coordinate,
+3. [x] **Clipped-grid mesher.** Grid lines at every vertex coordinate,
    subdivided to ≈ 10 mm (at least 4 cells per thickness, node cap); keep
    interior cells, 2 T3 each; boundary edges tagged by polygon edge.
    Check: exact area and per-edge boundary length; conforming nodes; rectangle
    mesh unchanged.
+   **Done:** `Mesh::orthogonal(outline, cell)`: grid lines at every vertex
+   coordinate, each interval split in `max(N_MIN = 4, round(length / cell))`
+   equal cells (rectangles too, so a very coarse cell now gives 4 cells); a
+   cell is kept if its centre is inside (crossing number); nodes renumbered
+   row-major, so a rectangle equals `Mesh::rectangle` exactly; boundary edges
+   walk each polygon edge, so collinear edges with different exposure split at
+   their shared vertex. `Section::mesh` no longer returns a `Result` and
+   `SectionError::NotMeshableYet` is gone (8 variants). The node cap is deferred
+   to M2.8 (`ponytail:` note in `orthogonal`); `cells` and `interpolate` stay
+   rectangle-only until M2.6.
 4. [ ] **T/I validation.** Mesh convergence on a T beam (ratio ≈ 4); energy
    balance (boundary heat in = stored enthalpy, < 0.1 %); bounded search for a
    published T-beam case, digitized in `docs/validation/` if found.

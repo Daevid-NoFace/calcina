@@ -34,7 +34,7 @@ Cargo.toml            workspace root (members = crates/*), resolver 3
 crates/core/          calcina-core: solvers + standards (pure Rust, no I/O)
   src/lib.rs          module declarations only
   src/thermal1d.rs    1D transient conduction (M0)
-  src/mesh.rs         structured T3 rectangle mesh
+  src/mesh.rs         T3 meshes: structured rectangle, clipped-grid orthogonal polygon
   src/material.rs     thermal material properties
   src/thermal2d.rs    2D transient FEM solver (conduction, fixed and convective faces)
   src/contour.rs      isotherm extraction (marching triangles)
