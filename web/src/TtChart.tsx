@@ -42,6 +42,8 @@ function Chart({ r, pins, minute }: { r: SolverResult; pins: Pin[]; minute: numb
     const line = { type: 'line' as const, showSymbol: false, animation: false }
     return {
       animation: false,
+      // Canvas text ignores CSS: reuse the page font (set once in index.css).
+      textStyle: { fontFamily: getComputedStyle(document.body).fontFamily },
       grid: { left: 56, right: 16, top: 16, bottom: 44 },
       tooltip: { trigger: 'axis' as const, axisPointer: { label: { formatter: ({ value }: { value: unknown }) => `${Math.round(Number(value))} min` } }, valueFormatter: (v: unknown) => `${Math.round(Number(v))} °C` },
       xAxis: { type: 'value' as const, name: t.ttTime, nameLocation: 'middle' as const, nameGap: 28, min: 0, max: minutes, axisLabel: { formatter: (v: number) => String(Math.round(v)) } },
