@@ -3,29 +3,29 @@
 //! The origin is the bottom-left corner (0, 0), x points right and y points up.
 //! All lengths are in SI units [m].
 
-/// Face of the rectangle a boundary edge lies on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Face {
-    /// Face at y = 0
-    Bottom,
-    /// Face at x = width
-    Right,
-    /// Face at y = height
-    Top,
-    /// Face at x = 0
-    Left,
+/// Edge indices of [`Mesh::rectangle`], counter-clockwise from the origin.
+pub mod face {
+    /// Edge at y = 0
+    pub const BOTTOM: usize = 0;
+    /// Edge at x = width
+    pub const RIGHT: usize = 1;
+    /// Edge at y = height
+    pub const TOP: usize = 2;
+    /// Edge at x = 0
+    pub const LEFT: usize = 3;
 }
 
 /// One boundary edge of the mesh.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BoundaryEdge {
-    /// Face the edge lies on
-    pub face: Face,
+    /// Index of the section edge this mesh edge lies on
+    pub edge: usize,
     /// Node indices, ordered counter-clockwise around the domain (outward normal on the right)
     pub nodes: [usize; 2],
 }
 
 /// Triangular mesh with linear (T3) elements.
+#[derive(PartialEq)]
 pub struct Mesh {
     /// Node coordinates [m], as [x, y]
     pub nodes: Vec<[f64; 2]>,
@@ -82,25 +82,25 @@ impl Mesh {
         let mut boundary = Vec::with_capacity(2 * (nx + ny));
         for i in 0..nx {
             boundary.push(BoundaryEdge {
-                face: Face::Bottom,
+                edge: face::BOTTOM,
                 nodes: [id(i, 0), id(i + 1, 0)],
             });
         }
         for j in 0..ny {
             boundary.push(BoundaryEdge {
-                face: Face::Right,
+                edge: face::RIGHT,
                 nodes: [id(nx, j), id(nx, j + 1)],
             });
         }
         for i in (0..nx).rev() {
             boundary.push(BoundaryEdge {
-                face: Face::Top,
+                edge: face::TOP,
                 nodes: [id(i + 1, ny), id(i, ny)],
             });
         }
         for j in (0..ny).rev() {
             boundary.push(BoundaryEdge {
-                face: Face::Left,
+                edge: face::LEFT,
                 nodes: [id(0, j + 1), id(0, j)],
             });
         }
@@ -136,8 +136,8 @@ mod tests {
         Mesh::rectangle(W, H, NX, NY)
     }
 
-    fn edges(m: &Mesh, face: Face) -> Vec<&BoundaryEdge> {
-        m.boundary.iter().filter(|e| e.face == face).collect()
+    fn edges(m: &Mesh, face: usize) -> Vec<&BoundaryEdge> {
+        m.boundary.iter().filter(|e| e.edge == face).collect()
     }
 
     #[test]
@@ -170,10 +170,10 @@ mod tests {
     fn boundary_faces() {
         let m = mesh();
         let cases = [
-            (Face::Bottom, NX, W),
-            (Face::Top, NX, W),
-            (Face::Right, NY, H),
-            (Face::Left, NY, H),
+            (face::BOTTOM, NX, W),
+            (face::TOP, NX, W),
+            (face::RIGHT, NY, H),
+            (face::LEFT, NY, H),
         ];
         for (face, count, side) in cases {
             let es = edges(&m, face);
@@ -185,18 +185,20 @@ mod tests {
                 len += ((x1 - x0).powi(2) + (y1 - y0).powi(2)).sqrt();
                 for p in [[x0, y0], [x1, y1]] {
                     match face {
-                        Face::Bottom => assert!(p[1].abs() < EPS),
-                        Face::Top => assert!((p[1] - H).abs() < EPS),
-                        Face::Left => assert!(p[0].abs() < EPS),
-                        Face::Right => assert!((p[0] - W).abs() < EPS),
+                        face::BOTTOM => assert!(p[1].abs() < EPS),
+                        face::TOP => assert!((p[1] - H).abs() < EPS),
+                        face::LEFT => assert!(p[0].abs() < EPS),
+                        face::RIGHT => assert!((p[0] - W).abs() < EPS),
+                        _ => unreachable!(),
                     }
                 }
                 // orientation: counter-clockwise around the domain
                 match face {
-                    Face::Bottom => assert!(x1 > x0),
-                    Face::Right => assert!(y1 > y0),
-                    Face::Top => assert!(x1 < x0),
-                    Face::Left => assert!(y1 < y0),
+                    face::BOTTOM => assert!(x1 > x0),
+                    face::RIGHT => assert!(y1 > y0),
+                    face::TOP => assert!(x1 < x0),
+                    face::LEFT => assert!(y1 < y0),
+                    _ => unreachable!(),
                 }
             }
             assert!((len - side).abs() < EPS, "{face:?} length {len}");

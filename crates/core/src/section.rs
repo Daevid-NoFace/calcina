@@ -6,7 +6,7 @@
 //! Origin: bottom-left corner, x to the right, y up (see [`crate::mesh`]).
 
 use crate::fire::Gas;
-use crate::mesh::{Face, Mesh};
+use crate::mesh::{Mesh, face};
 use crate::standards::ec2_2004::Ec2Concrete;
 use crate::thermal2d::Boundary;
 
@@ -99,12 +99,12 @@ impl RectSection {
     /// Boundary conditions for [`crate::thermal2d::solve`]; adiabatic faces are not listed.
     ///
     /// Panics if no face is exposed to fire.
-    pub fn boundaries(&self) -> Vec<(Face, Boundary)> {
+    pub fn boundaries(&self) -> Vec<(usize, Boundary)> {
         let faces = [
-            (Face::Bottom, self.bottom),
-            (Face::Right, self.right),
-            (Face::Top, self.top),
-            (Face::Left, self.left),
+            (face::BOTTOM, self.bottom),
+            (face::RIGHT, self.right),
+            (face::TOP, self.top),
+            (face::LEFT, self.left),
         ];
         assert!(
             faces.iter().any(|(_, e)| *e == Exposure::Fire),
@@ -207,8 +207,8 @@ mod tests {
     #[test]
     fn boundaries_follow_exposure() {
         let bcs = fire_bottom().boundaries();
-        let faces: Vec<Face> = bcs.iter().map(|(f, _)| *f).collect();
-        assert_eq!(faces, [Face::Bottom, Face::Top, Face::Left]);
+        let faces: Vec<usize> = bcs.iter().map(|(f, _)| *f).collect();
+        assert_eq!(faces, [face::BOTTOM, face::TOP, face::LEFT]);
         let Boundary::Convection { h, emissivity, gas } = bcs[0].1 else {
             panic!("expected convection");
         };

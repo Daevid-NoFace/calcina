@@ -36,7 +36,7 @@
 
 use crate::fire::Gas;
 use crate::material::{Material, Thermal};
-use crate::mesh::{Face, Mesh};
+use crate::mesh::Mesh;
 use faer::linalg::solvers::Solve;
 use faer::sparse::linalg::solvers::{Llt, SymbolicLlt};
 use faer::sparse::{SparseColMat, Triplet};
@@ -296,7 +296,7 @@ pub fn solve(
     mesh: &Mesh,
     material: &impl Thermal,
     t_initial: f64,
-    bcs: &[(Face, Boundary)],
+    bcs: &[(usize, Boundary)],
     dt: f64,
     steps: usize,
     on_step: impl FnMut(usize, &[f64]),
@@ -317,7 +317,7 @@ fn solve_with(
     mesh: &Mesh,
     material: &impl Thermal,
     t_initial: f64,
-    bcs: &[(Face, Boundary)],
+    bcs: &[(usize, Boundary)],
     ctl: Controls,
     mut on_step: impl FnMut(usize, &[f64]),
 ) -> Result<(Solution, usize), SolveError> {
@@ -375,7 +375,7 @@ fn solve_with(
     for edge in &mesh.boundary {
         for &(face, bc) in bcs {
             let Boundary::Fixed(temp) = bc else { continue };
-            if edge.face != face {
+            if edge.edge != face {
                 continue;
             }
             for node in edge.nodes {
@@ -401,7 +401,7 @@ fn solve_with(
             let Boundary::Convection { h, emissivity, gas } = bc else {
                 continue;
             };
-            if edge.face != face {
+            if edge.edge != face {
                 continue;
             }
             let [p, q] = edge.nodes.map(|i| mesh.nodes[i]);
@@ -619,6 +619,7 @@ fn solve_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mesh::face;
     use crate::standards::ec2_2004::Ec2Concrete;
 
     const W: f64 = 0.3;
@@ -637,7 +638,7 @@ mod tests {
         mesh: &Mesh,
         material: &impl Thermal,
         t_initial: f64,
-        bcs: &[(Face, Boundary)],
+        bcs: &[(usize, Boundary)],
         dt: f64,
         steps: usize,
         on_step: impl FnMut(usize, &[f64]),
@@ -774,10 +775,10 @@ mod tests {
     fn uniform_all_fixed_same_stays_uniform() {
         let m = Mesh::rectangle(W, H, NX, NY);
         let all = [
-            (Face::Left, Boundary::Fixed(20.0)),
-            (Face::Right, Boundary::Fixed(20.0)),
-            (Face::Top, Boundary::Fixed(20.0)),
-            (Face::Bottom, Boundary::Fixed(20.0)),
+            (face::LEFT, Boundary::Fixed(20.0)),
+            (face::RIGHT, Boundary::Fixed(20.0)),
+            (face::TOP, Boundary::Fixed(20.0)),
+            (face::BOTTOM, Boundary::Fixed(20.0)),
         ];
         let t = solve_t(&m, &CONCRETE, 20.0, &all, 60.0, 10, |_, _| {}).unwrap();
         assert!(t.iter().all(|v| (v - 20.0).abs() < 1e-9));
@@ -790,7 +791,7 @@ mod tests {
             &m,
             &CONCRETE,
             20.0,
-            &[(Face::Left, Boundary::Fixed(1000.0))],
+            &[(face::LEFT, Boundary::Fixed(1000.0))],
             60.0,
             5,
             |_, _| {},
@@ -804,8 +805,8 @@ mod tests {
     fn strip() -> (Mesh, Vec<f64>) {
         let m = Mesh::rectangle(0.3, 0.01, 30, 1);
         let fixed = [
-            (Face::Left, Boundary::Fixed(1000.0)),
-            (Face::Right, Boundary::Fixed(20.0)),
+            (face::LEFT, Boundary::Fixed(1000.0)),
+            (face::RIGHT, Boundary::Fixed(20.0)),
         ];
         let t = solve_t(&m, &CONCRETE, 20.0, &fixed, 3600.0 / 60.0, 60, |_, _| {}).unwrap();
         (m, t)
@@ -858,8 +859,8 @@ mod tests {
             &CONCRETE,
             20.0,
             &[
-                (Face::Left, Boundary::Fixed(1000.0)),
-                (Face::Bottom, Boundary::Fixed(20.0)),
+                (face::LEFT, Boundary::Fixed(1000.0)),
+                (face::BOTTOM, Boundary::Fixed(20.0)),
             ],
             60.0,
             1,
@@ -890,7 +891,7 @@ mod tests {
             &m,
             &CONCRETE,
             20.0,
-            &[(Face::Left, left)],
+            &[(face::LEFT, left)],
             60.0,
             60,
             |_, _| {},
@@ -908,10 +909,10 @@ mod tests {
             gas: Gas::Constant(300.0),
         };
         let all = [
-            (Face::Left, b),
-            (Face::Right, b),
-            (Face::Top, b),
-            (Face::Bottom, b),
+            (face::LEFT, b),
+            (face::RIGHT, b),
+            (face::TOP, b),
+            (face::BOTTOM, b),
         ];
         let t = solve_t(&m, &CONCRETE, 300.0, &all, 60.0, 20, |_, _| {}).unwrap();
         assert!(t.iter().all(|v| (v - 300.0).abs() < 1e-9));
@@ -924,7 +925,7 @@ mod tests {
             &m,
             &CONCRETE,
             20.0,
-            &[(Face::Left, hot(25.0))],
+            &[(face::LEFT, hot(25.0))],
             60.0,
             30,
             |_, _| {},
@@ -980,8 +981,8 @@ mod tests {
     fn fixed_wins_over_convection_at_shared_node() {
         let m = Mesh::rectangle(W, H, NX, NY);
         let bcs = [
-            (Face::Left, Boundary::Fixed(500.0)),
-            (Face::Bottom, hot(25.0)),
+            (face::LEFT, Boundary::Fixed(500.0)),
+            (face::BOTTOM, hot(25.0)),
         ];
         let t = solve_t(&m, &CONCRETE, 20.0, &bcs, 60.0, 10, |_, _| {}).unwrap();
         assert_eq!(t[0], 500.0);
@@ -1002,7 +1003,7 @@ mod tests {
                 &m,
                 &CONCRETE,
                 20.0,
-                &[(Face::Left, left)],
+                &[(face::LEFT, left)],
                 60.0,
                 1,
                 |_, _| {},
@@ -1030,10 +1031,10 @@ mod tests {
             gas: Gas::Iso834,
         };
         let all = [
-            (Face::Left, b),
-            (Face::Right, b),
-            (Face::Top, b),
-            (Face::Bottom, b),
+            (face::LEFT, b),
+            (face::RIGHT, b),
+            (face::TOP, b),
+            (face::BOTTOM, b),
         ];
         let asym = |n: usize| {
             let m = Mesh::rectangle(0.3, 0.3, n, n);
@@ -1061,7 +1062,7 @@ mod tests {
             &m,
             &CONCRETE,
             20.0,
-            &[(Face::Left, hot(0.0))],
+            &[(face::LEFT, hot(0.0))],
             60.0,
             1,
             |_, _| {},
@@ -1077,7 +1078,7 @@ mod tests {
             &m,
             &CONCRETE,
             20.0,
-            &[(Face::Left, hot(f64::NAN))],
+            &[(face::LEFT, hot(f64::NAN))],
             60.0,
             1,
             |_, _| {},
@@ -1089,7 +1090,7 @@ mod tests {
     #[should_panic(expected = "face listed twice")]
     fn duplicate_face_panics() {
         let m = Mesh::rectangle(W, H, NX, NY);
-        let bcs = [(Face::Left, hot(25.0)), (Face::Left, Boundary::Fixed(20.0))];
+        let bcs = [(face::LEFT, hot(25.0)), (face::LEFT, Boundary::Fixed(20.0))];
         solve_t(&m, &CONCRETE, 20.0, &bcs, 60.0, 1, |_, _| {}).unwrap();
     }
 
@@ -1101,7 +1102,7 @@ mod tests {
             &m,
             &CONCRETE,
             20.0,
-            &[(Face::Left, hot(25.0))],
+            &[(face::LEFT, hot(25.0))],
             60.0,
             7,
             |n, f| {
@@ -1121,7 +1122,7 @@ mod tests {
             &m,
             &CONCRETE,
             20.0,
-            &[(Face::Left, hot(25.0))],
+            &[(face::LEFT, hot(25.0))],
             60.0,
             5,
             |_, f| {
@@ -1138,12 +1139,12 @@ mod tests {
         Boundary::Convection { h, emissivity, gas }
     }
 
-    fn all_faces(b: Boundary) -> [(Face, Boundary); 4] {
+    fn all_faces(b: Boundary) -> [(usize, Boundary); 4] {
         [
-            (Face::Left, b),
-            (Face::Right, b),
-            (Face::Top, b),
-            (Face::Bottom, b),
+            (face::LEFT, b),
+            (face::RIGHT, b),
+            (face::TOP, b),
+            (face::BOTTOM, b),
         ]
     }
 
@@ -1173,7 +1174,7 @@ mod tests {
             &m,
             &CONCRETE,
             20.0,
-            &[(Face::Left, hot_gas)],
+            &[(face::LEFT, hot_gas)],
             60.0,
             30,
             |_, _| {},
@@ -1186,7 +1187,7 @@ mod tests {
             &m,
             &CONCRETE,
             500.0,
-            &[(Face::Left, cold_gas)],
+            &[(face::LEFT, cold_gas)],
             60.0,
             30,
             |_, _| {},
@@ -1206,8 +1207,8 @@ mod tests {
         // 1e-3, which dominates); bound 1e-3.
         let m = Mesh::rectangle(0.05, 0.01, 20, 1);
         let bcs = [
-            (Face::Left, rad(25.0, 0.7, Gas::Constant(1000.0))),
-            (Face::Right, Boundary::Fixed(20.0)),
+            (face::LEFT, rad(25.0, 0.7, Gas::Constant(1000.0))),
+            (face::RIGHT, Boundary::Fixed(20.0)),
         ];
         let t = solve_t(&m, &CONCRETE, 20.0, &bcs, 1e9, 3, |_, _| {}).unwrap();
         let err = (t[0] - 910.857).abs();
@@ -1218,7 +1219,7 @@ mod tests {
     fn radiation_heats_faster_than_convection_alone() {
         let m = Mesh::rectangle(0.3, 0.01, 30, 1);
         let run = |emissivity: f64| {
-            let bcs = [(Face::Left, rad(25.0, emissivity, Gas::Iso834))];
+            let bcs = [(face::LEFT, rad(25.0, emissivity, Gas::Iso834))];
             solve_t(&m, &CONCRETE, 20.0, &bcs, 30.0, 60, |_, _| {}).unwrap()
         };
         let (with, without) = (run(0.7), run(0.0));
@@ -1231,7 +1232,7 @@ mod tests {
         // fails if the RHS used the iterate instead of Tⁿ (C/dt·T^(k) would be
         // added once per iteration). Measured max diff: 0 (same matrix, same RHS, bit-identical); bound 1e-6.
         let m = Mesh::rectangle(0.3, 0.01, 30, 1);
-        let bcs = [(Face::Left, hot(25.0))];
+        let bcs = [(face::LEFT, hot(25.0))];
         let linear = solve_t(&m, &CONCRETE, 20.0, &bcs, 60.0, 60, |_, _| {}).unwrap();
         let (picard, iters) = solve_with(
             &m,
@@ -1254,7 +1255,7 @@ mod tests {
     #[test]
     fn non_convergence_returns_err() {
         let m = Mesh::rectangle(W, H, NX, NY);
-        let bcs = [(Face::Left, rad(25.0, 0.7, Gas::Constant(1000.0)))];
+        let bcs = [(face::LEFT, rad(25.0, 0.7, Gas::Constant(1000.0)))];
         let r = solve_with(&m, &CONCRETE, 20.0, &bcs, ctl(60.0, 5, 1, false), |_, _| {});
         assert!(
             matches!(
@@ -1278,7 +1279,7 @@ mod tests {
             &m,
             &CONCRETE,
             20.0,
-            &[(Face::Left, rad(25.0, -0.1, Gas::Iso834))],
+            &[(face::LEFT, rad(25.0, -0.1, Gas::Iso834))],
             60.0,
             1,
             |_, _| {},
@@ -1293,7 +1294,7 @@ mod tests {
             &m,
             &CONCRETE,
             20.0,
-            &[(Face::Left, rad(25.0, 1.1, Gas::Iso834))],
+            &[(face::LEFT, rad(25.0, 1.1, Gas::Iso834))],
             60.0,
             1,
             |_, _| {},
@@ -1308,7 +1309,7 @@ mod tests {
             &m,
             &CONCRETE,
             20.0,
-            &[(Face::Left, rad(25.0, f64::NAN, Gas::Iso834))],
+            &[(face::LEFT, rad(25.0, f64::NAN, Gas::Iso834))],
             60.0,
             1,
             |_, _| {},
@@ -1323,7 +1324,7 @@ mod tests {
             &m,
             &CONCRETE,
             -300.0,
-            &[(Face::Left, rad(25.0, 0.7, Gas::Iso834))],
+            &[(face::LEFT, rad(25.0, 0.7, Gas::Iso834))],
             60.0,
             1,
             |_, _| {},
@@ -1381,7 +1382,7 @@ mod tests {
             &m,
             &ec2(u),
             20.0,
-            &[(Face::Left, rad(25.0, 0.7, Gas::Iso834))],
+            &[(face::LEFT, rad(25.0, 0.7, Gas::Iso834))],
             dt,
             steps,
             |_, _| {},
@@ -1441,7 +1442,7 @@ mod tests {
             &m,
             &ec2(1.5),
             20.0,
-            &[(Face::Left, rad(25.0, 0.7, Gas::Iso834))],
+            &[(face::LEFT, rad(25.0, 0.7, Gas::Iso834))],
             60.0,
             20,
             |_, _| {},
@@ -1465,10 +1466,10 @@ mod tests {
         let fire = rad(25.0, 0.7, Gas::Iso834);
         let amb = rad(4.0, 0.7, Gas::Constant(20.0));
         let bcs = [
-            (Face::Bottom, fire),
-            (Face::Left, fire),
-            (Face::Right, fire),
-            (Face::Top, amb),
+            (face::BOTTOM, fire),
+            (face::LEFT, fire),
+            (face::RIGHT, fire),
+            (face::TOP, amb),
         ];
         let start = std::time::Instant::now();
         let (_, iters) = solve_with(
