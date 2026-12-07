@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 
 @theme {
-  --font-sans: Inter, system-ui, sans-serif;
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
   --color-accent: #1d4ed8;
   --color-accent-dark: #1e3a8a;
   --color-fire: #c2410c;
