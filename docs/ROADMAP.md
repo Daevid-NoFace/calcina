@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M2 step 7, builder mockup (`PYRO-18`).
+**Current step:** M2 step 8, builder UI (`PYRO-19`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -250,7 +250,21 @@ automatic cell size; SVG + form builder (no Konva until M6).
    500 °C isotherm equal to core within 1e-12; wasm T nodes/triangles equal
    `section.mesh`. No UI change for users until the builder (fire bars still
    come from the rectangle form).
-7. [ ] **Builder mockup** (canvas with 2-3 variants).
+7. [x] **Builder mockup** (canvas with 2-3 variants).
+   **Done:** canvas https://claude.ai/artifact/KaCcUHK2LZMHUPH9j8Rfxc with three
+   interactive variants: A (everything in the left panel), B (a "Section" tab
+   with dimensions editable on the drawing), C (edges painted on the heat map).
+   **Chosen: A with B's on-drawing dimensions.** The left panel holds the
+   template chips, the scaled SVG with editable dimension inputs on the
+   drawing, and below it a collapsed field grid kept in sync (keyboard and
+   screen-reader fallback, `aria-describedby` errors); the map stays as is.
+   Shared decisions: exposure is painted with a brush (Fire / Ambient /
+   Adiabatic swatches, "apply to all", adiabatic drawn dashed, a list of real
+   edge buttons); invalid input keeps the last valid drawing dimmed with a
+   banner, offending fields in red; switching template (or a change in edge
+   count) resets exposure to the template defaults with a notice; the slab is
+   drawn as a wide segment with cut ends and a note on the 10 mm strip (1D);
+   "Show mesh" toggle (off) with a node estimate.
 8. [ ] **Builder UI.** Template picker, dimensions, scaled SVG with clickable
    edges, live validation, optional mesh overlay, ES/EN.
 9. [ ] **Save/open `.json` and shareable link** (`#p=…`).
