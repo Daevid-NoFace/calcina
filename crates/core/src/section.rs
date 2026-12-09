@@ -7,7 +7,7 @@
 //! Origin: bottom-left corner, x to the right, y up (see [`crate::mesh`]).
 
 use crate::fire::Gas;
-use crate::mesh::{Mesh, N_MIN, round_ratio};
+use crate::mesh::Mesh;
 use crate::standards::ec2_2004::Ec2Concrete;
 use crate::thermal2d::Boundary;
 use serde::{Deserialize, Serialize};
@@ -473,32 +473,6 @@ impl Section {
         )
     }
 
-    /// Bounding-box size `(width, height)` [m]; the box starts at the origin.
-    fn size(&self) -> (f64, f64) {
-        let max = |k: usize| self.edges.iter().map(|e| e.start[k]).fold(0.0, f64::max);
-        (max(0), max(1))
-    }
-
-    /// Number of cells `(nx, ny)` for a target `cell` size [m]: `max(N_MIN, round(b/cell))`,
-    /// `max(N_MIN, round(h/cell))`, as [`Mesh::orthogonal`] does for a rectangle.
-    ///
-    /// Panics unless `b`, `h`, `cell` are finite and positive and the section is a
-    /// rectangle (callers must validate user input first). Rectangles only, until M2.6.
-    pub fn cells(&self, cell: f64) -> (usize, usize) {
-        assert!(self.edges.len() == 4, "cells: rectangle only until M2.6");
-        let (b, h) = self.size();
-        for (name, v) in [("b", b), ("h", h), ("cell", cell)] {
-            assert!(
-                v.is_finite() && v > 0.0,
-                "{name} must be finite and positive, got {v}"
-            );
-        }
-        (
-            N_MIN.max(round_ratio(b / cell)),
-            N_MIN.max(round_ratio(h / cell)),
-        )
-    }
-
     /// Clipped-grid mesh with cells of about `cell` [m] (see [`Mesh::orthogonal`]);
     /// boundary edges are tagged with the section edge index. Panics if `cell` is not
     /// finite and positive.
@@ -529,40 +503,28 @@ impl Section {
             })
             .collect()
     }
-
-    /// Linear interpolation of nodal field `t` [°C] at (x, y) [m], on the mesh of cell size `cell`.
-    ///
-    /// Barycentric on the containing triangle of the rising-diagonal split
-    /// ([n0, n1, n3] below the diagonal, [n0, n3, n2] above); points do not snap to nodes.
-    /// Points outside the section are clamped to the nearest edge cell (extrapolation).
-    /// Rectangles only, until M2.6.
-    pub fn interpolate(&self, cell: f64, t: &[f64], x: f64, y: f64) -> f64 {
-        assert!(
-            self.edges.len() == 4,
-            "interpolate: rectangle only until M2.6"
-        );
-        let (nx, ny) = self.cells(cell);
-        let (b, h) = self.size();
-        let (hx, hy) = (b / nx as f64, h / ny as f64);
-        let i = ((x / hx).floor().max(0.0) as usize).min(nx - 1);
-        let j = ((y / hy).floor().max(0.0) as usize).min(ny - 1);
-        let (u, v) = (x / hx - i as f64, y / hy - j as f64);
-        let id = |i: usize, j: usize| t[j * (nx + 1) + i];
-        let (t0, t1, t2, t3) = (id(i, j), id(i + 1, j), id(i, j + 1), id(i + 1, j + 1));
-        if u >= v {
-            t0 + (t1 - t0) * u + (t3 - t1) * v
-        } else {
-            t0 + (t3 - t2) * u + (t2 - t0) * v
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mesh::face;
+    use crate::mesh::{N_MIN, face, round_ratio};
     use Exposure::{Adiabatic, Ambient, Fire};
 
+    /// Bounding-box size `(width, height)` [m]; the box starts at the origin.
+    fn size_of(s: &Section) -> (f64, f64) {
+        let max = |k: usize| s.edges.iter().map(|e| e.start[k]).fold(0.0, f64::max);
+        (max(0), max(1))
+    }
+
+    /// Cells `(nx, ny)` of the rectangle mesh for a target `cell` [m] (what the removed `Section::cells` did).
+    fn cells(s: &Section, cell: f64) -> (usize, usize) {
+        let (b, h) = size_of(s);
+        (
+            N_MIN.max(round_ratio(b / cell)),
+            N_MIN.max(round_ratio(h / cell)),
+        )
+    }
     fn e(x: f64, y: f64, exposure: Exposure) -> Edge {
         Edge {
             start: [x, y],
@@ -605,7 +567,7 @@ mod tests {
             let m = d as f64 / 1000.0;
             let s = rect4(m, m, [Fire, Ambient, Ambient, Ambient]);
             let want = ((d as f64) / 10.0).round() as usize;
-            assert_eq!(s.cells(0.01), (want, want), "{d} mm");
+            assert_eq!(cells(&s, 0.01), (want, want), "{d} mm");
         }
     }
 
@@ -629,8 +591,8 @@ mod tests {
     #[test]
     fn mesh_matches_cell_size() {
         let s = fire_bottom();
-        assert_eq!(s.cells(0.01), (30, 60));
-        assert_eq!(s.cells(0.0125), (24, 48));
+        assert_eq!(cells(&s, 0.01), (30, 60));
+        assert_eq!(cells(&s, 0.0125), (24, 48));
         let m = s.mesh(0.01);
         assert_eq!(m.nodes.len(), 31 * 61);
         assert_eq!(m.triangles.len(), 2 * 30 * 60);
@@ -843,7 +805,7 @@ mod tests {
         assert_eq!(exposures(&r), [Fire, Fire, Ambient, Fire]);
         let s = Section::slab(0.2).unwrap();
         assert_eq!(exposures(&s), [Fire, Adiabatic, Ambient, Adiabatic]);
-        assert_eq!(s.cells(0.002), (5, 100));
+        assert_eq!(cells(&s, 0.002), (5, 100));
         assert_eq!(s.edges()[1].start, [SLAB_STRIP, 0.0]);
     }
 
@@ -946,7 +908,7 @@ mod tests {
     fn oversized_cell_still_gets_n_min_cells() {
         // The old "cell too large" panic is unreachable: N_MIN wins over round(b/cell).
         let s = fire_bottom();
-        assert_eq!(s.cells(1.0), (N_MIN, N_MIN));
+        assert_eq!(cells(&s, 1.0), (N_MIN, N_MIN));
         assert!(s.mesh(1.0) == Mesh::rectangle(0.3, 0.6, N_MIN, N_MIN));
     }
 
@@ -1010,31 +972,47 @@ mod tests {
         assert!(at(0.2, 0.0) > at(0.2, 0.25) + 50.0);
     }
 
-    #[test]
-    #[should_panic(expected = "rectangle only")]
-    fn interpolate_rejects_non_rectangles() {
-        Section::tee(0.3, 0.1, 0.1, 0.5)
-            .unwrap()
-            .interpolate(0.01, &[], 0.0, 0.0);
+    /// Old structured-grid interpolation (rectangle only), kept as the reference.
+    fn structured_interpolate(s: &Section, cell: f64, t: &[f64], x: f64, y: f64) -> f64 {
+        let (nx, ny) = cells(s, cell);
+        let (b, h) = size_of(s);
+        let (hx, hy) = (b / nx as f64, h / ny as f64);
+        let i = ((x / hx).floor().max(0.0) as usize).min(nx - 1);
+        let j = ((y / hy).floor().max(0.0) as usize).min(ny - 1);
+        let (u, v) = (x / hx - i as f64, y / hy - j as f64);
+        let id = |i: usize, j: usize| t[j * (nx + 1) + i];
+        let (t0, t1, t2, t3) = (id(i, j), id(i + 1, j), id(i, j + 1), id(i + 1, j + 1));
+        if u >= v {
+            t0 + (t1 - t0) * u + (t3 - t1) * v
+        } else {
+            t0 + (t3 - t2) * u + (t2 - t0) * v
+        }
     }
 
     #[test]
-    fn interpolation_is_exact_on_linear_field() {
+    fn mesh_interpolation_matches_structured_formula_on_rect() {
         let s = rect4(0.15, 0.6, [Fire, Adiabatic, Ambient, Ambient]);
         let cell = 0.6 / 9.0;
-        let (nx, ny) = s.cells(cell);
-        assert_eq!((nx, ny), (N_MIN, 9));
+        assert_eq!(cells(&s, cell), (N_MIN, 9));
         let mesh = s.mesh(cell);
-        let f = |x: f64, y: f64| 3.0 + 40.0 * x - 25.0 * y;
-        let t: Vec<f64> = mesh.nodes.iter().map(|n| f(n[0], n[1])).collect();
+        // a non-linear field, so a wrong triangle split would show
+        let t: Vec<f64> = mesh
+            .nodes
+            .iter()
+            .map(|n| 20.0 + 900.0 * (-6.0 * n[1]).exp() * (1.0 + n[0] * n[0] * 20.0))
+            .collect();
         for (x, y) in [
             (0.0, 0.0),
             (0.15, 0.6),
             (0.071, 0.333),
             (0.0213, 0.0667),
             (0.149, 0.01),
+            (0.0375, 0.0333),
+            (0.1, 0.5999),
         ] {
-            assert!((s.interpolate(cell, &t, x, y) - f(x, y)).abs() < 1e-9);
+            let got = mesh.interpolate(&t, x, y).unwrap();
+            let want = structured_interpolate(&s, cell, &t, x, y);
+            assert!((got - want).abs() < 1e-9, "({x}, {y}): {got} vs {want}");
         }
     }
 }

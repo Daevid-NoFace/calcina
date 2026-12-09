@@ -140,8 +140,11 @@ pub fn run(
         edges[i].exposure = fire_if(on);
     }
     let section = Section::new(edges).map_err(|e| e.to_string())?;
-    let (nx, ny) = section.cells(CELL);
     let mesh = section.mesh(CELL);
+    // Rectangle mesh: (nx+1) x (ny+1) nodes, x varies fastest.
+    let nx = mesh.nodes.iter().take_while(|n| n[1] == 0.0).count() - 1;
+    let ny = mesh.nodes.len() / (nx + 1) - 1;
+    debug_assert_eq!(mesh.nodes.len(), (nx + 1) * (ny + 1));
     let bcs = section.boundaries();
 
     let minutes = duration_min as usize;

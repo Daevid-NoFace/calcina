@@ -37,7 +37,7 @@ pub struct BoundaryEdge {
 }
 
 /// Triangular mesh with linear (T3) elements.
-#[derive(PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct Mesh {
     /// Node coordinates [m], as [x, y]
     pub nodes: Vec<[f64; 2]>,
@@ -267,6 +267,50 @@ impl Mesh {
         let [x1, y1] = self.nodes[b];
         let [x2, y2] = self.nodes[c];
         0.5 * ((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0))
+    }
+
+    /// Triangle containing the point (x, y) [m] and its barycentric weights λ (sum 1),
+    /// or `None` outside the mesh. The `usize` indexes `self.triangles`; `λ[k]` is the
+    /// weight of node `self.triangles[i][k]`.
+    ///
+    /// A point counts as inside when every λ >= -1e-12, so points on shared edges,
+    /// nodes and the boundary are found. Returns the first triangle that contains it,
+    /// so the result is deterministic.
+    pub fn locate(&self, x: f64, y: f64) -> Option<(usize, [f64; 3])> {
+        // ponytail: linear scan, O(triangles) per query; add a bucket grid if queries
+        // get slow (e.g. M6 large meshes).
+        const TOL: f64 = 1e-12;
+        for (e, &[a, b, c]) in self.triangles.iter().enumerate() {
+            let [x0, y0] = self.nodes[a];
+            let [x1, y1] = self.nodes[b];
+            let [x2, y2] = self.nodes[c];
+            let det = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2);
+            if det == 0.0 {
+                continue;
+            }
+            let l0 = ((y1 - y2) * (x - x2) + (x2 - x1) * (y - y2)) / det;
+            let l1 = ((y2 - y0) * (x - x2) + (x0 - x2) * (y - y2)) / det;
+            let l2 = 1.0 - l0 - l1;
+            if l0 >= -TOL && l1 >= -TOL && l2 >= -TOL {
+                return Some((e, [l0, l1, l2]));
+            }
+        }
+        None
+    }
+
+    /// Linear interpolation of the nodal field `t` at (x, y) [m]: Σ λᵢ·t[nodeᵢ] on the
+    /// triangle from [`Mesh::locate`]. `None` outside the mesh. `t` is in any unit
+    /// (the result has the same).
+    pub fn interpolate(&self, t: &[f64], x: f64, y: f64) -> Option<f64> {
+        let (e, l) = self.locate(x, y)?;
+        Some(self.eval(t, e, l))
+    }
+
+    /// Value of the nodal field `t` at a point already located by [`Mesh::locate`]
+    /// (triangle `e`, weights `l`): Σ λₖ·t[nodeₖ].
+    pub fn eval(&self, t: &[f64], e: usize, l: [f64; 3]) -> f64 {
+        let tri = self.triangles[e];
+        (0..3).map(|k| l[k] * t[tri[k]]).sum()
     }
 }
 
@@ -568,5 +612,70 @@ mod tests {
     #[should_panic(expected = "not axis-aligned")]
     fn orthogonal_rejects_diagonal_edges() {
         Mesh::orthogonal(&[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.5, 2.0]], 0.1);
+    }
+
+    fn tee_mesh() -> Mesh {
+        // bf 0.48, hf 0.16, bw 0.16, h 0.48; web x 0.16..0.32, flange y 0.32..0.48
+        let o = [
+            [0.16, 0.0],
+            [0.32, 0.0],
+            [0.32, 0.32],
+            [0.48, 0.32],
+            [0.48, 0.48],
+            [0.0, 0.48],
+            [0.0, 0.32],
+            [0.16, 0.32],
+        ];
+        Mesh::orthogonal(&o, 0.04)
+    }
+
+    #[test]
+    fn locate_nodes_and_centroids() {
+        let m = tee_mesh();
+        for (i, n) in m.nodes.iter().enumerate() {
+            let (e, l) = m.locate(n[0], n[1]).unwrap();
+            let k = m.triangles[e].iter().position(|&v| v == i).unwrap();
+            assert!((l[k] - 1.0).abs() < 1e-9, "node {i}: {l:?}");
+        }
+        for e in [0, 7, m.triangles.len() - 1] {
+            let [a, b, c] = m.triangles[e];
+            let x = (m.nodes[a][0] + m.nodes[b][0] + m.nodes[c][0]) / 3.0;
+            let y = (m.nodes[a][1] + m.nodes[b][1] + m.nodes[c][1]) / 3.0;
+            let (f, l) = m.locate(x, y).unwrap();
+            assert_eq!(f, e);
+            assert!(l.iter().all(|w| (w - 1.0 / 3.0).abs() < 1e-9), "{l:?}");
+            assert!((l.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn locate_outside_and_on_edges() {
+        let m = tee_mesh();
+        assert!(m.locate(0.05, 0.1).is_none()); // void under the flange
+        assert!(m.locate(-0.01, 0.4).is_none());
+        assert!(m.locate(0.2, 0.6).is_none());
+        assert!(m.locate(0.5, 0.5).is_none());
+        // on a shared interior edge, on the boundary, on the re-entrant corner
+        assert!(m.locate(0.24, 0.2).is_some());
+        assert!(m.locate(0.16, 0.2).is_some());
+        assert!(m.locate(0.16, 0.32).is_some());
+        assert!(m.locate(0.48, 0.4).is_some());
+        // just inside the void next to the web face
+        assert!(m.locate(0.159, 0.2).is_none());
+        assert!(m.locate(0.16 - 1e-9, 0.2).is_none());
+        // tolerance works both ways: 1e-14 m outside a boundary edge is still found
+        assert!(m.locate(0.16 - 1e-14, 0.2).is_some());
+        assert!(m.locate(0.2, -1e-14).is_some());
+    }
+
+    #[test]
+    fn interpolate_is_exact_on_linear_field() {
+        let m = tee_mesh();
+        let f = |x: f64, y: f64| 3.0 + 40.0 * x - 25.0 * y;
+        let t: Vec<f64> = m.nodes.iter().map(|n| f(n[0], n[1])).collect();
+        for (x, y) in [(0.2, 0.1), (0.07, 0.4), (0.4, 0.33), (0.171, 0.2999)] {
+            assert!((m.interpolate(&t, x, y).unwrap() - f(x, y)).abs() < 1e-9);
+        }
+        assert!(m.interpolate(&t, 0.05, 0.1).is_none());
     }
 }

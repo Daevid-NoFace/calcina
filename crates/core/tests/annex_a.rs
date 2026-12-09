@@ -75,6 +75,7 @@ fn run(
 fn slab_points() -> Vec<Point> {
     let section = Section::slab(0.2).unwrap();
     let cell = 0.002;
+    let mesh = section.mesh(cell);
     let fields = run(&section, cell, DT, 240, &[30, 60, 90, 120, 180, 240]);
     rows(SLAB_CSV)
         .iter()
@@ -85,7 +86,7 @@ fn slab_points() -> Vec<Point> {
                 time,
                 label: format!("depth={depth} mm"),
                 reference: r[2].parse().unwrap(),
-                solver: section.interpolate(cell, field, 0.005, depth / 1000.0),
+                solver: mesh.interpolate(field, 0.005, depth / 1000.0).unwrap(),
             }
         })
         .collect()
@@ -97,7 +98,8 @@ fn beam_points(nx: usize, ny: usize, dt: f64) -> Vec<Point> {
     edges[face::RIGHT].exposure = Exposure::Adiabatic;
     let section = Section::new(edges).unwrap();
     let cell = 0.15 / nx as f64;
-    assert_eq!(section.cells(cell), (nx, ny));
+    let mesh = section.mesh(cell);
+    assert_eq!(mesh.nodes.len(), (nx + 1) * (ny + 1));
     let fields = run(&section, cell, dt, 120, &[60, 90, 120]);
     rows(BEAM_CSV)
         .iter()
@@ -109,7 +111,7 @@ fn beam_points(nx: usize, ny: usize, dt: f64) -> Vec<Point> {
                 time,
                 label: format!("x={x} y={y} [mm] {}", r[4]),
                 reference: r[3].parse().unwrap(),
-                solver: section.interpolate(cell, field, x / 1000.0, y / 1000.0),
+                solver: mesh.interpolate(field, x / 1000.0, y / 1000.0).unwrap(),
             }
         })
         .collect()

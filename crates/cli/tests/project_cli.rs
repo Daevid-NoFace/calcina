@@ -147,8 +147,8 @@ fn project_tee_equals_core() {
 fn project_errors() {
     let tee = write_project("err_tee", TEE);
     let tee_s = tee.s();
-    let err = failure(&["--project", tee_s, "--points", "0,0"]);
-    assert!(err.contains("--points"), "{err}");
+    let err = failure(&["--project", tee_s, "--points", "50,100"]);
+    assert!(err.contains("outside the section"), "{err}");
 
     let short = write_project("err_short", &TEE.replace("120", "3"));
     let err = failure(&["--project", short.s()]);
@@ -209,4 +209,27 @@ fn project_rect_points_equal_flags() {
         .concat(),
     );
     assert_eq!(data_lines(&p), data_lines(&f));
+}
+
+#[test]
+fn project_tee_points() {
+    let tee = write_project("tee_pts", &TEE.replace("120", "10"));
+    let out = csv(
+        "tee_pts_out",
+        &[
+            "--project",
+            tee.s(),
+            "--cell",
+            "20",
+            "--points",
+            "240,100;160,320;400,400",
+        ],
+    );
+    let rows = data_lines(&out);
+    // header row + (t = 0, 5, 10 min) x 3 points
+    assert_eq!(rows.len(), 1 + 3 * 3, "{out}");
+    assert!(rows[1].starts_with("0,240.000,100.000,"), "{}", rows[1]);
+    // re-entrant corner (on the boundary) is in; just left of the web face is the void
+    let err = failure(&["--project", tee.s(), "--cell", "20", "--points", "159,200"]);
+    assert!(err.contains("outside the section"), "{err}");
 }

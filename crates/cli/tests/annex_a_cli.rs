@@ -72,6 +72,7 @@ fn core_fields(section: &Section, cell: f64, minutes: &[usize]) -> Vec<(usize, V
 fn check(rows: &[[f64; 5]], refs: &[(usize, f64, f64, f64)], section: &Section, cell: f64) {
     let minutes: Vec<usize> = refs.iter().map(|r| r.0).collect();
     let fields = core_fields(section, cell, &minutes);
+    let mesh = section.mesh(cell);
     for &(min, x, y, reference) in refs {
         let row = rows
             .iter()
@@ -84,7 +85,7 @@ fn check(rows: &[[f64; 5]], refs: &[(usize, f64, f64, f64)], section: &Section, 
             row[3]
         );
         let field = &fields.iter().find(|(m, _)| *m == min).unwrap().1;
-        let core = section.interpolate(cell, field, x / 1000.0, y / 1000.0);
+        let core = mesh.interpolate(field, x / 1000.0, y / 1000.0).unwrap();
         assert!(
             (row[3] - core).abs() < 0.001,
             "t={min} ({x}, {y}): cli {} core {core}",

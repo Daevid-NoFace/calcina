@@ -6,7 +6,7 @@
 //! internally everything is SI. Temperatures are in °C. User input is validated
 //! here, before the core (which panics on invalid input) is called.
 
-use calcina_core::mesh::face;
+use calcina_core::mesh::{Mesh, face};
 use calcina_core::project::{Project, Shape};
 use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, Section, T_INITIAL};
 use calcina_core::thermal2d::{Solution, solve};
@@ -75,7 +75,7 @@ pub struct Args {
     #[arg(long, default_value_t = 5)]
     pub every: u32,
     /// Output only at these points: "x,y;x,y" [mm] from the bottom-left corner
-    /// (x from the left face, y from the bottom face); rectangular sections only.
+    /// (x from the left face, y from the bottom face); must lie inside the section.
     /// Default: every node
     #[arg(long)]
     pub points: Option<String>,
@@ -111,7 +111,7 @@ fn exposures(args: &Args, b: f64, h: f64) -> Result<Section, String> {
 }
 
 /// Parses `"x,y;x,y"` [mm] into points [m]; every point must lie inside the section.
-fn parse_points(s: &str, b: f64, h: f64) -> Result<Vec<[f64; 2]>, String> {
+fn parse_points(s: &str, b_mm: f64, h_mm: f64) -> Result<Vec<[f64; 2]>, String> {
     s.split(';')
         .map(|p| {
             let bad = || format!("bad point \"{p}\": expected \"x,y\" in mm");
@@ -121,11 +121,10 @@ fn parse_points(s: &str, b: f64, h: f64) -> Result<Vec<[f64; 2]>, String> {
             if !(x.is_finite() && y.is_finite()) {
                 return Err(bad());
             }
-            if !(0.0..=b * 1000.0).contains(&x) || !(0.0..=h * 1000.0).contains(&y) {
+            if !(0.0..=b_mm).contains(&x) || !(0.0..=h_mm).contains(&y) {
                 return Err(format!(
                     "point ({x}, {y}) mm is outside the section {} x {} mm",
-                    b * 1000.0,
-                    h * 1000.0
+                    b_mm, h_mm
                 ));
             }
             Ok([x / 1000.0, y / 1000.0])
@@ -139,6 +138,17 @@ const MAX_NODES: f64 = 1_000_000.0;
 const MAX_MINUTES: u32 = 1440;
 
 /// A validated analysis, ready to solve.
+/// An output point [m] and where it sits on the mesh.
+#[derive(Debug)]
+struct OutPoint {
+    /// Coordinates [m]
+    xy: [f64; 2],
+    /// Containing triangle (index into `Mesh::triangles`)
+    tri: usize,
+    /// Barycentric weights in that triangle (sum 1)
+    weights: [f64; 3],
+}
+
 #[derive(Debug)]
 struct Case {
     section: Section,
@@ -146,8 +156,10 @@ struct Case {
     minutes: u32,
     /// `#` lines describing the section and exposures
     header: Vec<String>,
-    /// Output points [m]; `None` = every node
-    points: Option<Vec<[f64; 2]>>,
+    /// Mesh with cells of `cell_mm`, built once in validation
+    mesh: Mesh,
+    /// Output points, located once on `mesh`; `None` = every node
+    points: Option<Vec<OutPoint>>,
     /// Mesh cell size [mm]
     cell_mm: f64,
     /// Output interval [min]
@@ -284,17 +296,32 @@ fn validate(args: &Args) -> Result<Case, String> {
             (section, size, project.duration_min, header)
         }
     };
+    let mesh = section.mesh(args.cell / 1000.0);
     let points = match args.points.as_deref() {
         None => None,
         Some(s) => {
-            if section.edges().len() != 4 {
-                return Err("--points needs a rectangular section until point output on general sections is supported".to_string());
+            let mut out = Vec::new();
+            for [x, y] in parse_points(s, w, h)? {
+                // The bounding box admits the void of a T or I; the mesh covers exactly the polygon.
+                let (tri, weights) = mesh.locate(x, y).ok_or_else(|| {
+                    format!(
+                        "point ({}, {}) mm is outside the section",
+                        x * 1000.0,
+                        y * 1000.0
+                    )
+                })?;
+                out.push(OutPoint {
+                    xy: [x, y],
+                    tri,
+                    weights,
+                });
             }
-            Some(parse_points(s, w / 1000.0, h / 1000.0)?)
+            Some(out)
         }
     };
     Ok(Case {
         section,
+        mesh,
         minutes,
         header,
         points,
@@ -309,10 +336,11 @@ fn validate(args: &Args) -> Result<Case, String> {
 /// the reported steps (equal to `Solution::t_max`).
 fn write_case<W: Write>(case: &Case, out: &mut W) -> Result<(Solution, Vec<f64>), Box<dyn Error>> {
     let Case {
-        section, points, ..
+        section,
+        mesh,
+        points,
+        ..
     } = case;
-    let cell = case.cell_mm / 1000.0;
-    let mesh = section.mesh(cell);
     let bcs = section.boundaries();
 
     writeln!(out, "# calcina {}", env!("CARGO_PKG_VERSION"))?;
@@ -345,12 +373,12 @@ fn write_case<W: Write>(case: &Case, out: &mut W) -> Result<(Solution, Vec<f64>)
                 .iter()
                 .zip(t.iter().zip(tmax))
                 .try_for_each(|(n, (&temp, &tm))| row(n[0], n[1], temp, tm)),
-            Some(pts) => pts.iter().try_for_each(|&[x, y]| {
+            Some(pts) => pts.iter().try_for_each(|p| {
                 row(
-                    x,
-                    y,
-                    section.interpolate(cell, t, x, y),
-                    section.interpolate(cell, tmax, x, y),
+                    p.xy[0],
+                    p.xy[1],
+                    mesh.eval(t, p.tri, p.weights),
+                    mesh.eval(tmax, p.tri, p.weights),
                 )
             }),
         };
@@ -361,7 +389,7 @@ fn write_case<W: Write>(case: &Case, out: &mut W) -> Result<(Solution, Vec<f64>)
     let steps_per_report = (case.every as f64 * 60.0 / DT).round() as usize;
     let steps = (case.minutes as f64 * 60.0 / DT).round() as usize;
     let solution = solve(
-        &mesh,
+        mesh,
         &DEFAULT_CONCRETE,
         T_INITIAL,
         &bcs,
@@ -453,22 +481,28 @@ mod tests {
 
     #[test]
     fn points_parse() {
-        let p = parse_points("5,10; 20.5 ,30", 0.1, 0.1).unwrap();
+        let p = parse_points("5,10; 20.5 ,30", 100.0, 100.0).unwrap();
         assert_eq!(p, vec![[0.005, 0.01], [0.0205, 0.03]]);
-        assert!(parse_points("0,0;100,100", 0.1, 0.1).is_ok());
+        assert!(parse_points("0,0;100,100", 100.0, 100.0).is_ok());
     }
 
     #[test]
     fn malformed_points_are_rejected() {
         for s in ["5", "5,x", "5,10;", "1,2,3", "nan,1"] {
-            assert!(parse_points(s, 0.1, 0.1).is_err(), "{s}");
+            assert!(parse_points(s, 100.0, 100.0).is_err(), "{s}");
         }
+    }
+
+    #[test]
+    fn points_on_a_non_round_bbox_are_accepted() {
+        // 1001 / 1000 * 1000 is 1000.9999999999999: the bbox is compared in mm.
+        assert!(parse_points("1001,5", 1001.0, 100.0).is_ok());
     }
 
     #[test]
     fn points_outside_are_rejected() {
         for s in ["101,5", "5,-1", "5,101"] {
-            let e = parse_points(s, 0.1, 0.1).unwrap_err();
+            let e = parse_points(s, 100.0, 100.0).unwrap_err();
             assert!(e.contains("outside"), "{e}");
         }
     }
