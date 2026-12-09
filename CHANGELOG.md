@@ -7,6 +7,7 @@ All notable changes to this project are documented here, following
 
 ### Added
 
+- Web: the map, isotherms, tooltip, pins and T-t chart work on any section mesh: `simulate` takes a project JSON and returns nodes, triangles and the outline; the web rasterizes, contours and samples per triangle instead of assuming a rectangular grid (temperatures unchanged; the map border is now the section outline, a 1.5 px stroke, instead of the box ring).
 - Core: point location on any mesh (`Mesh::locate`, `Mesh::interpolate`, barycentric); `Section::interpolate` and `Section::cells` (rectangle-only) are removed. CLI `--points` now works on any section and rejects points outside it.
 - CLI: `calcina --project case.json` runs any project-file section (T, I, rectangle, slab) with its per-edge exposure and duration; `--cell`, `--every`, `--points` and `--out` work as before. Flag-based output is unchanged.
 - Core: versioned project file (`calcina_core::project`, JSON v1): section template (rect, slab, T, I; lengths in mm), optional per-edge exposure, fire and duration; strict schema with typed errors. Example in `docs/examples/tee.json`. `Template` exposes the raw template outlines.

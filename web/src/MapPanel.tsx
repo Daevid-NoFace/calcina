@@ -7,6 +7,11 @@ import { addPin, dropOutside, removePin, type Pin } from './pins'
 import { TtChart } from './TtChart'
 import { gasIso834 } from './tt'
 
+const ids = new WeakMap<object, number>()
+/** Stable small id of a result object (1, 2, 3, … in order of first sight). */
+let lastId = 0
+const resultId = (r: object) => ids.get(r) ?? (ids.set(r, ++lastId), lastId)
+
 const TICKS = [1200, 1000, 800, 600, 400, 200, 20]
 
 export function MapPanel({ r, computing, error }: { r: SolverResult | null; computing: boolean; error: string | null }) {
@@ -18,12 +23,14 @@ export function MapPanel({ r, computing, error }: { r: SolverResult | null; comp
   // Playback state derived: it ends by itself at the last minute (no effect needed).
   const running = playing && m < max
   const [pins, setPins] = useState<Pin[]>([])
-  // Pins that fall outside a resized section are dropped (adjusting state while rendering).
-  const [size, setSize] = useState('')
-  const sizeKey = r ? `${r.input.b}x${r.input.h}` : ''
-  if (r && sizeKey !== size) {
-    setSize(sizeKey)
-    setPins(dropOutside(pins, r.input.b, r.input.h))
+  // Pins that fall outside a new section are dropped (adjusting state while rendering).
+  // Keyed on a small per-result number, so no old result is kept alive in state; pins are
+  // re-filtered on every new result, which is harmless when the section did not change.
+  const [seen, setSeen] = useState(0)
+  const rid = r ? resultId(r) : 0
+  if (rid !== seen) {
+    setSeen(rid)
+    if (r) setPins(dropOutside(pins, r))
   }
 
   useEffect(() => {
@@ -38,7 +45,7 @@ export function MapPanel({ r, computing, error }: { r: SolverResult | null; comp
 
   const stats = useMemo(() => {
     if (!r) return null
-    const n = (r.nx + 1) * (r.ny + 1)
+    const n = r.nodes.length / 2
     let lo = Infinity, hi = -Infinity
     for (let k = m * n; k < (m + 1) * n; k++) {
       const v = r.frames[k]

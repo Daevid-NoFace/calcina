@@ -1,6 +1,7 @@
 import type { FormEvent } from 'react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { EChartsType } from 'echarts/core'
+import { locate } from './field'
 import { useT } from './i18n'
 import { PIN_COLORS, pinLabel, type Pin } from './pins'
 import { gasIso834, series } from './tt'
@@ -37,7 +38,7 @@ function Chart({ r, pins, minute }: { r: SolverResult; pins: Pin[]; minute: numb
   }, [])
 
   const option = useMemo(() => {
-    const { nx, ny, minutes, frames, input } = r
+    const { minutes, frames } = r
     const gas = Array.from({ length: minutes + 1 }, (_, m) => [m, gasIso834(m)])
     const line = { type: 'line' as const, showSymbol: false, animation: false }
     return {
@@ -53,10 +54,10 @@ function Chart({ r, pins, minute }: { r: SolverResult; pins: Pin[]; minute: numb
           ...line, id: 'gas', name: t.ttGas, data: gas, color: '#64748b', lineStyle: { type: 'dashed' as const, width: 1.5 },
           markLine: { silent: true, symbol: 'none', label: { formatter: '500 °C', position: 'insideEndTop' as const }, lineStyle: { color: '#0f172a', type: 'dashed' as const }, data: [{ yAxis: 500 }] },
         },
-        ...pins.map((p) => ({
-          ...line, id: `pin${p.id}`, name: pinLabel(t.ttPoint, p), color: PIN_COLORS[p.color], lineStyle: { width: 2 },
-          data: series(frames, nx, ny, input.b / 1000, input.h / 1000, minutes, p.x / 1000, p.y / 1000).map((v, m) => [m, v]),
-        })),
+        ...pins.flatMap((p) => {
+          const s = series(frames, r, minutes, p.x / 1000, p.y / 1000)
+          return s ? [{ ...line, id: `pin${p.id}`, name: pinLabel(t.ttPoint, p), color: PIN_COLORS[p.color], lineStyle: { width: 2 }, data: s.map((v, m) => [m, v]) }] : []
+        }),
         { ...line, id: 'now', data: [], markLine: { silent: true, symbol: 'none', label: { show: false }, lineStyle: { color: '#0f172a', width: 1 }, data: [] } },
       ],
     }
@@ -93,7 +94,7 @@ function PinForm({ r, onAdd }: { r: SolverResult | null; onAdd: (x: number, y: n
     e.preventDefault()
     if (!r) return
     const nx = Number(x), ny = Number(y)
-    if (x === '' || y === '' || !(nx >= 0 && nx <= r.input.b && ny >= 0 && ny <= r.input.h)) return setBad(true)
+    if (x === '' || y === '' || !locate(r, nx / 1000, ny / 1000)) return setBad(true)
     setBad(false)
     onAdd(nx, ny)
   }

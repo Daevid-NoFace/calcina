@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M2 step 6, WASM + web on a general mesh (`PYRO-17`).
+**Current step:** M2 step 7, builder mockup (`PYRO-18`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -232,9 +232,24 @@ automatic cell size; SVG + form builder (no Konva until M6).
    flags; `--points` needs a rectangle until M2.6; checks use the bounding box.
    Rect project rows equal the flags run; T rows equal an in-process core run;
    flag-path CSVs and Annex A unchanged. Example: `docs/examples/tee.json`.
-6. [ ] **WASM + web on a general mesh.** Nodes + triangles from WASM; raster,
+6. [x] **WASM + web on a general mesh.** Nodes + triangles from WASM; raster,
    isotherms and pinned points per triangle (barycentric).
    Check: rectangle equals the M1.10 fixtures; a T equals core at every node.
+   **Done:** core `Mesh::locate` (barycentric, linear scan, tolerance 1e-12,
+   first match) and `Mesh::interpolate`/`eval` replace the rectangle-only
+   `Section::interpolate`/`cells`; CLI `--points` works on any section and
+   rejects points outside it. WASM `simulate(project_json)` returns `nodes`,
+   `triangles`, `outline`, `frames`, `d500` (bbox 100–2000 mm stands in for the
+   node cap until M2.8); the web builds a rect project from the form. Web:
+   per-triangle `rasterize` (15 ms vs 43 ms for the old per-pixel sampler on
+   the default beam), `locate`/`sampleAt` mirroring Rust, isotherms on any
+   mesh, pins and T–t only inside the section; the map border is the section
+   outline. Checks: M1.10 rectangle fixtures pass with the same tolerances and
+   the raster equals the per-pixel sampler exactly; T fixture
+   (`core_tee_60.json`): every point within 2e-3 °C of core (null in the void),
+   500 °C isotherm equal to core within 1e-12; wasm T nodes/triangles equal
+   `section.mesh`. No UI change for users until the builder (fire bars still
+   come from the rectangle form).
 7. [ ] **Builder mockup** (canvas with 2-3 variants).
 8. [ ] **Builder UI.** Template picker, dimensions, scaled SVG with clickable
    edges, live validation, optional mesh overlay, ES/EN.

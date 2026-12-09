@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import nodesCsv from './fixtures/cli_beam_nodes_60.csv?raw'
 import core from './fixtures/core_iso500_60.json'
 import { parseCliCsv } from './fixtures/csv'
+import { rectMesh } from './fixtures/mesh'
+import tee from './fixtures/core_tee_60.json'
 import { ISO_LEVELS, isoLines, isoPolylines, isotherm, labelPoint, placeLabels } from './isotherms'
 
 const EPS = 1e-12
@@ -30,7 +32,7 @@ describe('isotherm vs the Rust core', () => {
       expect(r.x / 1000).toBeCloseTo(((k % (nx + 1)) * b) / nx, 9)
       expect(r.y / 1000).toBeCloseTo((Math.floor(k / (nx + 1)) * h) / ny, 9)
     })
-    const js = segs(isotherm(nodes.map((r) => r.t), nx, ny, b, h, 500))
+    const js = segs(isotherm(nodes.map((r) => r.t), rectMesh(nx, ny, b, h), 500))
     const want = core.segments as Seg[]
     expect(want.length).toBeGreaterThan(20)
     expect(js).toHaveLength(want.length)
@@ -49,10 +51,20 @@ describe('isotherm vs the Rust core', () => {
   })
 })
 
+describe('isotherm on the T section vs the Rust core', () => {
+  it('500 °C at 60 min equals the core segments, in the same order', () => {
+    const mesh = { nodes: tee.nodes, triangles: tee.triangles }
+    const js = isotherm(tee.frame, mesh, 500)
+    expect(tee.iso500.length).toBeGreaterThan(40)
+    expect(js).toHaveLength(tee.iso500.length)
+    js.forEach((v, i) => expect(Math.abs(v - tee.iso500[i]), `value ${i}`).toBeLessThan(EPS))
+  })
+})
+
 describe('isotherm (port of contour.rs tests)', () => {
   it('linear field gives a straight line', () => {
     const f = grid(6, 10, 0.3, 0.5, (x) => 20 + 2000 * x)
-    const s = isotherm(f, 6, 10, 0.3, 0.5, 500)
+    const s = isotherm(f, rectMesh(6, 10, 0.3, 0.5), 500)
     expect(s.length).toBeGreaterThan(0)
     for (let i = 0; i < s.length; i += 2) expect(Math.abs(s[i] - 0.24)).toBeLessThan(EPS)
     expect(Math.abs(total(s) - 0.5)).toBeLessThan(EPS)
@@ -60,7 +72,7 @@ describe('isotherm (port of contour.rs tests)', () => {
 
   it('level hitting nodes exactly: no zero-length or duplicate segments', () => {
     const f = grid(6, 10, 0.3, 0.5, (x) => 1000 * x)
-    const s = segs(isotherm(f, 6, 10, 0.3, 0.5, 250))
+    const s = segs(isotherm(f, rectMesh(6, 10, 0.3, 0.5), 250))
     expect(Math.abs(s.reduce((a, c) => a + len(c), 0) - 0.5)).toBeLessThan(EPS)
     const same = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) < EPS)
     s.forEach((a, i) => {
@@ -72,13 +84,13 @@ describe('isotherm (port of contour.rs tests)', () => {
   })
 
   it('no crossing gives empty (level outside the range)', () => {
-    expect(isotherm(grid(6, 10, 0.3, 0.5, () => 20), 6, 10, 0.3, 0.5, 500)).toEqual([])
-    expect(isotherm(grid(6, 10, 0.3, 0.5, (x) => 20 + 100 * x), 6, 10, 0.3, 0.5, 500)).toEqual([])
+    expect(isotherm(grid(6, 10, 0.3, 0.5, () => 20), rectMesh(6, 10, 0.3, 0.5), 500)).toEqual([])
+    expect(isotherm(grid(6, 10, 0.3, 0.5, (x) => 20 + 100 * x), rectMesh(6, 10, 0.3, 0.5), 500)).toEqual([])
   })
 
   it('diagonal field', () => {
     const f = grid(8, 8, 1, 1, (x, y) => x + y)
-    const s = isotherm(f, 8, 8, 1, 1, 0.9)
+    const s = isotherm(f, rectMesh(8, 8, 1, 1), 0.9)
     expect(s.length).toBeGreaterThan(0)
     for (let i = 0; i < s.length; i += 4) {
       expect(Math.abs(s[i] + s[i + 1] - 0.9)).toBeLessThan(EPS)
@@ -91,24 +103,24 @@ describe('isotherm (port of contour.rs tests)', () => {
     const f = new Array<number>(6).fill(0)
     f[1] = 500
     f[4] = 500
-    const s = isotherm(f, 2, 1, 2, 1, 500)
+    const s = isotherm(f, rectMesh(2, 1, 2, 1), 500)
     expect(s).toHaveLength(4)
     expect(Math.abs(total(s) - 1)).toBeLessThan(EPS)
   })
 
   it('tie rule: T >= level is hot', () => {
     // All nodes at the level are hot: nothing crosses.
-    expect(isotherm([500, 500, 500, 500], 1, 1, 1, 1, 500)).toEqual([])
+    expect(isotherm([500, 500, 500, 500], rectMesh(1, 1, 1, 1), 500)).toEqual([])
     // Node 0 alone at the level is hot, the rest cold: crossings collapse onto node 0
     // (zero length), so no segment is emitted.
-    expect(isotherm([500, 0, 0, 0], 1, 1, 1, 1, 500)).toEqual([])
+    expect(isotherm([500, 0, 0, 0], rectMesh(1, 1, 1, 1), 500)).toEqual([])
   })
 })
 
 describe('polylines and labels', () => {
   it('a straight isotherm chains into one polyline and gets one label at its middle', () => {
     const f = grid(6, 10, 0.3, 0.5, (x) => 20 + 2000 * x)
-    const lines = isoPolylines(f, 6, 10, 0.3, 0.5, 500)
+    const lines = isoPolylines(f, rectMesh(6, 10, 0.3, 0.5), 500)
     expect(lines).toHaveLength(1)
     const label = labelPoint(lines[0], 0.3, 0.5)
     expect(label?.[0]).toBeCloseTo(0.24, 9)
@@ -122,7 +134,7 @@ describe('polylines and labels', () => {
 
   it('isoLines only returns levels that cross the field', () => {
     const f = grid(6, 10, 0.3, 0.5, (x) => 20 + 2000 * x) // 20..620 °C
-    expect(isoLines(f, 6, 10, 0.3, 0.5).map((l) => l.level)).toEqual(ISO_LEVELS.filter((l) => l < 620))
+    expect(isoLines(f, rectMesh(6, 10, 0.3, 0.5)).map((l) => l.level)).toEqual(ISO_LEVELS.filter((l) => l < 620))
   })
 
   describe('placeLabels', () => {

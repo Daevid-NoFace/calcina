@@ -14,10 +14,14 @@ export interface SolverRequest {
 export interface SolverOk {
   id: number
   ok: true
-  nx: number
-  ny: number
+  /** Node coordinates [m], flat x,y. */
+  nodes: Float64Array
+  /** Node ids, 3 per triangle. */
+  triangles: Uint32Array
+  /** Section vertices [m], flat x,y in edge order. */
+  outline: Float64Array
   minutes: number
-  /** (minutes+1)·(nx+1)·(ny+1) nodal temperatures [°C], minute-major. */
+  /** (minutes+1)·n_nodes nodal temperatures [°C], minute-major. */
   frames: Float32Array
   /** Depth [mm] of the 500 °C isotherm per minute; NaN = none. */
   d500: Float32Array

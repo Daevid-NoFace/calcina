@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import tee from './fixtures/core_tee_60.json'
+import { rectMesh } from './fixtures/mesh'
 import { addPin, dropOutside, removePin, type Pin } from './pins'
 
 const three = () => [[10, 10], [20, 20], [30, 30]].reduce<Pin[]>((p, [x, y]) => addPin(p, x, y), [])
@@ -30,8 +32,15 @@ describe('pins', () => {
 
   it('drops pins outside a new section, keeping the borders', () => {
     const p = three()
-    expect(dropOutside(p, 25, 100).map((r) => r.x)).toEqual([10, 20])
-    expect(dropOutside(p, 100, 20).map((r) => r.y)).toEqual([10, 20])
-    expect(dropOutside(p, 30, 30)).toHaveLength(3)
+    const sec = (b: number, h: number) => rectMesh(4, 4, b / 1000, h / 1000)
+    expect(dropOutside(p, sec(25, 100)).map((r) => r.x)).toEqual([10, 20])
+    expect(dropOutside(p, sec(100, 20)).map((r) => r.y)).toEqual([10, 20])
+    expect(dropOutside(p, sec(30, 30))).toHaveLength(3)
+  })
+
+  it('drops pins in the void of a T', () => {
+    const mesh = { nodes: tee.nodes, triangles: tee.triangles }
+    const p = addPin(addPin([], 240, 100), 50, 100) // web, void under the flange
+    expect(dropOutside(p, mesh).map((r) => [r.x, r.y])).toEqual([[240, 100]])
   })
 })
