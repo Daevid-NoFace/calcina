@@ -7,6 +7,7 @@ All notable changes to this project are documented here, following
 
 ### Added
 
+- CLI: `calcina --project case.json` runs any project-file section (T, I, rectangle, slab) with its per-edge exposure and duration; `--cell`, `--every` and `--out` work as before, `--points` stays rectangle-only. Flag-based output is unchanged.
 - Core: versioned project file (`calcina_core::project`, JSON v1): section template (rect, slab, T, I; lengths in mm), optional per-edge exposure, fire and duration; strict schema with typed errors. Example in `docs/examples/tee.json`. `Template` exposes the raw template outlines.
 - Validation of the solver on a T section: mesh convergence test (error ratio about 4 away from the re-entrant corners) and a discrete energy-balance test (imbalance 3e-6); record of the literature search for a published T/I benchmark (`docs/validation/tee_search.md`).
 - Core: clipped-grid mesher `Mesh::orthogonal` for any orthogonal polygon (T, I, L, ...); boundary edges are tagged by polygon edge. `Section::mesh` now meshes every section.

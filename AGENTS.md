@@ -73,6 +73,7 @@ Native CLI (lengths in mm, CSV out; see `--help`):
 
 ```sh
 cargo run --release -p calcina-cli -- --b 300 --h 600 --fire bottom,left,right --minutes 120 --out beam.csv
+cargo run --release -p calcina-cli -- --project docs/examples/tee.json --out tee.csv
 ```
 
 Web app (from `web/`, Node 24 + pnpm, `wasm-bindgen-cli` =0.2.130):

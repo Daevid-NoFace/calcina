@@ -1,11 +1,13 @@
-//! Native command line for Calcina: runs a rectangular section under ISO 834
-//! and writes temperatures over time as CSV.
+//! Native command line for Calcina: runs a section under ISO 834 and writes
+//! temperatures over time as CSV. The section is either a rectangle given by flags
+//! (`--b`, `--h`, `--fire`, ...) or any template of a project file (`--project`).
 //!
 //! Lengths on the command line are in millimetres [mm], times in minutes [min];
 //! internally everything is SI. Temperatures are in °C. User input is validated
 //! here, before the core (which panics on invalid input) is called.
 
 use calcina_core::mesh::face;
+use calcina_core::project::{Project, Shape};
 use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, Section, T_INITIAL};
 use calcina_core::thermal2d::{Solution, solve};
 use clap::{Parser, ValueEnum};
@@ -30,32 +32,51 @@ pub enum FaceArg {
 #[derive(Debug, Clone, Parser)]
 #[command(
     version,
-    about = "Fire resistance of a reinforced-concrete rectangle: ISO 834 transient thermal analysis (EN 1992-1-2:2004 concrete), CSV output."
+    about = "Fire resistance of reinforced-concrete sections: ISO 834 transient thermal analysis (EN 1992-1-2:2004 concrete), CSV output."
 )]
 pub struct Args {
+    /// Project file (JSON) with the section, exposures and duration, instead of
+    /// --b/--h/--fire/--adiabatic/--minutes. Lengths in the file are in mm; see
+    /// docs/examples/tee.json
+    #[arg(
+        long,
+        conflicts_with_all = ["b", "h", "fire", "adiabatic", "minutes"]
+    )]
+    pub project: Option<std::path::PathBuf>,
     /// Section width b [mm]
-    #[arg(long, allow_negative_numbers = true)]
-    pub b: f64,
+    #[arg(
+        long,
+        allow_negative_numbers = true,
+        required_unless_present = "project"
+    )]
+    pub b: Option<f64>,
     /// Section height h [mm]
-    #[arg(long, allow_negative_numbers = true)]
-    pub h: f64,
+    #[arg(
+        long,
+        allow_negative_numbers = true,
+        required_unless_present = "project"
+    )]
+    pub h: Option<f64>,
     /// Faces exposed to ISO 834 fire (comma list of bottom,right,top,left)
-    #[arg(long, required = true, value_delimiter = ',')]
+    #[arg(long, required_unless_present = "project", value_delimiter = ',')]
     pub fire: Vec<FaceArg>,
     /// Adiabatic faces, e.g. a symmetry plane. Faces in neither list are ambient (20 °C, h = 4 W/m²K)
     #[arg(long, value_delimiter = ',')]
     pub adiabatic: Vec<FaceArg>,
     /// Fire duration [min], at most 1440
-    #[arg(long)]
-    pub minutes: u32,
-    /// Target mesh cell size [mm]; (b/cell + 1)(h/cell + 1) must not exceed 1,000,000 nodes
+    #[arg(long, required_unless_present = "project")]
+    pub minutes: Option<u32>,
+    /// Target mesh cell size [mm]; (width/cell + 1)(height/cell + 1) of the bounding box must
+    /// not exceed 1,000,000 nodes. Each interval between vertex coordinates gets at least 4
+    /// cells, so thin parts (a T web) are refined automatically
     #[arg(long, default_value_t = 10.0, allow_negative_numbers = true)]
     pub cell: f64,
     /// Output interval [min]
     #[arg(long, default_value_t = 5)]
     pub every: u32,
     /// Output only at these points: "x,y;x,y" [mm] from the bottom-left corner
-    /// (x from the left face, y from the bottom face). Default: every node
+    /// (x from the left face, y from the bottom face); rectangular sections only.
+    /// Default: every node
     #[arg(long)]
     pub points: Option<String>,
     /// Output file (default: stdout)
@@ -64,7 +85,7 @@ pub struct Args {
 }
 
 /// Exposure of each face from the two face lists; fails if a face is in both.
-fn exposures(args: &Args) -> Result<Section, String> {
+fn exposures(args: &Args, b: f64, h: f64) -> Result<Section, String> {
     let mut e = [Exposure::Ambient; 4];
     let idx = |f: FaceArg| match f {
         FaceArg::Bottom => face::BOTTOM,
@@ -81,7 +102,7 @@ fn exposures(args: &Args) -> Result<Section, String> {
         }
         e[idx(f)] = Exposure::Adiabatic;
     }
-    let rect = Section::rect(args.b / 1000.0, args.h / 1000.0).map_err(|e| e.to_string())?;
+    let rect = Section::rect(b / 1000.0, h / 1000.0).map_err(|e| e.to_string())?;
     let mut edges = rect.edges().to_vec();
     for (edge, exposure) in edges.iter_mut().zip(e) {
         edge.exposure = exposure;
@@ -117,83 +138,193 @@ const MAX_NODES: f64 = 1_000_000.0;
 /// Longest fire accepted [min] (24 h).
 const MAX_MINUTES: u32 = 1440;
 
-type Validated = (Section, Option<Vec<[f64; 2]>>);
+/// A validated analysis, ready to solve.
+#[derive(Debug)]
+struct Case {
+    section: Section,
+    /// Fire duration [min]
+    minutes: u32,
+    /// `#` lines describing the section and exposures
+    header: Vec<String>,
+    /// Output points [m]; `None` = every node
+    points: Option<Vec<[f64; 2]>>,
+    /// Mesh cell size [mm]
+    cell_mm: f64,
+    /// Output interval [min]
+    every: u32,
+}
 
-/// Validates the arguments; returns the section and the points [m] (if any).
-fn validate(args: &Args) -> Result<Validated, String> {
-    for (name, v) in [("--b", args.b), ("--h", args.h), ("--cell", args.cell)] {
-        if !(v.is_finite() && v > 0.0) {
-            return Err(format!("{name} must be a positive number, got {v}"));
-        }
-    }
-    if args.cell > args.b.min(args.h) {
+/// Checks the numbers shared by both input paths. `minutes_name` is how the user spelled
+/// the duration (`--minutes` or `duration_min`).
+fn check_numbers(
+    args: &Args,
+    (w, h): (f64, f64),
+    minutes: u32,
+    minutes_name: &str,
+) -> Result<(), String> {
+    if args.cell > w.min(h) {
         return Err(format!(
             "--cell ({}) must not exceed the smaller section side ({} mm)",
             args.cell,
-            args.b.min(args.h)
+            w.min(h)
         ));
     }
-    let nodes = (args.b / args.cell + 1.0) * (args.h / args.cell + 1.0);
+    let nodes = (w / args.cell + 1.0) * (h / args.cell + 1.0);
     if nodes > MAX_NODES {
         return Err(format!(
             "mesh would have about {nodes:.3e} nodes, above the limit of {MAX_NODES}; use a larger --cell"
         ));
     }
-    if args.minutes > MAX_MINUTES {
-        return Err(format!("--minutes must be at most {MAX_MINUTES}"));
+    if minutes > MAX_MINUTES {
+        return Err(format!("{minutes_name} must be at most {MAX_MINUTES}"));
     }
-    if args.minutes < 1 {
-        return Err("--minutes must be at least 1".to_string());
+    if minutes < 1 {
+        return Err(format!("{minutes_name} must be at least 1"));
     }
-    if args.every < 1 || args.every > args.minutes {
+    if args.every < 1 || args.every > minutes {
         return Err(format!(
-            "--every must be between 1 and --minutes ({}), got {}",
-            args.minutes, args.every
+            "--every must be between 1 and {minutes_name} ({minutes}), got {}",
+            args.every
         ));
     }
-    let section = exposures(args)?;
-    let points = args
-        .points
-        .as_deref()
-        .map(|s| parse_points(s, args.b / 1000.0, args.h / 1000.0))
-        .transpose()?;
-    Ok((section, points))
+    Ok(())
 }
 
-/// Writes the CSV for validated arguments to `out`.
+fn positive(name: &str, v: f64) -> Result<(), String> {
+    if v.is_finite() && v > 0.0 {
+        Ok(())
+    } else {
+        Err(format!("{name} must be a positive number, got {v}"))
+    }
+}
+
+/// Readable description of a project shape, lengths in mm.
+fn describe(shape: &Shape) -> String {
+    match *shape {
+        Shape::Rect { b, h } => format!("rect b = {b} mm, h = {h} mm"),
+        Shape::Slab { h } => format!("slab h = {h} mm"),
+        Shape::Tee { bf, hf, bw, h } => {
+            format!("tee bf = {bf} mm, hf = {hf} mm, bw = {bw} mm, h = {h} mm")
+        }
+        Shape::IBeam {
+            bft,
+            hft,
+            bw,
+            bfb,
+            hfb,
+            h,
+        } => format!(
+            "i_beam bft = {bft} mm, hft = {hft} mm, bw = {bw} mm, bfb = {bfb} mm, hfb = {hfb} mm, h = {h} mm"
+        ),
+    }
+}
+
+/// Validates the arguments and resolves them into a [`Case`].
+fn validate(args: &Args) -> Result<Case, String> {
+    let (section, (w, h), minutes, header) = match &args.project {
+        None => {
+            let b = args.b.expect("clap requires --b without --project");
+            let h = args.h.expect("clap requires --h without --project");
+            let minutes = args
+                .minutes
+                .expect("clap requires --minutes without --project");
+            for (name, v) in [("--b", b), ("--h", h), ("--cell", args.cell)] {
+                positive(name, v)?;
+            }
+            let names = |v: &[FaceArg]| {
+                if v.is_empty() {
+                    return "none".to_string();
+                }
+                v.iter()
+                    .map(|f| format!("{f:?}").to_lowercase())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            };
+            let header = vec![
+                format!("# section: b = {b} mm, h = {h} mm"),
+                format!(
+                    "# fire faces: {}; adiabatic faces: {}; other faces ambient 20 C",
+                    names(&args.fire),
+                    names(&args.adiabatic)
+                ),
+            ];
+            check_numbers(args, (b, h), minutes, "--minutes")?;
+            (exposures(args, b, h)?, (b, h), minutes, header)
+        }
+        Some(path) => {
+            positive("--cell", args.cell)?;
+            let shown = path.display();
+            let text = std::fs::read_to_string(path)
+                .map_err(|e| format!("cannot read project file {shown}: {e}"))?;
+            let project = Project::from_json(&text).map_err(|e| format!("{shown}: {e}"))?;
+            let section = project.section().map_err(|e| format!("{shown}: {e}"))?;
+            // Sections start at the origin, so the maximum vertex is the bounding box.
+            let corner = section.edges().iter().fold([0.0_f64; 2], |m, e| {
+                [m[0].max(e.start[0]), m[1].max(e.start[1])]
+            });
+            let size = (corner[0] * 1000.0, corner[1] * 1000.0);
+            // m to mm, rounded to 1e-6 mm to hide float noise (0.16 * 1000 = 159.99999999999997)
+            let mm = |v: f64| (v * 1e9).round() / 1e6;
+            let edges: Vec<String> = section
+                .edges()
+                .iter()
+                .map(|e| {
+                    format!("{},{} {:?}", mm(e.start[0]), mm(e.start[1]), e.exposure).to_lowercase()
+                })
+                .collect();
+            let header = vec![
+                format!("# project: {shown}"),
+                format!("# section: {}", describe(&project.section)),
+                format!(
+                    "# edges (start x,y [mm]: exposure), CCW from lowest-left: {}",
+                    edges.join("; ")
+                ),
+            ];
+            check_numbers(args, size, project.duration_min, "duration_min")?;
+            (section, size, project.duration_min, header)
+        }
+    };
+    let points = match args.points.as_deref() {
+        None => None,
+        Some(s) => {
+            if section.edges().len() != 4 {
+                return Err("--points needs a rectangular section until point output on general sections is supported".to_string());
+            }
+            Some(parse_points(s, w / 1000.0, h / 1000.0)?)
+        }
+    };
+    Ok(Case {
+        section,
+        minutes,
+        header,
+        points,
+        cell_mm: args.cell,
+        every: args.every,
+    })
+}
+
+/// Writes the CSV for a validated case to `out`.
 ///
 /// Returns the solver result and the running per-node maximum accumulated from
 /// the reported steps (equal to `Solution::t_max`).
-fn write_csv<W: Write>(args: &Args, out: &mut W) -> Result<(Solution, Vec<f64>), Box<dyn Error>> {
-    let (section, points) = validate(args)?;
-    let cell = args.cell / 1000.0;
+fn write_case<W: Write>(case: &Case, out: &mut W) -> Result<(Solution, Vec<f64>), Box<dyn Error>> {
+    let Case {
+        section, points, ..
+    } = case;
+    let cell = case.cell_mm / 1000.0;
     let mesh = section.mesh(cell);
     let bcs = section.boundaries();
 
-    let names = |v: &[FaceArg]| {
-        if v.is_empty() {
-            return "none".to_string();
-        }
-        v.iter()
-            .map(|f| format!("{f:?}").to_lowercase())
-            .collect::<Vec<_>>()
-            .join(",")
-    };
     writeln!(out, "# calcina {}", env!("CARGO_PKG_VERSION"))?;
-    writeln!(out, "# section: b = {} mm, h = {} mm", args.b, args.h)?;
-    writeln!(
-        out,
-        "# fire faces: {}; adiabatic faces: {}; other faces ambient 20 C",
-        names(&args.fire),
-        names(&args.adiabatic)
-    )?;
+    for line in &case.header {
+        writeln!(out, "{line}")?;
+    }
     writeln!(
         out,
         "# fire: ISO 834; concrete: EN 1992-1-2:2004 u=1.5 % lower lambda"
     )?;
-    writeln!(out, "# cell = {} mm, dt = {} s", args.cell, DT)?;
+    writeln!(out, "# cell = {} mm, dt = {} s", case.cell_mm, DT)?;
     writeln!(out, "time_min,x_mm,y_mm,temp_c,tmax_c")?;
-
     let mut tmax = vec![T_INITIAL; mesh.nodes.len()];
     let mut io_err: Option<io::Error> = None;
     let mut emit = |minute: u32, t: &[f64], tmax: &[f64]| {
@@ -208,7 +339,7 @@ fn write_csv<W: Write>(args: &Args, out: &mut W) -> Result<(Solution, Vec<f64>),
                 y * 1000.0
             )
         };
-        let res = match &points {
+        let res = match points {
             None => mesh
                 .nodes
                 .iter()
@@ -227,8 +358,8 @@ fn write_csv<W: Write>(args: &Args, out: &mut W) -> Result<(Solution, Vec<f64>),
     };
 
     emit(0, &vec![T_INITIAL; mesh.nodes.len()], &tmax);
-    let steps_per_report = (args.every as f64 * 60.0 / DT).round() as usize;
-    let steps = (args.minutes as f64 * 60.0 / DT).round() as usize;
+    let steps_per_report = (case.every as f64 * 60.0 / DT).round() as usize;
+    let steps = (case.minutes as f64 * 60.0 / DT).round() as usize;
     let solution = solve(
         &mesh,
         &DEFAULT_CONCRETE,
@@ -254,15 +385,15 @@ fn write_csv<W: Write>(args: &Args, out: &mut W) -> Result<(Solution, Vec<f64>),
 
 /// Runs the analysis described by `args` and writes the CSV to `--out` or stdout.
 pub fn run(args: &Args) -> Result<(), Box<dyn Error>> {
-    validate(args)?;
+    let case = validate(args)?;
     match &args.out {
         Some(path) => {
             let mut w = BufWriter::new(File::create(path)?);
-            write_csv(args, &mut w)?;
+            write_case(&case, &mut w)?;
         }
         None => {
             let mut w = BufWriter::new(io::stdout().lock());
-            write_csv(args, &mut w)?;
+            write_case(&case, &mut w)?;
         }
     }
     Ok(())
@@ -298,7 +429,7 @@ mod tests {
     #[test]
     fn face_lists_parse() {
         let a = with(&["--fire", "bottom,left", "--adiabatic", "right"]);
-        let s = validate(&a).unwrap().0;
+        let s = validate(&a).unwrap().section;
         let x = |i: usize| s.edges()[i].exposure;
         assert_eq!(x(face::BOTTOM), Exposure::Fire);
         assert_eq!(x(face::LEFT), Exposure::Fire);
@@ -377,7 +508,7 @@ mod tests {
     fn csv_header_and_running_tmax() {
         let a = with(&["--fire", "bottom", "--every", "5", "--points", "50,0;50,50"]);
         let mut buf = Vec::new();
-        let (sol, tmax) = write_csv(&a, &mut buf).unwrap();
+        let (sol, tmax) = write_case(&validate(&a).unwrap(), &mut buf).unwrap();
         let text = String::from_utf8(buf).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         assert!(lines[0].starts_with("# calcina "));
@@ -394,5 +525,38 @@ mod tests {
         // t = 0, 5, 10 min x 2 points
         assert_eq!(lines.len() - header - 1, 3 * 2);
         assert_eq!(sol.t_max, tmax);
+    }
+
+    #[test]
+    fn project_conflicts_with_flags() {
+        for flag in [
+            ["--b", "100"],
+            ["--h", "100"],
+            ["--fire", "bottom"],
+            ["--adiabatic", "left"],
+            ["--minutes", "10"],
+        ] {
+            let mut v = vec!["--project", "x.json"];
+            v.extend(flag);
+            assert!(args(&v).is_err(), "{flag:?}");
+        }
+        assert!(args(&["--project", "x.json", "--cell", "20", "--every", "1"]).is_ok());
+    }
+
+    #[test]
+    fn flags_path_still_requires_flags() {
+        for missing in ["--b", "--h", "--fire", "--minutes"] {
+            let v: Vec<&str> = [
+                ("--b", "100"),
+                ("--h", "100"),
+                ("--fire", "bottom"),
+                ("--minutes", "10"),
+            ]
+            .iter()
+            .filter(|(k, _)| *k != missing)
+            .flat_map(|(k, v)| [*k, *v])
+            .collect();
+            assert!(args(&v).is_err(), "{missing}");
+        }
     }
 }

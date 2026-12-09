@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M2 step 5, project JSON (`PYRO-16`).
+**Current step:** M2 step 6, WASM + web on a general mesh (`PYRO-17`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -218,8 +218,20 @@ automatic cell size; SVG + form builder (no Konva until M6).
    Slow test (release, 20/10/5 mm): e1 = 4.75, e2 = 1.23, r = 3.87 away from
    corners; corner zone e1 = 10.72, e2 = 5.24, r = 2.05. Literature search found
    no usable published T/I case: `docs/validation/tee_search.md`.
-5. [ ] **Project JSON** (serde in core, no I/O) and CLI `--project`.
+5. [x] **Project JSON** (serde in core, no I/O) and CLI `--project`.
    Check: same JSON gives the same CSV in CLI and core; lossless round trip.
+   **Done:** `project.rs`: `{version, section, exposure?, fire, duration_min}`,
+   lengths in mm. `section` is a template (`rect`, `slab`, `tee`, `i_beam`)
+   with its dimensions; `exposure` (optional, template defaults if omitted)
+   lists one entry per raw template edge in `Template` vertex order, before
+   normalization. `fire` is `"iso834"` only (M5 adds more). Strict reader:
+   unknown fields are errors, `version` is read first (`UnsupportedVersion`).
+   `serde_json` with `float_roundtrip` (default parsing can be 1 ULP off).
+   Templates moved into `Template::edges()`; `Section` constructors unchanged.
+   CLI `--project` excludes the geometry flags; `--cell/--every/--out` stay
+   flags; `--points` needs a rectangle until M2.6; checks use the bounding box.
+   Rect project rows equal the flags run; T rows equal an in-process core run;
+   flag-path CSVs and Annex A unchanged. Example: `docs/examples/tee.json`.
 6. [ ] **WASM + web on a general mesh.** Nodes + triangles from WASM; raster,
    isotherms and pinned points per triangle (barycentric).
    Check: rectangle equals the M1.10 fixtures; a T equals core at every node.
