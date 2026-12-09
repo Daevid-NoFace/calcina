@@ -40,6 +40,7 @@ crates/core/          calcina-core: solvers + standards (pure Rust, no I/O)
   src/contour.rs      isotherm extraction (marching triangles)
   src/fire.rs         gas temperature curves (ISO 834, constant)
   src/section.rs      Section: orthogonal polygon with per-edge exposure, templates; shared constants
+  src/project.rs      versioned project JSON (serde, no I/O): Project, Shape, Fire
   src/standards/      code material laws: ec2_2004.rs (EN 1992-1-2 concrete)
   tests/annex_a.rs    integration test: validation against EN 1992-1-2 Annex A
 crates/cli/           calcina-cli: native CLI (`calcina` binary), CSV output
@@ -50,6 +51,7 @@ web/                  Vite + React + TS app; runs the solver via WASM in a Web W
 .github/workflows/    CI
 docs/ROADMAP.md       milestones and current status
 CHANGELOG.md          release notes (Keep a Changelog)
+docs/examples/        example project files (JSON)
 docs/validation/      reference data and reports (ec2_annex_a/)
 ```
 

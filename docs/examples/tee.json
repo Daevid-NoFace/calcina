@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "section": { "tee": { "bf": 480, "hf": 160, "bw": 160, "h": 480 } },
+  "fire": "iso834",
+  "duration_min": 120
+}

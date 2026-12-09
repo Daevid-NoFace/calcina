@@ -10,6 +10,7 @@ use crate::fire::Gas;
 use crate::mesh::{Mesh, N_MIN, round_ratio};
 use crate::standards::ec2_2004::Ec2Concrete;
 use crate::thermal2d::Boundary;
+use serde::{Deserialize, Serialize};
 
 /// Convection coefficient on exposed faces, ISO 834 [W/(m²·K)]; radiation is added separately.
 /// EN 1992-1-2:2004 Annex A, A(2).
@@ -33,7 +34,8 @@ pub const DEFAULT_CONCRETE: Ec2Concrete = Ec2Concrete {
 };
 
 /// What a face is exposed to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Exposure {
     /// ISO 834 fire: h = 25 W/(m²·K), ε = 0.7
     Fire,
@@ -157,6 +159,161 @@ fn dim(name: &'static str, v: f64) -> Result<f64, SectionError> {
     }
 }
 
+/// A parametric section outline, dimensions in metres.
+///
+/// [`Template::edges`] returns the raw outline in a fixed vertex order: edge `i` runs
+/// from vertex `i` to vertex `i + 1` (the last closes to the first). This order is a
+/// public contract: the `exposure` list of a project file indexes it. An I beam with
+/// zero web height has 8 edges instead of 12. Zero-length edges (for example a T with
+/// `bw == bf` or `hf == h`) are allowed in the raw outline and dropped by
+/// [`Section::new`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Template {
+    /// Rectangle `b` × `h` [m]; edges: bottom, right, top, left (fire, fire, ambient, fire)
+    Rect {
+        /// Width [m]
+        b: f64,
+        /// Height [m]
+        h: f64,
+    },
+    /// Slab of depth `h` [m]: a [`SLAB_STRIP`]-wide strip (fire, adiabatic, ambient, adiabatic)
+    Slab {
+        /// Depth [m]
+        h: f64,
+    },
+    /// T section: flange on top of a centred web (8 edges)
+    Tee {
+        /// Flange width [m]
+        bf: f64,
+        /// Flange height [m]
+        hf: f64,
+        /// Web width [m]
+        bw: f64,
+        /// Total height [m]
+        h: f64,
+    },
+    /// I section: two flanges and a centred web (12 edges, 8 if the web height is zero)
+    IBeam {
+        /// Top flange width [m]
+        bft: f64,
+        /// Top flange height [m]
+        hft: f64,
+        /// Web width [m]
+        bw: f64,
+        /// Bottom flange width [m]
+        bfb: f64,
+        /// Bottom flange height [m]
+        hfb: f64,
+        /// Total height [m]
+        h: f64,
+    },
+}
+
+impl Template {
+    /// Validates the dimensions and returns the raw outline with the default exposures
+    /// (before [`Section::new`] normalization). See the type docs for the edge order.
+    pub fn edges(&self) -> Result<Vec<Edge>, SectionError> {
+        use Exposure::{Adiabatic, Ambient, Fire};
+        let rect = |b: f64, h: f64, exp: [Exposure; 4]| -> Result<Vec<Edge>, SectionError> {
+            let (b, h) = (dim("b", b)?, dim("h", h)?);
+            let v = [[0.0, 0.0], [b, 0.0], [b, h], [0.0, h]];
+            Ok((0..4)
+                .map(|i| Edge {
+                    start: v[i],
+                    exposure: exp[i],
+                })
+                .collect())
+        };
+        match *self {
+            Template::Rect { b, h } => rect(b, h, [Fire, Fire, Ambient, Fire]),
+            Template::Slab { h } => rect(SLAB_STRIP, h, [Fire, Adiabatic, Ambient, Adiabatic]),
+            Template::Tee { bf, hf, bw, h } => {
+                let (bf, hf, bw, h) =
+                    (dim("bf", bf)?, dim("hf", hf)?, dim("bw", bw)?, dim("h", h)?);
+                if bw > bf {
+                    return Err(SectionError::WebWiderThanFlange);
+                }
+                if hf > h {
+                    return Err(SectionError::FlangesTooTall);
+                }
+                let (o, yu) = ((bf - bw) / 2.0, h - hf);
+                let (xl, xr) = (o, o + bw);
+                let pts = [
+                    ([xl, 0.0], Fire),
+                    ([xr, 0.0], Fire),
+                    ([xr, yu], Fire),
+                    ([bf, yu], Adiabatic),
+                    ([bf, h], Ambient),
+                    ([0.0, h], Adiabatic),
+                    ([0.0, yu], Fire),
+                    ([xl, yu], Fire),
+                ];
+                Ok(pts
+                    .iter()
+                    .map(|&(start, exposure)| Edge { start, exposure })
+                    .collect())
+            }
+            Template::IBeam {
+                bft,
+                hft,
+                bw,
+                bfb,
+                hfb,
+                h,
+            } => {
+                let (bft, hft) = (dim("bft", bft)?, dim("hft", hft)?);
+                let (bw, bfb) = (dim("bw", bw)?, dim("bfb", bfb)?);
+                let (hfb, h) = (dim("hfb", hfb)?, dim("h", h)?);
+                if bw > bft || bw > bfb {
+                    return Err(SectionError::WebWiderThanFlange);
+                }
+                let hw = h - hft - hfb;
+                if hw < -1e-9 * h {
+                    return Err(SectionError::FlangesTooTall);
+                }
+                let xa = bft.max(bfb) / 2.0;
+                let (xlb, xrb) = (xa - bfb / 2.0, xa + bfb / 2.0);
+                let (xlt, xrt) = (xa - bft / 2.0, xa + bft / 2.0);
+                let (xlw, xrw) = (xa - bw / 2.0, xa + bw / 2.0);
+                let y1 = hfb;
+                let pts = if hw <= 1e-9 * h {
+                    // Zero web: the flanges are stacked, no web vertices.
+                    vec![
+                        ([xlb, 0.0], Fire),
+                        ([xrb, 0.0], Fire),
+                        ([xrb, y1], Fire),
+                        ([xrt, y1], Fire),
+                        ([xrt, h], Ambient),
+                        ([xlt, h], Fire),
+                        ([xlt, y1], Fire),
+                        ([xlb, y1], Fire),
+                    ]
+                } else {
+                    let y2 = h - hft;
+                    vec![
+                        ([xlb, 0.0], Fire),
+                        ([xrb, 0.0], Fire),
+                        ([xrb, y1], Fire),
+                        ([xrw, y1], Fire),
+                        ([xrw, y2], Fire),
+                        ([xrt, y2], Fire),
+                        ([xrt, h], Ambient),
+                        ([xlt, h], Fire),
+                        ([xlt, y2], Fire),
+                        ([xlw, y2], Fire),
+                        ([xlw, y1], Fire),
+                        ([xlb, y1], Fire),
+                    ]
+                };
+                Ok(pts
+                    .iter()
+                    .map(|&(start, exposure)| Edge { start, exposure })
+                    .collect())
+            }
+        }
+    }
+}
+
 impl Section {
     /// Builds a section from the outline `edges`, normalizing it in this order
     /// (which also decides which error wins):
@@ -265,32 +422,16 @@ impl Section {
         &self.edges
     }
 
-    /// Rectangle from the origin with the given exposures (bottom, right, top, left).
-    fn rect_with(b: f64, h: f64, exp: [Exposure; 4]) -> Result<Section, SectionError> {
-        let (b, h) = (dim("b", b)?, dim("h", h)?);
-        let v = [[0.0, 0.0], [b, 0.0], [b, h], [0.0, h]];
-        Section::new(
-            (0..4)
-                .map(|i| Edge {
-                    start: v[i],
-                    exposure: exp[i],
-                })
-                .collect(),
-        )
-    }
-
     /// Rectangle `b` × `h` [m]; edges as in [`crate::mesh::face`] (bottom, right, top, left).
     /// Default exposure: fire on bottom, right and left, ambient on top.
     pub fn rect(b: f64, h: f64) -> Result<Section, SectionError> {
-        use Exposure::{Ambient, Fire};
-        Section::rect_with(b, h, [Fire, Fire, Ambient, Fire])
+        Section::new(Template::Rect { b, h }.edges()?)
     }
 
     /// Slab of depth `h` [m]: a [`SLAB_STRIP`]-wide strip, fire below, ambient above,
     /// adiabatic sides (symmetry planes).
     pub fn slab(h: f64) -> Result<Section, SectionError> {
-        use Exposure::{Adiabatic, Ambient, Fire};
-        Section::rect_with(SLAB_STRIP, h, [Fire, Adiabatic, Ambient, Adiabatic])
+        Section::new(Template::Slab { h }.edges()?)
     }
 
     /// T section [m]: flange `bf` × `hf` on top of a centred web of width `bw`, total height `h`.
@@ -301,31 +442,7 @@ impl Section {
     /// ends get the web's exposure.
     /// Default exposure: fire everywhere except the flange ends (adiabatic) and the top (ambient).
     pub fn tee(bf: f64, hf: f64, bw: f64, h: f64) -> Result<Section, SectionError> {
-        use Exposure::{Adiabatic, Ambient, Fire};
-        let (bf, hf, bw, h) = (dim("bf", bf)?, dim("hf", hf)?, dim("bw", bw)?, dim("h", h)?);
-        if bw > bf {
-            return Err(SectionError::WebWiderThanFlange);
-        }
-        if hf > h {
-            return Err(SectionError::FlangesTooTall);
-        }
-        let (o, yu) = ((bf - bw) / 2.0, h - hf);
-        let (xl, xr) = (o, o + bw);
-        let pts = [
-            ([xl, 0.0], Fire),
-            ([xr, 0.0], Fire),
-            ([xr, yu], Fire),
-            ([bf, yu], Adiabatic),
-            ([bf, h], Ambient),
-            ([0.0, h], Adiabatic),
-            ([0.0, yu], Fire),
-            ([xl, yu], Fire),
-        ];
-        Section::new(
-            pts.iter()
-                .map(|&(start, exposure)| Edge { start, exposure })
-                .collect(),
-        )
+        Section::new(Template::Tee { bf, hf, bw, h }.edges()?)
     }
 
     /// I section [m]: top flange `bft` × `hft`, bottom flange `bfb` × `hfb`, web of width `bw`,
@@ -343,55 +460,16 @@ impl Section {
         hfb: f64,
         h: f64,
     ) -> Result<Section, SectionError> {
-        use Exposure::{Ambient, Fire};
-        let (bft, hft) = (dim("bft", bft)?, dim("hft", hft)?);
-        let (bw, bfb) = (dim("bw", bw)?, dim("bfb", bfb)?);
-        let (hfb, h) = (dim("hfb", hfb)?, dim("h", h)?);
-        if bw > bft || bw > bfb {
-            return Err(SectionError::WebWiderThanFlange);
-        }
-        let hw = h - hft - hfb;
-        if hw < -1e-9 * h {
-            return Err(SectionError::FlangesTooTall);
-        }
-        let xa = bft.max(bfb) / 2.0;
-        let (xlb, xrb) = (xa - bfb / 2.0, xa + bfb / 2.0);
-        let (xlt, xrt) = (xa - bft / 2.0, xa + bft / 2.0);
-        let (xlw, xrw) = (xa - bw / 2.0, xa + bw / 2.0);
-        let y1 = hfb;
-        let pts = if hw <= 1e-9 * h {
-            // Zero web: the flanges are stacked, no web vertices.
-            vec![
-                ([xlb, 0.0], Fire),
-                ([xrb, 0.0], Fire),
-                ([xrb, y1], Fire),
-                ([xrt, y1], Fire),
-                ([xrt, h], Ambient),
-                ([xlt, h], Fire),
-                ([xlt, y1], Fire),
-                ([xlb, y1], Fire),
-            ]
-        } else {
-            let y2 = h - hft;
-            vec![
-                ([xlb, 0.0], Fire),
-                ([xrb, 0.0], Fire),
-                ([xrb, y1], Fire),
-                ([xrw, y1], Fire),
-                ([xrw, y2], Fire),
-                ([xrt, y2], Fire),
-                ([xrt, h], Ambient),
-                ([xlt, h], Fire),
-                ([xlt, y2], Fire),
-                ([xlw, y2], Fire),
-                ([xlw, y1], Fire),
-                ([xlb, y1], Fire),
-            ]
-        };
         Section::new(
-            pts.iter()
-                .map(|&(start, exposure)| Edge { start, exposure })
-                .collect(),
+            Template::IBeam {
+                bft,
+                hft,
+                bw,
+                bfb,
+                hfb,
+                h,
+            }
+            .edges()?,
         )
     }
 

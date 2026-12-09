@@ -7,6 +7,7 @@ All notable changes to this project are documented here, following
 
 ### Added
 
+- Core: versioned project file (`calcina_core::project`, JSON v1): section template (rect, slab, T, I; lengths in mm), optional per-edge exposure, fire and duration; strict schema with typed errors. Example in `docs/examples/tee.json`. `Template` exposes the raw template outlines.
 - Validation of the solver on a T section: mesh convergence test (error ratio about 4 away from the re-entrant corners) and a discrete energy-balance test (imbalance 3e-6); record of the literature search for a published T/I benchmark (`docs/validation/tee_search.md`).
 - Core: clipped-grid mesher `Mesh::orthogonal` for any orthogonal polygon (T, I, L, ...); boundary edges are tagged by polygon edge. `Section::mesh` now meshes every section.
 - Calcina logo (symbol, horizontal logo, monochrome and dark variants) in `docs/brand/`; new favicon (SVG with dark mode, PNG 32 px, Apple touch icon); logo in the app header and README.
