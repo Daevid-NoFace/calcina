@@ -4,7 +4,7 @@ import { es } from './es'
 
 export type Lang = 'es' | 'en'
 const dicts = { es, en }
-const KEY = 'pyrosec.lang'
+const KEY = 'calcina.lang'
 
 function initialLang(): Lang {
   const saved = localStorage.getItem(KEY)

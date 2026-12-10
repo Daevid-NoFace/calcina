@@ -1,80 +1,55 @@
 /**
- * Isotherm extraction on the solver mesh: a TypeScript port of
+ * Isotherm extraction on the solver mesh (any T3 mesh): a TypeScript port of
  * `crates/core/src/contour.rs` (marching triangles), run on the visible frame so
  * the UI can draw any level without asking the solver. Lengths in metres [m].
  */
-import { chainSegments } from './field'
+import { chainSegments, type Mesh } from './field'
 
 /** Isotherm levels drawn by the map [°C]. */
 export const ISO_LEVELS = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]
 
 /**
- * Segments of the isoline `frame = level` over the `nx` x `ny` rectangle mesh of
- * `b` x `h` [m], flat `[x1,y1,x2,y2,…]`. Same rules as the Rust version:
- * cells split as `Mesh::rectangle` ([n0,n1,n3], [n0,n3,n2]); a node is hot if
- * `T >= level`; an edge is crossed when its nodes differ in class; the crossing is
- * the linear interpolation along the edge; zero-length segments (< 1e-12) are
- * skipped; a segment lying on a mesh edge (both ends are nodes at `level`) is
- * emitted once. The crossing is computed from the lower node id so both triangles
- * sharing an edge get bit-identical points (needed to chain polylines).
+ * Segments of the isoline `frame = level` over `mesh`, flat `[x1,y1,x2,y2,…]` [m].
+ * Port of `contour.rs` (same rules, not bit-exact): a node is hot if `T >= level`; an edge is crossed when
+ * its nodes differ in class, so a triangle gives 0 or 2 crossings and at most one
+ * segment; the crossing is the linear interpolation along the edge; zero-length
+ * segments (< 1e-12) are skipped; a segment lying on a mesh edge (both ends are
+ * nodes at `level`) is emitted once. The crossing is interpolated from the lower node
+ * id so both triangles sharing an edge give the same point (needed to chain
+ * polylines); the core uses triangle order, so results agree within ~1 ulp.
  */
-export function isotherm(
-  frame: ArrayLike<number>,
-  nx: number,
-  ny: number,
-  b: number,
-  h: number,
-  level: number,
-): number[] {
-  const w = nx + 1
+export function isotherm(frame: ArrayLike<number>, mesh: Mesh, level: number): number[] {
+  const { nodes: p, triangles: t } = mesh
   const out: number[] = []
   const seen = new Set<number>()
-  const x = (id: number) => ((id % w) * b) / nx
-  const y = (id: number) => (Math.floor(id / w) * h) / ny
-  const tri = (n0: number, n1: number, n2: number) => {
+  const nn = p.length / 2
+  for (let e = 0; e < t.length; e += 3) {
     const pts: number[][] = []
     const ids: (number | null)[] = []
-    for (const [a, c] of [[n0, n1], [n1, n2], [n2, n0]]) {
-      if (frame[a] >= level === frame[c] >= level) continue
-      const [i, j] = a < c ? [a, c] : [c, a]
+    for (const [u, v] of [[t[e], t[e + 1]], [t[e + 1], t[e + 2]], [t[e + 2], t[e]]]) {
+      if (frame[u] >= level === frame[v] >= level) continue
+      const [i, j] = u < v ? [u, v] : [v, u]
       const s = (level - frame[i]) / (frame[j] - frame[i])
       ids.push(frame[i] === level ? i : frame[j] === level ? j : null)
-      pts.push([x(i) + s * (x(j) - x(i)), y(i) + s * (y(j) - y(i))])
+      pts.push([p[2 * i] + s * (p[2 * j] - p[2 * i]), p[2 * i + 1] + s * (p[2 * j + 1] - p[2 * i + 1])])
     }
-    if (pts.length !== 2) return
-    const [p, q] = pts
-    if (Math.abs(p[0] - q[0]) <= 1e-12 && Math.abs(p[1] - q[1]) <= 1e-12) return
+    if (pts.length !== 2) continue
+    const [a, b] = pts
+    if (Math.abs(a[0] - b[0]) <= 1e-12 && Math.abs(a[1] - b[1]) <= 1e-12) continue
     const [m, n] = ids
     if (m !== null && n !== null) {
-      const key = Math.min(m, n) * w * (ny + 1) + Math.max(m, n)
-      if (seen.has(key)) return
+      const key = Math.min(m, n) * nn + Math.max(m, n)
+      if (seen.has(key)) continue
       seen.add(key)
     }
-    out.push(p[0], p[1], q[0], q[1])
-  }
-  for (let j = 0; j < ny; j++) {
-    for (let i = 0; i < nx; i++) {
-      const n0 = j * w + i
-      const n1 = n0 + 1
-      const n2 = n0 + w
-      const n3 = n2 + 1
-      tri(n0, n1, n3)
-      tri(n0, n3, n2)
-    }
+    out.push(a[0], a[1], b[0], b[1])
   }
   return out
 }
 
 /** Chained polylines (flat `[x,y,…]` [m]) of one isotherm level. */
-export function isoPolylines(
-  frame: ArrayLike<number>,
-  nx: number,
-  ny: number,
-  b: number,
-  h: number,
-  level: number,
-): number[][] {
-  const segs = isotherm(frame, nx, ny, b, h, level)
+export function isoPolylines(frame: ArrayLike<number>, mesh: Mesh, level: number): number[][] {
+  const segs = isotherm(frame, mesh, level)
   return chainSegments(segs, 0, segs.length)
 }
 
@@ -154,14 +129,8 @@ export function placeLabels(
 }
 
 /** All `ISO_LEVELS` that cross the frame, with their polylines (flat `[x,y,…]` [m]). */
-export function isoLines(
-  frame: ArrayLike<number>,
-  nx: number,
-  ny: number,
-  b: number,
-  h: number,
-): { level: number; lines: number[][] }[] {
-  return ISO_LEVELS.map((level) => ({ level, lines: isoPolylines(frame, nx, ny, b, h, level) })).filter(
+export function isoLines(frame: ArrayLike<number>, mesh: Mesh): { level: number; lines: number[][] }[] {
+  return ISO_LEVELS.map((level) => ({ level, lines: isoPolylines(frame, mesh, level) })).filter(
     (l) => l.lines.length > 0,
   )
 }

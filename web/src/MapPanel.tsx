@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { COLORBAR_GRADIENT } from './field'
+import { bottomExposed } from './edges'
 import { HeatMap } from './HeatMap'
 import { useT } from './i18n'
 import type { SolverResult } from './types'
@@ -7,6 +8,13 @@ import { addPin, dropOutside, removePin, type Pin } from './pins'
 import { TtChart } from './TtChart'
 import { gasIso834 } from './tt'
 
+const ids = new WeakMap<object, number>()
+/** Stable small id of a result object (1, 2, 3, … in order of first sight). */
+let lastId = 0
+const resultId = (r: object) => ids.get(r) ?? (ids.set(r, ++lastId), lastId)
+
+/** Width [px] the row keeps for the colour bar (~56), legend (120), two gaps (48) and the map's side label (32). */
+const MAP_RESERVED = 256
 const TICKS = [1200, 1000, 800, 600, 400, 200, 20]
 
 export function MapPanel({ r, computing, error }: { r: SolverResult | null; computing: boolean; error: string | null }) {
@@ -18,12 +26,28 @@ export function MapPanel({ r, computing, error }: { r: SolverResult | null; comp
   // Playback state derived: it ends by itself at the last minute (no effect needed).
   const running = playing && m < max
   const [pins, setPins] = useState<Pin[]>([])
-  // Pins that fall outside a resized section are dropped (adjusting state while rendering).
-  const [size, setSize] = useState('')
-  const sizeKey = r ? `${r.input.b}x${r.input.h}` : ''
-  if (r && sizeKey !== size) {
-    setSize(sizeKey)
-    setPins(dropOutside(pins, r.input.b, r.input.h))
+  // The map is sized from the row it sits in: that row's width minus the colour bar, legend, gaps and side label.
+  const row = useRef<HTMLDivElement>(null)
+  const [maxW, setMaxW] = useState(MAP_RESERVED + 200)
+  useEffect(() => {
+    const el = row.current
+    if (!el) return
+    const ro = new ResizeObserver(() => {
+      const cs = getComputedStyle(el)
+      const inner = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+      setMaxW(Math.max(200, Math.floor(inner - MAP_RESERVED)))
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  // Pins that fall outside a new section are dropped (adjusting state while rendering).
+  // Keyed on a small per-result number, so no old result is kept alive in state; pins are
+  // re-filtered on every new result, which is harmless when the section did not change.
+  const [seen, setSeen] = useState(0)
+  const rid = r ? resultId(r) : 0
+  if (rid !== seen) {
+    setSeen(rid)
+    if (r) setPins(dropOutside(pins, r))
   }
 
   useEffect(() => {
@@ -38,7 +62,7 @@ export function MapPanel({ r, computing, error }: { r: SolverResult | null; comp
 
   const stats = useMemo(() => {
     if (!r) return null
-    const n = (r.nx + 1) * (r.ny + 1)
+    const n = r.nodes.length / 2
     let lo = Infinity, hi = -Infinity
     for (let k = m * n; k < (m + 1) * n; k++) {
       const v = r.frames[k]
@@ -76,8 +100,8 @@ export function MapPanel({ r, computing, error }: { r: SolverResult | null; comp
         {error && !computing && <span role="alert" className="text-xs text-danger">{t.errSolver}: {error}</span>}
       </div>
 
-      <div className="box-border flex min-h-[520px] flex-auto items-center justify-center gap-6 p-6">
-        {r && <HeatMap r={r} minute={m} pins={pins} onPin={(x, y) => setPins(addPin(pins, x, y))} />}
+      <div ref={row} className="box-border flex min-h-[520px] flex-auto items-start justify-center gap-6 p-6">
+        {r && <HeatMap maxW={maxW} r={r} minute={m} pins={pins} onPin={(x, y) => setPins(addPin(pins, x, y))} />}
         <div className="flex h-[360px] items-stretch gap-2" aria-hidden="true">
           <div className="w-4 rounded" style={{ background: COLORBAR_GRADIENT }} />
           <div className="flex flex-col justify-between text-xs text-slate-700">
@@ -121,7 +145,7 @@ export function MapPanel({ r, computing, error }: { r: SolverResult | null; comp
             {dd(t.tmax, `${Math.round(stats.hi)} °C`)}
             {dd(t.tmin, `${Math.round(stats.lo)} °C`)}
             {Number.isNaN(d)
-              ? dd(t.iso, '—', r.input.faces.bottom ? t.notReached : t.bottomUnexposed)
+              ? dd(t.iso, '—', bottomExposed(r.outline, r.exposure) ? t.notReached : t.bottomUnexposed)
               : dd(t.iso, `${Math.round(d ?? 0)} mm`, t.depthNote)}
           </dl>
         )}

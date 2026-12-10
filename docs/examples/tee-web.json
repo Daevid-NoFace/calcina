@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "section": {
+    "tee": {
+      "bf": 480,
+      "hf": 160,
+      "bw": 160,
+      "h": 480
+    }
+  },
+  "exposure": [
+    "fire",
+    "ambient",
+    "fire",
+    "adiabatic",
+    "ambient",
+    "adiabatic",
+    "fire",
+    "fire"
+  ],
+  "fire": "iso834",
+  "duration_min": 60
+}

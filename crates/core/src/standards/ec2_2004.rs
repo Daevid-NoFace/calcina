@@ -7,7 +7,7 @@
 //! - Density: §3.3.2, loss of mass with temperature.
 //! - Conductivity: §3.3.3, **lower limit**. The National Annex chooses within
 //!   the lower and upper limits; Annex A is compatible with the lower limit,
-//!   and Pyrosec uses it by default.
+//!   and Calcina uses it by default.
 
 use crate::material::Thermal;
 

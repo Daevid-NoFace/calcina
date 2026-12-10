@@ -1,3 +1,5 @@
+import { locate, type Mesh } from './field'
+
 /** A point of the section whose temperature history is plotted. Position in mm. */
 export interface Pin {
   /** Unique among the current pins. */
@@ -30,9 +32,9 @@ export function addPin(pins: Pin[], x: number, y: number): Pin[] {
 /** Removes the pin with this id. */
 export const removePin = (pins: Pin[], id: number): Pin[] => pins.filter((p) => p.id !== id)
 
-/** Drops the pins outside a section of `b_mm` x `h_mm` (borders are inside). */
-export const dropOutside = (pins: Pin[], b_mm: number, h_mm: number): Pin[] =>
-  pins.filter((p) => p.x >= 0 && p.x <= b_mm && p.y >= 0 && p.y <= h_mm)
+/** Keeps the pins located on the mesh (borders are inside); the others are dropped. */
+export const dropOutside = (pins: Pin[], mesh: Mesh): Pin[] =>
+  pins.filter((p) => locate(mesh, p.x / 1000, p.y / 1000) !== null)
 
 /** Marker/line colours by `Pin.color` slot (white-outlined on the map, plain on the chart). */
 export const PIN_COLORS = ['#1d4ed8', '#15803d', '#7e22ce']

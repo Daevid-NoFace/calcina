@@ -4,21 +4,285 @@
 //! is a thin `wasm-bindgen` wrapper that turns errors into JS exceptions.
 //! Lengths are in metres [m] unless a name says `_mm`, temperatures in °C.
 
-use pyrosec_core::contour::isotherm;
-use pyrosec_core::section::{DEFAULT_CONCRETE, DT, Exposure, RectSection, T_INITIAL};
-use pyrosec_core::thermal2d::solve;
+use calcina_core::contour::isotherm;
+use calcina_core::mesh::Mesh;
+use calcina_core::project::{Project, ProjectError};
+use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, Section, SectionError, T_INITIAL};
+use calcina_core::thermal2d::solve;
+use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
 /// Target mesh cell size [m]; the actual size is `b / round(b / CELL)`, so ≈10 mm.
 const CELL: f64 = 0.01;
 /// Isotherm level used for `d500` [°C].
 const ISO_LEVEL: f64 = 500.0;
+/// Largest mesh accepted [nodes]: the 2000 x 2000 mm rectangle at 10 mm cells, the largest
+/// case allowed before M2.8 (about 51 s for 240 min, native release, measured 2026-12-10
+/// with the ignored `worst_case_timing` test).
+const MAX_NODES: usize = 40_401;
+/// Allowed fire duration [min].
+const DURATION_RANGE: std::ops::RangeInclusive<u32> = 15..=240;
 
-/// Result of a simulation. Field data is nodal temperatures [°C] as f32, minute-major.
+/// A validation failure: a stable code and params for the UI, plus the English text.
+struct Fail {
+    code: &'static str,
+    params: Value,
+    msg: String,
+}
+
+fn fail(code: &'static str, params: Value, msg: impl ToString) -> Fail {
+    Fail {
+        code,
+        params,
+        msg: msg.to_string(),
+    }
+}
+
+/// Exhaustive on purpose (no `_` arm): a new core variant must fail to compile here.
+fn section_fail(e: SectionError) -> Fail {
+    let params = match e {
+        SectionError::NonFinite
+        | SectionError::TooFewEdges
+        | SectionError::NoFireEdge
+        | SectionError::WebWiderThanFlange
+        | SectionError::FlangesTooTall => json!({}),
+        SectionError::NotOrthogonal { edge } => json!({ "edge": edge }),
+        SectionError::SelfIntersecting { a, b } => json!({ "a": a, "b": b }),
+        SectionError::InvalidDimension { name } => json!({ "name": name }),
+    };
+    let code = match e {
+        SectionError::NonFinite => "non_finite",
+        SectionError::TooFewEdges => "too_few_edges",
+        SectionError::NotOrthogonal { .. } => "not_orthogonal",
+        SectionError::SelfIntersecting { .. } => "self_intersecting",
+        SectionError::NoFireEdge => "no_fire_edge",
+        SectionError::InvalidDimension { .. } => "invalid_dimension",
+        SectionError::WebWiderThanFlange => "web_wider_than_flange",
+        SectionError::FlangesTooTall => "flanges_too_tall",
+    };
+    fail(code, params, e)
+}
+
+/// Exhaustive on purpose (no `_` arm), see [`section_fail`].
+fn project_fail(e: ProjectError) -> Fail {
+    match &e {
+        ProjectError::Json(message) => fail("json", json!({ "message": message }), &e),
+        ProjectError::UnsupportedVersion(version) => {
+            fail("unsupported_version", json!({ "version": version }), &e)
+        }
+        ProjectError::ExposureCount { expected, got } => fail(
+            "exposure_count",
+            json!({ "expected": expected, "got": got }),
+            &e,
+        ),
+        ProjectError::Section(s) => section_fail(*s),
+        ProjectError::InvalidDuration => fail("invalid_duration", json!({}), &e),
+    }
+}
+
+/// Section and duration checks shared by [`run`] and [`inspect`]: the section (geometry,
+/// exposure list), then the duration range. Meshing and [`check_nodes`] come next.
+fn check(project: &Project) -> Result<Section, Fail> {
+    let section = project.section().map_err(project_fail)?;
+    let got = project.duration_min;
+    if !DURATION_RANGE.contains(&got) {
+        return Err(fail(
+            "duration_range",
+            json!({ "min": DURATION_RANGE.start(), "max": DURATION_RANGE.end(), "got": got }),
+            format!(
+                "duration must be between {} and {} min, got {got}",
+                DURATION_RANGE.start(),
+                DURATION_RANGE.end()
+            ),
+        ));
+    }
+    Ok(section)
+}
+
+/// Bounding box [w, h] [m]; sections start at the origin.
+fn bbox(section: &Section) -> (f64, f64) {
+    let edges = section.edges();
+    let max = |k: usize| edges.iter().map(|e| e.start[k]).fold(0.0, f64::max);
+    (max(0), max(1))
+}
+
+/// Meshes the section, refusing absurd sizes before allocating anything.
+fn mesh_checked(section: &Section) -> Result<Mesh, Fail> {
+    // ponytail: cheap pre-check, not an upper bound (N_MIN adds lines in thin intervals).
+    // The 4x margin covers those extra lines for the templates; a mesh that passes is
+    // always judged by its true node count. The reported count is the estimate.
+    let (w, h) = bbox(section);
+    let est = (w / CELL + 1.0) * (h / CELL + 1.0);
+    if est > 4.0 * MAX_NODES as f64 {
+        return Err(too_many(est as u64)); // saturating cast
+    }
+    Ok(section.mesh(CELL))
+}
+
+fn too_many(nodes: u64) -> Fail {
+    fail(
+        "too_many_nodes",
+        json!({ "nodes": nodes, "max": MAX_NODES }),
+        format!("section needs {nodes} nodes, the limit is {MAX_NODES}"),
+    )
+}
+
+fn check_nodes(mesh: &Mesh) -> Result<(), Fail> {
+    let n = mesh.nodes.len();
+    if n > MAX_NODES {
+        Err(too_many(n as u64))
+    } else {
+        Ok(())
+    }
+}
+
+/// Exposure code: 0 = fire, 1 = ambient, 2 = adiabatic.
+fn exposure_code(e: Exposure) -> u8 {
+    match e {
+        Exposure::Fire => 0,
+        Exposure::Ambient => 1,
+        Exposure::Adiabatic => 2,
+    }
+}
+
+/// Result of [`inspect`]: validation outcome plus what the builder needs to draw.
+#[wasm_bindgen]
+pub struct Inspection {
+    ok: bool,
+    error_code: String,
+    error_params: String,
+    template_outline: Vec<f64>,
+    template_exposure: Vec<u8>,
+    nodes_count: u32,
+    mesh_nodes: Vec<f64>,
+    mesh_triangles: Vec<u32>,
+}
+
+#[wasm_bindgen]
+impl Inspection {
+    /// True when [`simulate`] would accept the project.
+    #[wasm_bindgen(getter)]
+    pub fn ok(&self) -> bool {
+        self.ok
+    }
+
+    /// Stable snake_case failure code; empty when `ok`. Codes: `json`, `unsupported_version`,
+    /// `exposure_count`, `invalid_duration`, `non_finite`, `too_few_edges`, `not_orthogonal`,
+    /// `self_intersecting`, `no_fire_edge`, `invalid_dimension`, `web_wider_than_flange`,
+    /// `flanges_too_tall`, `duration_range`, `too_many_nodes`.
+    #[wasm_bindgen(getter)]
+    pub fn error_code(&self) -> String {
+        self.error_code.clone()
+    }
+
+    /// Small JSON object with the failure's parameters (`{}` when none).
+    #[wasm_bindgen(getter)]
+    pub fn error_params(&self) -> String {
+        self.error_params.clone()
+    }
+
+    /// Raw template outline [m], flat `x, y, …` in template vertex order (the order the
+    /// project's `exposure` list indexes). Empty when the template dimensions are invalid.
+    #[wasm_bindgen(getter)]
+    pub fn template_outline(&self) -> Vec<f64> {
+        self.template_outline.clone()
+    }
+
+    /// Default exposure per raw template edge (0 = fire, 1 = ambient, 2 = adiabatic).
+    #[wasm_bindgen(getter)]
+    pub fn template_exposure(&self) -> Vec<u8> {
+        self.template_exposure.clone()
+    }
+
+    /// Mesh node count: the real count when meshed (also when rejected for size), the
+    /// pre-check estimate (same as `error_params.nodes`) when `too_many_nodes` rejects before
+    /// meshing, 0 for any other failure. Saturates at `u32::MAX`.
+    #[wasm_bindgen(getter)]
+    pub fn nodes_count(&self) -> u32 {
+        self.nodes_count
+    }
+
+    /// Mesh node coordinates [m], flat; only when `with_mesh` and `ok`.
+    #[wasm_bindgen(getter)]
+    pub fn mesh_nodes(&self) -> Vec<f64> {
+        self.mesh_nodes.clone()
+    }
+
+    /// Mesh triangles, flat node ids; only when `with_mesh` and `ok`.
+    #[wasm_bindgen(getter)]
+    pub fn mesh_triangles(&self) -> Vec<u32> {
+        self.mesh_triangles.clone()
+    }
+}
+
+/// Validates a project JSON without solving (same rules and order as [`run`]); see [`Inspection`].
+pub fn inspect_project(project_json: &str, with_mesh: bool) -> Inspection {
+    let mut out = Inspection {
+        ok: false,
+        error_code: String::new(),
+        error_params: "{}".into(),
+        template_outline: vec![],
+        template_exposure: vec![],
+        nodes_count: 0,
+        mesh_nodes: vec![],
+        mesh_triangles: vec![],
+    };
+    let project = match Project::from_json(project_json) {
+        Ok(p) => p,
+        Err(e) => return failed(out, project_fail(e)),
+    };
+    if let Ok(edges) = project.section.template().edges() {
+        out.template_outline = edges.iter().flat_map(|e| e.start).collect();
+        out.template_exposure = edges.iter().map(|e| exposure_code(e.exposure)).collect();
+    }
+    let section = match check(&project) {
+        Ok(s) => s,
+        Err(f) => return failed(out, f),
+    };
+    let mesh = match mesh_checked(&section) {
+        Ok(m) => m,
+        Err(f) => {
+            if f.code == "too_many_nodes" {
+                out.nodes_count = count(f.params["nodes"].as_u64().unwrap_or(0));
+            }
+            return failed(out, f);
+        }
+    };
+    out.nodes_count = count(mesh.nodes.len() as u64);
+    if let Err(f) = check_nodes(&mesh) {
+        return failed(out, f);
+    }
+    out.ok = true;
+    if with_mesh {
+        out.mesh_nodes = mesh.nodes.iter().flatten().copied().collect();
+        out.mesh_triangles = mesh.triangles.iter().flatten().map(|&i| i as u32).collect();
+    }
+    out
+}
+
+fn count(n: u64) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+fn failed(mut out: Inspection, f: Fail) -> Inspection {
+    out.error_code = f.code.into();
+    out.error_params = f.params.to_string();
+    out
+}
+
+/// JS entry point: see [`inspect_project`]. Synchronous and cheap (no solve).
+#[wasm_bindgen]
+pub fn inspect(project_json: &str, with_mesh: bool) -> Inspection {
+    inspect_project(project_json, with_mesh)
+}
+
+/// Result of a simulation. Field data is nodal temperatures [°C] as f32, frame-major.
 #[wasm_bindgen]
 pub struct Simulation {
-    nx: usize,
-    ny: usize,
+    nodes: Vec<f64>,
+    triangles: Vec<u32>,
+    outline: Vec<f64>,
+    exposure: Vec<u8>,
     minutes: usize,
     frames: Vec<f32>,
     d500: Vec<f32>,
@@ -26,16 +290,38 @@ pub struct Simulation {
 
 #[wasm_bindgen]
 impl Simulation {
-    /// Number of cells along x.
+    /// Node coordinates [m], flat `x0, y0, x1, y1, …` (node `k` is `nodes[2k..2k+2]`).
+    ///
+    /// Each call copies the buffer into a new JS typed array: call it once from JS
+    /// and keep the result.
     #[wasm_bindgen(getter)]
-    pub fn nx(&self) -> usize {
-        self.nx
+    pub fn nodes(&self) -> Vec<f64> {
+        self.nodes.clone()
     }
 
-    /// Number of cells along y.
+    /// Triangle connectivity, flat node ids, 3 per triangle (counter-clockwise).
+    ///
+    /// Each call copies the buffer into a new JS typed array: call it once from JS
+    /// and keep the result.
     #[wasm_bindgen(getter)]
-    pub fn ny(&self) -> usize {
-        self.ny
+    pub fn triangles(&self) -> Vec<u32> {
+        self.triangles.clone()
+    }
+
+    /// Section vertices [m] in edge order, flat `x, y, …` (closed implicitly).
+    ///
+    /// Each call copies the buffer into a new JS typed array: call it once from JS
+    /// and keep the result.
+    #[wasm_bindgen(getter)]
+    pub fn outline(&self) -> Vec<f64> {
+        self.outline.clone()
+    }
+
+    /// Exposure per outline edge, same order as `outline` (0 = fire, 1 = ambient,
+    /// 2 = adiabatic).
+    #[wasm_bindgen(getter)]
+    pub fn exposure(&self) -> Vec<u8> {
+        self.exposure.clone()
     }
 
     /// Simulated minutes; there are `minutes + 1` frames (frame 0 = initial field).
@@ -81,62 +367,33 @@ fn min_y_on_axis(segs: &[[[f64; 2]; 2]], xm: f64) -> Option<f64> {
     best
 }
 
-/// Runs the simulation (plain Rust; [`simulate`] wraps it for JS).
+/// Runs the simulation of a project JSON (plain Rust; [`simulate`] wraps it for JS).
 ///
-/// Section `b_mm` x `h_mm` [mm] (each in 100..=2000), cells of ≈10 mm
-/// (`nx = round(b_mm / 10)`, so the cell size is `b_mm / nx`), EN 1992-1-2
-/// concrete (u = 1.5 %, 2300 kg/m³ at 20 °C, lower-limit conductivity), initial 20 °C.
-/// Exposed faces: ISO 834 with h = 25 W/(m²·K) and ε = 0.7; others: 20 °C with
-/// h = 4 W/(m²·K) and ε = 0.7 (convection plus radiation, Picard iteration).
-/// Time step 30 s, `duration_min` in 15..=240; one frame per minute plus the
-/// initial one.
+/// The project is parsed with `Project::from_json` and meshed with cells of ≈10 mm
+/// ([`CELL`]); EN 1992-1-2 concrete (u = 1.5 %, 2300 kg/m³ at 20 °C, lower-limit
+/// conductivity), initial 20 °C. Fire edges: ISO 834 with h = 25 W/(m²·K) and ε = 0.7;
+/// ambient edges: 20 °C with h = 4 W/(m²·K) and ε = 0.7 (convection plus radiation,
+/// Picard iteration). Time step 30 s, `duration_min` in 15..=240; one frame per minute
+/// plus the initial one. The mesh must have at most [`MAX_NODES`] nodes.
 ///
-/// `d500[m]` [mm] is the depth of the 500 °C isotherm on the axis x = b/2,
-/// measured from the bottom face (minimum y over the crossings of the axis).
-/// It is NaN when the bottom face is unexposed or the isotherm does not cross the axis.
-pub fn run(
-    b_mm: f64,
-    h_mm: f64,
-    bottom: bool,
-    top: bool,
-    left: bool,
-    right: bool,
-    duration_min: u32,
-) -> Result<Simulation, String> {
-    let dim_ok = |v: f64| v.is_finite() && (100.0..=2000.0).contains(&v);
-    if !dim_ok(b_mm) || !dim_ok(h_mm) {
-        return Err(format!(
-            "section width and height must be between 100 and 2000 mm, got {b_mm} x {h_mm}"
-        ));
-    }
-    if !(15..=240).contains(&duration_min) {
-        return Err(format!(
-            "duration must be between 15 and 240 min, got {duration_min}"
-        ));
-    }
-    if !(bottom || top || left || right) {
-        return Err("at least one face must be exposed to fire".to_string());
-    }
-
-    let w = b_mm / 1000.0;
-    let fire_if = |on: bool| {
-        if on {
-            Exposure::Fire
-        } else {
-            Exposure::Ambient
-        }
-    };
-    let section = RectSection {
-        b: w,
-        h: h_mm / 1000.0,
-        bottom: fire_if(bottom),
-        right: fire_if(right),
-        top: fire_if(top),
-        left: fire_if(left),
-    };
-    let (nx, ny) = section.cells(CELL);
-    let mesh = section.mesh(CELL);
+/// `d500[m]` [mm] is the depth of the 500 °C isotherm on the axis x = bbox_width / 2
+/// (for a T or I section, the web centre line), measured from y = 0 (minimum y over
+/// the crossings of the axis). It is NaN when no fire edge lies on y = 0 or the
+/// isotherm does not cross the axis.
+pub fn run(project_json: &str) -> Result<Simulation, String> {
+    let project = Project::from_json(project_json).map_err(|e| project_fail(e).msg)?;
+    let section = check(&project).map_err(|f| f.msg)?;
+    let duration_min = project.duration_min;
+    let mesh = mesh_checked(&section).map_err(|f| f.msg)?;
+    check_nodes(&mesh).map_err(|f| f.msg)?;
+    let edges = section.edges();
+    let (w, _) = bbox(&section);
     let bcs = section.boundaries();
+    // Fire on the y = 0 face: the only case where "depth from y = 0" means anything.
+    let bottom_fire = (0..edges.len()).any(|i| {
+        let (a, b) = (edges[i], edges[(i + 1) % edges.len()]);
+        a.exposure == Exposure::Fire && a.start[1] == 0.0 && b.start[1] == 0.0
+    });
 
     let minutes = duration_min as usize;
     let n_nodes = mesh.nodes.len();
@@ -145,8 +402,8 @@ pub fn run(
 
     let mut record = |field: &[f64]| {
         frames.extend(field.iter().map(|&t| t as f32));
-        let segs = isotherm(&mesh, field, ISO_LEVEL);
-        let d = if bottom {
+        let d = if bottom_fire {
+            let segs = isotherm(&mesh, field, ISO_LEVEL);
             min_y_on_axis(&segs, w / 2.0).map_or(f32::NAN, |y| (y * 1000.0) as f32)
         } else {
             f32::NAN
@@ -171,8 +428,10 @@ pub fn run(
     .map_err(|e| e.to_string())?;
 
     Ok(Simulation {
-        nx,
-        ny,
+        nodes: mesh.nodes.iter().flatten().copied().collect(),
+        triangles: mesh.triangles.iter().flatten().map(|&i| i as u32).collect(),
+        outline: edges.iter().flat_map(|e| e.start).collect(),
+        exposure: edges.iter().map(|e| exposure_code(e.exposure)).collect(),
         minutes,
         frames,
         d500,
@@ -181,73 +440,95 @@ pub fn run(
 
 /// JS entry point: see [`run`] for the model and the validation ranges.
 #[wasm_bindgen]
-pub fn simulate(
-    b_mm: f64,
-    h_mm: f64,
-    bottom: bool,
-    top: bool,
-    left: bool,
-    right: bool,
-    duration_min: u32,
-) -> Result<Simulation, JsError> {
-    run(b_mm, h_mm, bottom, top, left, right, duration_min).map_err(|e| JsError::new(&e))
+pub fn simulate(project_json: &str) -> Result<Simulation, JsError> {
+    run(project_json).map_err(|e| JsError::new(&e))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use calcina_core::section::Section;
+
+    /// Rectangle project JSON; exposure order is bottom, right, top, left.
+    fn rect_json(b: f64, h: f64, faces: [bool; 4], dur: u32) -> String {
+        let exp: Vec<&str> = faces
+            .iter()
+            .map(|&on| if on { "\"fire\"" } else { "\"ambient\"" })
+            .collect();
+        format!(
+            "{{\"version\":1,\"section\":{{\"rect\":{{\"b\":{b},\"h\":{h}}}}},\"exposure\":[{}],\"fire\":\"iso834\",\"duration_min\":{dur}}}",
+            exp.join(",")
+        )
+    }
+
+    const TEE: &str = "{\"version\":1,\"section\":{\"tee\":{\"bf\":480,\"hf\":160,\"bw\":160,\"h\":480}},\"fire\":\"iso834\",\"duration_min\":15}";
+
+    /// Bottom, right and left exposed (the default beam).
+    const BEAM: [bool; 4] = [true, true, false, true];
 
     fn beam(duration: u32) -> Simulation {
-        run(300.0, 500.0, true, false, true, true, duration).unwrap()
+        run(&rect_json(300.0, 500.0, BEAM, duration)).unwrap()
     }
 
     fn n_nodes(s: &Simulation) -> usize {
-        (s.nx + 1) * (s.ny + 1)
+        s.nodes.len() / 2
     }
 
     #[test]
     fn frame_count_and_initial_frame() {
         let s = beam(120);
         let n = n_nodes(&s);
+        assert_eq!(n, 31 * 51);
         assert_eq!(s.minutes, 120);
         assert_eq!(s.frames.len(), 121 * n);
         assert!(s.frames[..n].iter().all(|&t| t == 20.0));
+        assert_eq!(s.outline, [0.0, 0.0, 0.3, 0.0, 0.3, 0.5, 0.0, 0.5]);
     }
 
     #[test]
-    fn frame_matches_core_solve() {
-        let s = run(300.0, 600.0, true, false, true, true, 120).unwrap();
-        let section = RectSection {
-            b: 0.3,
-            h: 0.6,
-            bottom: Exposure::Fire,
-            right: Exposure::Fire,
-            top: Exposure::Ambient,
-            left: Exposure::Fire,
-        };
+    fn rect_frames_equal_direct_core_solve() {
+        // 300 x 500, bottom/right/left exposed, 15 min: the project path must give
+        // bit-identical f32 frames to a direct solve of Section::rect.
+        let s = run(&rect_json(300.0, 500.0, BEAM, 15)).unwrap();
+        let section = Section::rect(0.3, 0.5).unwrap();
         let mesh = section.mesh(CELL);
         let n = mesh.nodes.len();
         assert_eq!(n, n_nodes(&s));
-        let close = |minute: usize, field: &[f64]| {
-            for (a, b) in s.frames[minute * n..(minute + 1) * n].iter().zip(field) {
-                assert!((*a as f64 - b).abs() < 1e-3, "minute {minute}: {a} vs {b}");
-            }
-        };
-        close(0, &vec![T_INITIAL; n]);
+        let mut checked = 0;
         solve(
             &mesh,
             &DEFAULT_CONCRETE,
             T_INITIAL,
             &section.boundaries(),
             DT,
-            240,
+            30,
             |step, field| {
                 if step % 2 == 0 {
-                    close(step / 2, field);
+                    let m = step / 2;
+                    let want: Vec<f32> = field.iter().map(|&t| t as f32).collect();
+                    assert_eq!(s.frames[m * n..(m + 1) * n], want[..], "minute {m}");
+                    checked += 1;
                 }
             },
         )
         .unwrap();
+        assert_eq!(checked, 15);
+    }
+
+    #[test]
+    fn tee_mesh_equals_core_mesh() {
+        let s = run(TEE).unwrap();
+        let mesh = Project::from_json(TEE)
+            .unwrap()
+            .section()
+            .unwrap()
+            .mesh(CELL);
+        let nodes: Vec<f64> = mesh.nodes.iter().flatten().copied().collect();
+        let tris: Vec<u32> = mesh.triangles.iter().flatten().map(|&i| i as u32).collect();
+        assert_eq!(s.nodes, nodes);
+        assert_eq!(s.triangles, tris);
+        assert_eq!(s.frames.len(), 16 * mesh.nodes.len());
+        assert_eq!(s.outline.len(), 2 * 8);
     }
 
     #[test]
@@ -273,8 +554,14 @@ mod tests {
 
     #[test]
     fn d500_nan_when_bottom_unexposed() {
-        let s = run(300.0, 500.0, false, true, true, true, 60).unwrap();
+        let s = run(&rect_json(300.0, 500.0, [false, true, true, true], 60)).unwrap();
         assert!(s.d500.iter().all(|d| d.is_nan()));
+    }
+
+    #[test]
+    fn d500_on_tee_web_centre_line() {
+        let s = run(&TEE.replace("\"duration_min\":15", "\"duration_min\":60")).unwrap();
+        assert!(s.d500[60].is_finite() && s.d500[60] > 0.0, "{}", s.d500[60]);
     }
 
     #[test]
@@ -314,19 +601,249 @@ mod tests {
         }
     }
 
+    /// Failure code and parsed params of `inspect` for `json`.
+    fn code(json: &str) -> (String, Value) {
+        let i = inspect_project(json, false);
+        assert!(!i.ok, "{json} should fail");
+        (i.error_code, serde_json::from_str(&i.error_params).unwrap())
+    }
+
+    fn proj(section: &str, extra: &str, dur: u32) -> String {
+        format!(
+            "{{\"version\":1,\"section\":{section}{extra},\"fire\":\"iso834\",\"duration_min\":{dur}}}"
+        )
+    }
+
     #[test]
-    fn out_of_range_inputs_err() {
-        assert!(run(50.0, 500.0, true, false, false, false, 60).is_err());
-        assert!(run(300.0, 5000.0, true, false, false, false, 60).is_err());
-        assert!(run(300.0, 500.0, true, false, false, false, 10).is_err());
-        assert!(run(300.0, 500.0, true, false, false, false, 300).is_err());
-        assert!(run(300.0, 500.0, false, false, false, false, 60).is_err());
-        assert!(run(f64::NAN, 500.0, true, false, false, false, 60).is_err());
+    fn invalid_inputs_err() {
+        let all = [true; 4];
+        let off = [false; 4];
+        let bad = [
+            ("bad json", "not json".to_string()),
+            ("duration < 15", rect_json(300.0, 500.0, all, 10)),
+            ("duration > 240", rect_json(300.0, 500.0, all, 300)),
+            ("no fire edge", rect_json(300.0, 500.0, off, 60)),
+            ("too many nodes", rect_json(2100.0, 2000.0, all, 60)),
+        ];
+        for (name, json) in bad {
+            assert!(run(&json).is_err(), "{name} should fail");
+        }
+        let msg = run(&rect_json(300.0, 500.0, all, 10)).err().unwrap();
+        assert!(msg.contains("15 and 240"), "{msg}");
+    }
+
+    #[test]
+    fn slab_runs() {
+        let s = run(&proj("{\"slab\":{\"h\":200}}", "", 15)).unwrap();
+        assert_exposure_from_geometry(&s);
+        assert_eq!(s.exposure, [0, 2, 1, 2]);
+    }
+
+    /// Each edge's exposure follows from where it lies: the horizontal edge at the top
+    /// (y = max) is ambient, vertical edges on the bbox sides (x = 0 or max) are adiabatic
+    /// (symmetry planes), everything else is fire.
+    fn assert_exposure_from_geometry(s: &Simulation) {
+        let n = s.exposure.len();
+        assert_eq!(n * 2, s.outline.len());
+        let pt = |i: usize| (s.outline[2 * (i % n)], s.outline[2 * (i % n) + 1]);
+        let (w, h) = (
+            s.outline.iter().step_by(2).copied().fold(0.0, f64::max),
+            s.outline
+                .iter()
+                .skip(1)
+                .step_by(2)
+                .copied()
+                .fold(0.0, f64::max),
+        );
+        let eq = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        for (i, &got) in s.exposure.iter().enumerate() {
+            let (a, b) = (pt(i), pt(i + 1));
+            let want = if eq(a.1, h) && eq(b.1, h) {
+                1
+            } else if eq(a.0, b.0) && (eq(a.0, 0.0) || eq(a.0, w)) {
+                2
+            } else {
+                0
+            };
+            assert_eq!(got, want, "edge {i}: {a:?} -> {b:?}");
+        }
+    }
+
+    #[test]
+    fn error_codes() {
+        let rect = "{\"rect\":{\"b\":300,\"h\":500}}";
+        let tee = |bf, hf, bw, h| {
+            format!("{{\"tee\":{{\"bf\":{bf},\"hf\":{hf},\"bw\":{bw},\"h\":{h}}}}}")
+        };
+        let cases: Vec<(&str, String, Value)> = vec![
+            ("json", "not json".into(), Value::Null),
+            (
+                "unsupported_version",
+                proj(rect, "", 60).replace("\"version\":1", "\"version\":2"),
+                json!({"version": 2}),
+            ),
+            (
+                "exposure_count",
+                proj(rect, ",\"exposure\":[\"fire\"]", 60),
+                json!({"expected": 4, "got": 1}),
+            ),
+            ("invalid_duration", proj(rect, "", 0), json!({})),
+            (
+                "no_fire_edge",
+                rect_json(300.0, 500.0, [false; 4], 60),
+                json!({}),
+            ),
+            (
+                "invalid_dimension",
+                proj("{\"rect\":{\"b\":0,\"h\":500}}", "", 60),
+                json!({"name": "b"}),
+            ),
+            (
+                "web_wider_than_flange",
+                proj(&tee(100, 50, 200, 400), "", 60),
+                json!({}),
+            ),
+            (
+                "flanges_too_tall",
+                proj(&tee(300, 500, 100, 400), "", 60),
+                json!({}),
+            ),
+            (
+                "duration_range",
+                rect_json(300.0, 500.0, [true; 4], 10),
+                json!({"min": 15, "max": 240, "got": 10}),
+            ),
+            (
+                "too_many_nodes",
+                rect_json(2100.0, 2000.0, [true; 4], 60),
+                json!({"nodes": 42_411, "max": 40_401}),
+            ),
+        ];
+        for (want, json, params) in cases {
+            let (got, p) = code(&json);
+            assert_eq!(got, want);
+            if want == "json" {
+                assert!(p["message"].is_string());
+            } else {
+                assert_eq!(p, params, "{want}");
+            }
+        }
+    }
+
+    #[test]
+    fn unreachable_section_errors_map() {
+        // All 8 variants, checked directly (some are unreachable from JSON: no NaN, orthogonal templates).
+        for (e, code, params) in [
+            (SectionError::NonFinite, "non_finite", json!({})),
+            (SectionError::TooFewEdges, "too_few_edges", json!({})),
+            (
+                SectionError::NotOrthogonal { edge: 3 },
+                "not_orthogonal",
+                json!({"edge": 3}),
+            ),
+            (
+                SectionError::SelfIntersecting { a: 2, b: 5 },
+                "self_intersecting",
+                json!({"a": 2, "b": 5}),
+            ),
+            (SectionError::NoFireEdge, "no_fire_edge", json!({})),
+            (
+                SectionError::InvalidDimension { name: "bf" },
+                "invalid_dimension",
+                json!({"name": "bf"}),
+            ),
+            (
+                SectionError::WebWiderThanFlange,
+                "web_wider_than_flange",
+                json!({}),
+            ),
+            (SectionError::FlangesTooTall, "flanges_too_tall", json!({})),
+        ] {
+            let f = section_fail(e);
+            assert_eq!((f.code, f.params), (code, params));
+        }
+    }
+
+    #[test]
+    fn huge_section_rejected_without_meshing() {
+        let json = rect_json(1e9, 1e9, [true; 4], 60);
+        let (c, p) = code(&json);
+        assert_eq!(c, "too_many_nodes");
+        assert!(p["nodes"].as_u64().unwrap() > u64::from(u32::MAX), "{p}");
+        let i = inspect_project(&json, false);
+        assert_eq!(i.nodes_count, u32::MAX);
+    }
+
+    #[test]
+    fn inspect_ok_per_template() {
+        let jsons = [
+            rect_json(300.0, 500.0, BEAM, 60),
+            slab_json(),
+            TEE.to_string(),
+            proj(
+                "{\"i_beam\":{\"bft\":300,\"hft\":100,\"bw\":100,\"bfb\":300,\"hfb\":100,\"h\":500}}",
+                "",
+                60,
+            ),
+        ];
+        for json in jsons {
+            let i = inspect_project(&json, false);
+            assert!(i.ok, "{json}: {}", i.error_code);
+            assert_eq!(i.error_code, "");
+            assert_eq!(i.error_params, "{}");
+            assert_eq!(i.template_outline.len() / 2, i.template_exposure.len());
+            let want = Project::from_json(&json)
+                .unwrap()
+                .section()
+                .unwrap()
+                .mesh(CELL);
+            assert_eq!(usize::try_from(i.nodes_count).unwrap(), want.nodes.len());
+            assert!(i.mesh_nodes.is_empty() && i.mesh_triangles.is_empty());
+            let m = inspect_project(&json, true);
+            assert_eq!(m.mesh_nodes.len(), 2 * want.nodes.len());
+            assert_eq!(m.mesh_triangles.len(), 3 * want.triangles.len());
+        }
+    }
+
+    #[test]
+    fn inspect_keeps_template_when_no_fire_edge() {
+        let i = inspect_project(&rect_json(300.0, 500.0, [false; 4], 60), true);
+        assert_eq!(i.error_code, "no_fire_edge");
+        assert_eq!(i.template_outline, [0.0, 0.0, 0.3, 0.0, 0.3, 0.5, 0.0, 0.5]);
+        // Template defaults, not the project's all-ambient list.
+        assert_eq!(i.template_exposure, [0, 0, 1, 0]);
+        assert_eq!(i.nodes_count, 0);
+        assert!(i.mesh_nodes.is_empty());
+    }
+
+    #[test]
+    fn inspect_template_empty_when_dimensions_invalid() {
+        let i = inspect_project(&proj("{\"rect\":{\"b\":0,\"h\":500}}", "", 60), false);
+        assert!(i.template_outline.is_empty() && i.template_exposure.is_empty());
+    }
+
+    #[test]
+    fn tee_exposure_matches_section_edges() {
+        let s = run(TEE).unwrap();
+        let section = Project::from_json(TEE).unwrap().section().unwrap();
+        let want: Vec<u8> = section
+            .edges()
+            .iter()
+            .map(|e| exposure_code(e.exposure))
+            .collect();
+        assert_eq!(s.exposure, want);
+        assert_exposure_from_geometry(&s);
+        assert_eq!(s.exposure, [0, 0, 0, 2, 1, 2, 0, 0]);
+    }
+
+    fn slab_json() -> String {
+        "{\"version\":1,\"section\":{\"slab\":{\"h\":150}},\"fire\":\"iso834\",\"duration_min\":60}"
+            .to_string()
     }
 
     fn time_it(label: &str, b: f64, h: f64, faces: [bool; 4], dur: u32) {
         let t = std::time::Instant::now();
-        let s = run(b, h, faces[0], faces[1], faces[2], faces[3], dur).unwrap();
+        let s = run(&rect_json(b, h, faces, dur)).unwrap();
         eprintln!(
             "{label}: {:?}, frames = {} bytes",
             t.elapsed(),
@@ -348,45 +865,42 @@ mod tests {
 
     #[test]
     #[ignore]
-    fn default_beam_timing() {
-        time_it(
-            "default beam 300x500 120 min",
-            300.0,
-            500.0,
-            [true, false, true, true],
-            120,
-        );
+    fn inspect_timing() {
+        for (label, json) in [
+            ("default beam", rect_json(300.0, 500.0, BEAM, 120)),
+            ("2000x2000", rect_json(2000.0, 2000.0, [true; 4], 240)),
+        ] {
+            let t = std::time::Instant::now();
+            let i = inspect_project(&json, false);
+            eprintln!(
+                "inspect {label}: {:?}, nodes = {}",
+                t.elapsed(),
+                i.nodes_count
+            );
+            let t = std::time::Instant::now();
+            inspect_project(&json, true);
+            eprintln!("inspect {label} with mesh: {:?}", t.elapsed());
+        }
     }
 
-    /// Regenerates `web/src/fixtures/core_iso500_60.json`: the core 500 °C isotherm of
-    /// the 300 x 600 mm beam (bottom, left, right exposed) after 60 min.
-    ///
-    /// The field is rounded to 3 decimals first, exactly like the CLI CSV
-    /// (`cli_beam_nodes_60.csv`), so the web tests can feed the same numbers to the
-    /// TypeScript port. Run with `pnpm fixture` (from `web/`) or
-    /// `cargo test -p pyrosec-wasm write_web_fixtures -- --ignored`.
     #[test]
     #[ignore]
-    fn write_web_fixtures() {
-        let section = RectSection {
-            b: 0.3,
-            h: 0.6,
-            bottom: Exposure::Fire,
-            right: Exposure::Fire,
-            top: Exposure::Ambient,
-            left: Exposure::Fire,
-        };
-        let mesh = section.mesh(CELL);
+    fn default_beam_timing() {
+        time_it("default beam 300x500 120 min", 300.0, 500.0, BEAM, 120);
+    }
+
+    /// Field of `section` after `steps` time steps, rounded to 3 decimals like the CLI CSV.
+    fn rounded_field(section: &Section, mesh: &calcina_core::mesh::Mesh, steps: usize) -> Vec<f64> {
         let mut field = Vec::new();
         solve(
-            &mesh,
+            mesh,
             &DEFAULT_CONCRETE,
             T_INITIAL,
             &section.boundaries(),
             DT,
-            120,
+            steps,
             |step, t| {
-                if step == 120 {
+                if step == steps {
                     field = t
                         .iter()
                         .map(|v| format!("{v:.3}").parse().unwrap())
@@ -395,6 +909,35 @@ mod tests {
             },
         )
         .unwrap();
+        field
+    }
+
+    fn flat_json<T: std::fmt::Display>(v: impl IntoIterator<Item = T>) -> String {
+        let items: Vec<String> = v.into_iter().map(|x| x.to_string()).collect();
+        format!("[{}]", items.join(","))
+    }
+
+    /// Regenerates the web test fixtures in `web/src/fixtures/`:
+    ///
+    /// - `core_iso500_60.json`: the core 500 °C isotherm of the 300 x 600 mm beam
+    ///   (bottom, left, right exposed) after 60 min.
+    /// - `core_tee_60.json`: a T section (bf 480, hf 160, bw 160, h 480 mm, default
+    ///   exposures, cell 0.02 m) after 60 min: mesh, field, 500 °C isotherm and
+    ///   `Mesh::interpolate` values at probe points (null outside the section).
+    ///
+    /// The fields are rounded to 3 decimals first, exactly like the CLI CSV
+    /// (`cli_beam_nodes_60.csv`), so the web tests can feed the same numbers to the
+    /// TypeScript port. Run with `pnpm fixture` (from `web/`) or
+    /// `cargo test -p calcina-wasm write_web_fixtures -- --ignored`.
+    #[test]
+    #[ignore]
+    fn write_web_fixtures() {
+        const TEE_CELL: f64 = 0.02;
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/src/fixtures/");
+
+        let section = Section::rect(0.3, 0.6).unwrap();
+        let mesh = section.mesh(CELL);
+        let field = rounded_field(&section, &mesh, 120);
         let segs: Vec<String> = isotherm(&mesh, &field, ISO_LEVEL)
             .iter()
             .map(|[[x1, y1], [x2, y2]]| format!("[{x1},{y1},{x2},{y2}]"))
@@ -403,10 +946,54 @@ mod tests {
             "{{\"level\":{ISO_LEVEL},\"segments\":[{}]}}\n",
             segs.join(",")
         );
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../web/src/fixtures/core_iso500_60.json"
+        std::fs::write(format!("{dir}core_iso500_60.json"), json).unwrap();
+
+        let section = Section::tee(0.48, 0.16, 0.16, 0.48).unwrap();
+        let mesh = section.mesh(TEE_CELL);
+        let field = rounded_field(&section, &mesh, 120);
+        let iso = isotherm(&mesh, &field, ISO_LEVEL);
+        // Interior (web, flange, off-node), mesh edges, re-entrant corners, boundary,
+        // the void under the flange, outside the bbox.
+        let probes: [[f64; 2]; 21] = [
+            [0.24, 0.1],
+            [0.2137, 0.2371],
+            [0.2713, 0.0613],
+            [0.1, 0.4],
+            [0.3917, 0.3711],
+            [0.03, 0.45],
+            [0.45, 0.33],
+            [0.24, 0.4],
+            [0.25, 0.25],
+            [0.17, 0.35],
+            [0.16, 0.32],
+            [0.32, 0.32],
+            [0.24, 0.0],
+            [0.16, 0.2],
+            [0.0, 0.48],
+            [0.48, 0.48],
+            [0.05, 0.1],
+            [0.43, 0.2],
+            [0.1, 0.31],
+            [0.5, 0.5],
+            [-0.01, 0.2],
+        ];
+        let points: Vec<String> = probes
+            .iter()
+            .map(|&[x, y]| {
+                let t = mesh
+                    .interpolate(&field, x, y)
+                    .map_or("null".to_string(), |t| t.to_string());
+                format!("{{\"x\":{x},\"y\":{y},\"t\":{t}}}")
+            })
+            .collect();
+        let json = format!(
+            "{{\"nodes\":{},\"triangles\":{},\"frame\":{},\"iso500\":{},\"points\":[{}]}}\n",
+            flat_json(mesh.nodes.iter().flatten()),
+            flat_json(mesh.triangles.iter().flatten()),
+            flat_json(field.iter()),
+            flat_json(iso.iter().flatten().flatten()),
+            points.join(",")
         );
-        std::fs::write(path, json).unwrap();
+        std::fs::write(format!("{dir}core_tee_60.json"), json).unwrap();
     }
 }

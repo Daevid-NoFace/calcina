@@ -25,8 +25,8 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets
       - run: cargo test --workspace
-      - run: cargo build --target wasm32-unknown-unknown -p pyrosec-core -p pyrosec-wasm
-      - run: cargo run -p pyrosec-cli -- --help
+      - run: cargo build --target wasm32-unknown-unknown -p calcina-core -p calcina-wasm
+      - run: cargo run -p calcina-cli -- --help
 
   web:
     runs-on: ubuntu-latest

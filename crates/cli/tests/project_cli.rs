@@ -1,0 +1,260 @@
+//! End-to-end tests of `calcina --project`: same results as the flags path, the same
+//! numbers as the core solver, and readable errors.
+
+use calcina_core::project::Project;
+use calcina_core::section::{DEFAULT_CONCRETE, DT, T_INITIAL};
+use calcina_core::thermal2d::solve;
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+const TEE: &str = include_str!("../../../docs/examples/tee.json");
+const TEE_WEB: &str = include_str!("../../../docs/examples/tee-web.json");
+
+fn calcina(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_calcina"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// Temp file removed on drop, so failing tests do not leak files.
+struct Tmp(PathBuf);
+
+impl Tmp {
+    fn s(&self) -> &str {
+        self.0.to_str().unwrap()
+    }
+}
+
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Unique temp path for this process and test.
+fn tmp(name: &str) -> Tmp {
+    Tmp(std::env::temp_dir().join(format!("calcina_proj_{name}_{}", std::process::id())))
+}
+
+fn write_project(name: &str, json: &str) -> Tmp {
+    let p = tmp(&format!("{name}.json"));
+    std::fs::write(&p.0, json).unwrap();
+    p
+}
+
+/// Runs the binary with `--out`; returns the whole CSV text.
+fn csv(name: &str, args: &[&str]) -> String {
+    let out_path = tmp(&format!("{name}.csv"));
+    let mut full = args.to_vec();
+    full.extend(["--out", out_path.s()]);
+    let out = calcina(&full);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    std::fs::read_to_string(&out_path.0).unwrap()
+}
+
+fn data_lines(text: &str) -> Vec<&str> {
+    text.lines().filter(|l| !l.starts_with('#')).collect()
+}
+
+/// Stderr of a failed run.
+fn failure(args: &[&str]) -> String {
+    let out = calcina(args);
+    assert!(!out.status.success(), "{args:?}");
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(err.starts_with("error:"), "{err}");
+    assert!(!err.contains("panicked"), "{err}");
+    err
+}
+
+#[test]
+fn project_rect_equals_flags() {
+    let json = r#"{"version":1,"section":{"rect":{"b":300,"h":600}},
+        "exposure":["fire","fire","ambient","fire"],"fire":"iso834","duration_min":10}"#;
+    let path = write_project("rect", json);
+    let p = csv("rect_p", &["--project", path.s(), "--cell", "20"]);
+    let f = csv(
+        "rect_f",
+        &[
+            "--b",
+            "300",
+            "--h",
+            "600",
+            "--fire",
+            "bottom,left,right",
+            "--minutes",
+            "10",
+            "--cell",
+            "20",
+        ],
+    );
+    assert_eq!(data_lines(&p), data_lines(&f));
+    assert!(
+        p.contains("0,0 fire; 300,0 fire; 300,600 ambient; 0,600 fire"),
+        "{p}"
+    );
+}
+
+/// Final-minute CSV rows (`<minutes>,x,y,T,Tmax`, mm) of an in-process core run of `json`.
+fn core_final_rows(json: &str, cell_m: f64, minutes: u32) -> Vec<String> {
+    let project = Project::from_json(json).unwrap();
+    let section = project.section().unwrap();
+    let mesh = section.mesh(cell_m);
+    let steps = (f64::from(minutes) * 60.0 / DT).round() as usize;
+    let mut last = Vec::new();
+    let sol = solve(
+        &mesh,
+        &DEFAULT_CONCRETE,
+        T_INITIAL,
+        &section.boundaries(),
+        DT,
+        steps,
+        |n, t| {
+            if n == steps {
+                last = t.to_vec();
+            }
+        },
+    )
+    .unwrap();
+    mesh.nodes
+        .iter()
+        .zip(last.iter().zip(&sol.t_max))
+        .map(|(n, (t, tm))| {
+            format!(
+                "{minutes},{:.3},{:.3},{t:.3},{tm:.3}",
+                n[0] * 1000.0,
+                n[1] * 1000.0
+            )
+        })
+        .collect()
+}
+
+fn assert_tail_equals(text: &str, expected: &[String]) {
+    let rows = data_lines(text);
+    assert!(
+        rows.len() >= expected.len(),
+        "CSV has {} data rows, expected at least {}",
+        rows.len(),
+        expected.len()
+    );
+    let tail = &rows[rows.len() - expected.len()..];
+    assert_eq!(
+        tail,
+        expected.iter().map(String::as_str).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn project_tee_equals_core() {
+    let json = TEE.replace("120", "10");
+    let path = write_project("tee", &json);
+    let text = csv("tee", &["--project", path.s(), "--cell", "40"]);
+    assert_tail_equals(&text, &core_final_rows(&json, 0.04, 10));
+    assert!(text.contains("# section: tee bf = 480 mm, hf = 160 mm, bw = 160 mm, h = 480 mm"));
+}
+
+/// The file the web app saves (painted exposure in raw template order) runs in the CLI.
+#[test]
+fn project_tee_web_equals_core() {
+    let path = write_project("tee_web", TEE_WEB);
+    let text = csv(
+        "tee_web",
+        &["--project", path.s(), "--cell", "20", "--every", "60"],
+    );
+    assert_tail_equals(&text, &core_final_rows(TEE_WEB, 0.02, 60));
+}
+
+#[test]
+fn project_errors() {
+    let tee = write_project("err_tee", TEE);
+    let tee_s = tee.s();
+    let err = failure(&["--project", tee_s, "--points", "50,100"]);
+    assert!(err.contains("outside the section"), "{err}");
+
+    let short = write_project("err_short", &TEE.replace("120", "3"));
+    let err = failure(&["--project", short.s()]);
+    assert!(
+        err.contains("--every") && err.contains("duration_min"),
+        "{err}"
+    );
+
+    let bad = write_project("err_json", "{");
+    let err = failure(&["--project", bad.s()]);
+    assert!(err.contains("invalid project file"), "{err}");
+
+    let v2 = write_project("err_v2", r#"{"version":2}"#);
+    let err = failure(&["--project", v2.s()]);
+    assert!(err.contains("unsupported project version 2"), "{err}");
+
+    let missing = tmp("missing.json");
+    let err = failure(&["--project", missing.s()]);
+    assert!(err.contains(missing.s()), "{err}");
+
+    let long = write_project("err_long", &TEE.replace("120", "1441"));
+    let err = failure(&["--project", long.s()]);
+    assert!(
+        err.contains("duration_min") && err.contains("1440"),
+        "{err}"
+    );
+
+    let rect = write_project(
+        "err_cell",
+        r#"{"version":1,"section":{"rect":{"b":100,"h":200}},"fire":"iso834","duration_min":10}"#,
+    );
+    let err = failure(&["--project", rect.s(), "--cell", "150"]);
+    assert!(err.contains("--cell"), "{err}");
+}
+
+#[test]
+fn project_rect_points_equal_flags() {
+    let json = r#"{"version":1,"section":{"rect":{"b":300,"h":600}},
+        "exposure":["fire","fire","ambient","fire"],"fire":"iso834","duration_min":10}"#;
+    let path = write_project("pts", json);
+    let pts = ["--points", "150,300;0,0", "--cell", "20"];
+    let p = csv("pts_p", &[&["--project", path.s()], &pts[..]].concat());
+    let f = csv(
+        "pts_f",
+        &[
+            &[
+                "--b",
+                "300",
+                "--h",
+                "600",
+                "--fire",
+                "bottom,left,right",
+                "--minutes",
+                "10",
+            ][..],
+            &pts[..],
+        ]
+        .concat(),
+    );
+    assert_eq!(data_lines(&p), data_lines(&f));
+}
+
+#[test]
+fn project_tee_points() {
+    let tee = write_project("tee_pts", &TEE.replace("120", "10"));
+    let out = csv(
+        "tee_pts_out",
+        &[
+            "--project",
+            tee.s(),
+            "--cell",
+            "20",
+            "--points",
+            "240,100;160,320;400,400",
+        ],
+    );
+    let rows = data_lines(&out);
+    // header row + (t = 0, 5, 10 min) x 3 points
+    assert_eq!(rows.len(), 1 + 3 * 3, "{out}");
+    assert!(rows[1].starts_with("0,240.000,100.000,"), "{}", rows[1]);
+    // re-entrant corner (on the boundary) is in; just left of the web face is the void
+    let err = failure(&["--project", tee.s(), "--cell", "20", "--points", "159,200"]);
+    assert!(err.contains("outside the section"), "{err}");
+}

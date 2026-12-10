@@ -1,15 +1,16 @@
-//! End-to-end tests of the `pyrosec` binary: it must reproduce the EN 1992-1-2
+//! End-to-end tests of the `calcina` binary: it must reproduce the EN 1992-1-2
 //! Annex A cases (rule: |ΔT| <= max(5 %, 25 °C)) and agree with the core solver.
 
-use pyrosec_core::section::{DEFAULT_CONCRETE, DT, Exposure, RectSection, T_INITIAL};
-use pyrosec_core::thermal2d::solve;
+use calcina_core::mesh::face;
+use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, Section, T_INITIAL};
+use calcina_core::thermal2d::solve;
 use std::process::{Command, Output};
 
 const SLAB_CSV: &str = include_str!("../../../docs/validation/ec2_annex_a/slab_200.csv");
 const BEAM_CSV: &str = include_str!("../../../docs/validation/ec2_annex_a/beam_600x300.csv");
 
-fn pyrosec(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_pyrosec"))
+fn calcina(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_calcina"))
         .args(args)
         .output()
         .unwrap()
@@ -18,11 +19,11 @@ fn pyrosec(args: &[&str]) -> Output {
 /// Runs the binary with `--out` to a unique temp file; returns the data rows
 /// as (minute, x_mm, y_mm, temp_c, tmax_c).
 fn run_csv(name: &str, args: &[&str]) -> Vec<[f64; 5]> {
-    let path = std::env::temp_dir().join(format!("pyrosec_{name}_{}.csv", std::process::id()));
+    let path = std::env::temp_dir().join(format!("calcina_{name}_{}.csv", std::process::id()));
     let path_s = path.to_str().unwrap();
     let mut full = args.to_vec();
     full.extend(["--out", path_s]);
-    let out = pyrosec(&full);
+    let out = calcina(&full);
     assert!(
         out.status.success(),
         "{}",
@@ -47,7 +48,7 @@ fn data_rows(csv: &str) -> Vec<Vec<&str>> {
 }
 
 /// Core solve on `section`; returns (minute, field) for each of `minutes`.
-fn core_fields(section: &RectSection, cell: f64, minutes: &[usize]) -> Vec<(usize, Vec<f64>)> {
+fn core_fields(section: &Section, cell: f64, minutes: &[usize]) -> Vec<(usize, Vec<f64>)> {
     let last = *minutes.iter().max().unwrap();
     let mut out = Vec::new();
     solve(
@@ -68,9 +69,10 @@ fn core_fields(section: &RectSection, cell: f64, minutes: &[usize]) -> Vec<(usiz
 }
 
 /// Checks CLI rows against Annex A references `(minute, x_mm, y_mm, ref)` and the core solve.
-fn check(rows: &[[f64; 5]], refs: &[(usize, f64, f64, f64)], section: &RectSection, cell: f64) {
+fn check(rows: &[[f64; 5]], refs: &[(usize, f64, f64, f64)], section: &Section, cell: f64) {
     let minutes: Vec<usize> = refs.iter().map(|r| r.0).collect();
     let fields = core_fields(section, cell, &minutes);
+    let mesh = section.mesh(cell);
     for &(min, x, y, reference) in refs {
         let row = rows
             .iter()
@@ -83,7 +85,7 @@ fn check(rows: &[[f64; 5]], refs: &[(usize, f64, f64, f64)], section: &RectSecti
             row[3]
         );
         let field = &fields.iter().find(|(m, _)| *m == min).unwrap().1;
-        let core = section.interpolate(cell, field, x / 1000.0, y / 1000.0);
+        let core = mesh.interpolate(field, x / 1000.0, y / 1000.0).unwrap();
         assert!(
             (row[3] - core).abs() < 0.001,
             "t={min} ({x}, {y}): cli {} core {core}",
@@ -94,14 +96,7 @@ fn check(rows: &[[f64; 5]], refs: &[(usize, f64, f64, f64)], section: &RectSecti
 
 #[test]
 fn cli_reproduces_annex_a_slab() {
-    let section = RectSection {
-        b: 0.01,
-        h: 0.2,
-        bottom: Exposure::Fire,
-        right: Exposure::Adiabatic,
-        top: Exposure::Ambient,
-        left: Exposure::Adiabatic,
-    };
+    let section = Section::slab(0.2).unwrap();
     let refs: Vec<(usize, f64, f64, f64)> = data_rows(SLAB_CSV)
         .iter()
         .map(|r| {
@@ -144,14 +139,9 @@ fn cli_reproduces_annex_a_slab() {
 
 #[test]
 fn cli_reproduces_annex_a_beam() {
-    let section = RectSection {
-        b: 0.15,
-        h: 0.6,
-        bottom: Exposure::Fire,
-        right: Exposure::Adiabatic,
-        top: Exposure::Ambient,
-        left: Exposure::Fire,
-    };
+    let mut edges = Section::rect(0.15, 0.6).unwrap().edges().to_vec();
+    edges[face::RIGHT].exposure = Exposure::Adiabatic;
+    let section = Section::new(edges).unwrap();
     let refs: Vec<(usize, f64, f64, f64)> = data_rows(BEAM_CSV)
         .iter()
         .map(|r| {
@@ -203,7 +193,7 @@ fn bad_input_exits_nonzero() {
     for extra in cases {
         let mut args = ok.to_vec();
         args.extend(extra);
-        let out = pyrosec(&args);
+        let out = calcina(&args);
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success(), "{extra:?}");
         assert!(err.starts_with("error:"), "{extra:?}: {err}");
@@ -218,7 +208,7 @@ fn bad_input_exits_nonzero() {
     for extra in cases {
         let mut args = vec!["--b", "100", "--h", "100", "--fire", "bottom"];
         args.extend(extra);
-        let out = pyrosec(&args);
+        let out = calcina(&args);
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success(), "{extra:?}");
         assert!(err.starts_with("error:"), "{extra:?}: {err}");
@@ -240,9 +230,9 @@ fn every_and_points_limit_rows() {
         "--cell",
         "50",
     ];
-    // 3 x 3 nodes, reports at 0, 5, 10 min.
+    // 2 cells of 50 mm are raised to N_MIN = 4: 5 x 5 nodes, reports at 0, 5, 10 min.
     let nodes = run_csv("rows_nodes", &[&base[..], &["--every", "5"]].concat());
-    assert_eq!(nodes.len(), 9 * 3);
+    assert_eq!(nodes.len(), 25 * 3);
     // 2 points, reports at 0, 2, 4, 6, 8, 10 min.
     let pts = run_csv(
         "rows_pts",

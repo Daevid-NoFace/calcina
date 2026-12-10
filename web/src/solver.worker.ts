@@ -1,4 +1,4 @@
-import init, { simulate } from './wasm/pyrosec_wasm.js'
+import init, { simulate } from './wasm/calcina_wasm.js'
 import type { SolverRequest, SolverResponse } from './types'
 
 // The wasm module is initialised once, on the first request.
@@ -10,14 +10,15 @@ self.addEventListener('message', async (e: MessageEvent<SolverRequest>) => {
   let transfer: Transferable[] = []
   try {
     await ready
-    const { b, h, faces, duration } = input
-    const sim = simulate(b, h, faces.bottom, faces.top, faces.left, faces.right, duration)
-    // Each getter copies; call it once.
-    const frames = sim.frames
-    const d500 = sim.d500
-    res = { id, ok: true, nx: sim.nx, ny: sim.ny, minutes: sim.minutes, frames, d500 }
-    transfer = [frames.buffer, d500.buffer]
-    sim.free()
+    const sim = simulate(input)
+    try {
+      // Each getter copies; call it once.
+      const { nodes, triangles, outline, exposure, frames, d500 } = sim
+      res = { id, ok: true, nodes, triangles, outline, exposure, minutes: sim.minutes, frames, d500 }
+      transfer = [nodes.buffer, triangles.buffer, outline.buffer, exposure.buffer, frames.buffer, d500.buffer]
+    } finally {
+      sim.free()
+    }
   } catch (err) {
     res = { id, ok: false, error: err instanceof Error ? err.message : String(err) }
   }

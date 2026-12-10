@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { SolverInput, SolverRequest, SolverResponse, SolverResult } from './types'
+import type { SolverRequest, SolverResponse, SolverResult } from './types'
 
 const DEBOUNCE_MS = 300
 
@@ -8,18 +8,18 @@ const DEBOUNCE_MS = 300
  * is ever in flight, and the latest input waits as `pending` (coalescing).
  * The last valid result is kept while computing or when `input` is null.
  */
-export function useSolver(input: SolverInput | null) {
+export function useSolver(input: string | null) {
   const [result, setResult] = useState<SolverResult | null>(null)
   const [computing, setComputing] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const enqueue = useRef<(i: SolverInput) => void>(() => {})
+  const enqueue = useRef<(i: string) => void>(() => {})
   const hasResult = useRef(false)
 
   useEffect(() => {
     let worker: Worker
     let nextId = 0
-    let inFlight: { id: number; input: SolverInput } | null = null
-    let pending: SolverInput | null = null
+    let inFlight: { id: number; input: string } | null = null
+    let pending: string | null = null
 
     const pump = () => {
       if (inFlight || !pending) return
@@ -66,14 +66,12 @@ export function useSolver(input: SolverInput | null) {
     return () => worker.terminate()
   }, [])
 
-  const key = input && JSON.stringify(input)
   useEffect(() => {
-    if (!key) return
-    const i = JSON.parse(key) as SolverInput
+    if (!input) return
     // First computation runs immediately; later ones are debounced.
-    const t = setTimeout(() => enqueue.current(i), hasResult.current ? DEBOUNCE_MS : 0)
+    const t = setTimeout(() => enqueue.current(input), hasResult.current ? DEBOUNCE_MS : 0)
     return () => clearTimeout(t)
-  }, [key])
+  }, [input])
 
   return { result, computing, error }
 }

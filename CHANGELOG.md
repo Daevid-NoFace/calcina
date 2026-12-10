@@ -3,6 +3,32 @@
 All notable changes to this project are documented here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+## [0.2.0] - 2026-12-10
+
+### Added
+
+- README: v0.2.0 features, T-beam validation rows, project files in the CLI, and screenshots of the builder and the results (`docs/screenshots/`).
+- Web: save and open the project JSON, and a shareable link. "Guardar" downloads the pretty project file (`calcina-<template>.json`); "Abrir…" loads one (schema errors are rejected with a translated message and the builder is left untouched; geometry errors load so they can be fixed). The address bar follows the valid section as `#p=<base64url(deflate-raw(json))>` (native streams, no dependency), and "Copiar enlace" copies it; links are read at load and on `hashchange`. `docs/examples/tee-web.json` is the web's own output, checked byte-for-byte and run by the CLI in tests.
+- Web: section builder. Templates rectangle, slab, T and I with editable dimensions on a scaled drawing (plus a collapsible field grid), per-edge exposure painted with a brush (fire, ambient, adiabatic), live validation with translated core error messages (the calculation is blocked while invalid), optional mesh overlay with the node count, ES/EN. The results map marks fire and adiabatic edges from the computed result, and shows the slab strip as a wide 1D band. Replaces the rectangle form and its beam/slab presets.
+- WASM: `inspect(project_json, with_mesh)` validates a project without solving (stable error codes and params, raw template outline and default exposure, node count, optional mesh); `simulate` also returns the per-edge `exposure`.
+- Web: the map, isotherms, tooltip, pins and T-t chart work on any section mesh: `simulate` takes a project JSON and returns nodes, triangles and the outline; the web rasterizes, contours and samples per triangle instead of assuming a rectangular grid (temperatures unchanged; the map border is now the section outline, a 1.5 px stroke, instead of the box ring).
+- Core: point location on any mesh (`Mesh::locate`, `Mesh::interpolate`, barycentric); `Section::interpolate` and `Section::cells` (rectangle-only) are removed. CLI `--points` now works on any section and rejects points outside it.
+- CLI: `calcina --project case.json` runs any project-file section (T, I, rectangle, slab) with its per-edge exposure and duration; `--cell`, `--every`, `--points` and `--out` work as before. Flag-based output is unchanged.
+- Core: versioned project file (`calcina_core::project`, JSON v1): section template (rect, slab, T, I; lengths in mm), optional per-edge exposure, fire and duration; strict schema with typed errors. Example in `docs/examples/tee.json`. `Template` exposes the raw template outlines.
+- Validation of the solver on a T section: mesh convergence test (error ratio about 4 away from the re-entrant corners) and a discrete energy-balance test (imbalance 3e-6); record of the literature search for a published T/I benchmark (`docs/validation/tee_search.md`).
+- Core: clipped-grid mesher `Mesh::orthogonal` for any orthogonal polygon (T, I, L, ...); boundary edges are tagged by polygon edge. `Section::mesh` now meshes every section.
+- Calcina logo (symbol, horizontal logo, monochrome and dark variants) in `docs/brand/`; new favicon (SVG with dark mode, PNG 32 px, Apple touch icon); logo in the app header and README.
+
+### Changed
+
+- WASM: the 100..2000 mm bounding-box limit is replaced by a mesh cap of 40 401 nodes (the former largest case), so the slab template runs.
+- Meshes have at least 4 cells per axis interval (`N_MIN`): the CLI's very coarse `--cell` now yields 4 cells, and the 10 mm slab strip gets 4 cells across instead of 1.
+- Core: `RectSection` is replaced by `Section`, an orthogonal polygon with an exposure per edge (templates rectangle, slab, T and I; typed `SectionError`). Results unchanged; only rectangles can be meshed until M2.3.
+- UI font is IBM Plex Sans (was Inter); the T–t chart uses the page font.
+- Renamed the project from Pyrosec to Calcina (name clash with Promat PYROSEC® fire-rated glass). Crates are now `calcina-core`, `calcina-cli`, `calcina-wasm`; the binary is `calcina`; the web app moves to /calcina/.
+
 ## [0.1.0] - 2026-12-04
 
 ### Added
@@ -19,4 +45,6 @@ All notable changes to this project are documented here, following
   pinned points, ES/EN interface, spalling note.
 - Deploy of the web app to GitHub Pages from CI on pushes to `main`.
 
-[0.1.0]: https://github.com/Daevid-NoFace/pyrosec/releases/tag/v0.1.0
+[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Daevid-NoFace/calcina/releases/tag/v0.2.0
+[0.1.0]: https://github.com/Daevid-NoFace/calcina/releases/tag/v0.1.0

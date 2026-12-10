@@ -1,4 +1,4 @@
-/** Rows of a Pyrosec CLI CSV (comment lines and header skipped) as numbers. */
+/** Rows of a Calcina CLI CSV (comment lines and header skipped) as numbers. */
 export function parseCliCsv(text: string): { time: number; x: number; y: number; t: number }[] {
   return text
     .split('\n')

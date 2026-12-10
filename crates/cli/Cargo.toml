@@ -1,18 +1,18 @@
 [package]
-name = "pyrosec-cli"
-version = "0.1.0"
+name = "calcina-cli"
+version = "0.2.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 
 [lib]
-name = "pyrosec_cli"
+name = "calcina_cli"
 path = "src/lib.rs"
 
 [[bin]]
-name = "pyrosec"
+name = "calcina"
 path = "src/main.rs"
 
 [dependencies]
-pyrosec-core = { path = "../core" }
+calcina-core = { path = "../core" }
 # Argument parsing with --help and typed validation.
 clap = { version = "4", features = ["derive"] }

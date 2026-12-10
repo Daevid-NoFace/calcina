@@ -3,11 +3,11 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M1 step 11, release v0.1.0 (`PYRO-11`).
+**Current step:** M2 done (v0.2.0). Next: plan M3 (steel reinforcement, 500 °C isotherm, zone method).
 
 ## M0: Toolchain and 1D solver (done)
 
-- [x] Cargo workspace and `pyrosec-core` crate
+- [x] Cargo workspace and `calcina-core` crate
 - [x] LICENSE (AGPL-3.0-or-later), README crediting SCBEAM, `.gitignore`
 - [x] `thermal1d`: `Material`, `Slab`, Thomas solver, backward-Euler `solve`
       with fixed-temperature faces
@@ -15,7 +15,7 @@ when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
       (31 nodes), 0.60 °C (61 nodes), convergence ratio 4.00
 - [x] GitHub Actions CI: fmt, clippy `-D warnings`, test
 
-## M1: Fire Lab (~3 months, first public release)
+## M1: Fire Lab (done, v0.1.0)
 
 Rectangular section, ISO 834 fire, 2D FEM (T3, lumped mass, backward Euler,
 Picard), an animated heat map in the browser, and validation against EC2
@@ -41,7 +41,7 @@ is one commit; commits require the maintainer's permission.
    (C/dt + K)·Tⁿ⁺¹ = C/dt·Tⁿ, sparse Cholesky, fixed-temperature nodes.
    Check: uniform field preserved with insulated faces; a 2D strip with
    Dirichlet faces reproduces the M0 erfc case; `cargo build --target
-   wasm32-unknown-unknown -p pyrosec-core` passes and runs in CI.
+   wasm32-unknown-unknown -p calcina-core` passes and runs in CI.
 4. [x] **Convection per face + ISO 834** (`fire.rs`). Robin terms, h = 25 W/m²K
    exposed and 4 W/m²K unexposed.
    Check: ISO 834 values against an independent calculation; zero flux at equal
@@ -135,11 +135,11 @@ is one commit; commits require the maintainer's permission.
 9. [x] **Native CLI** (`crates/cli`). Runs a rectangular section under ISO 834
    and exports temperatures over time as CSV.
    Check: reproduces the step 8 case; runs in CI.
-   Status (done): `pyrosec` binary (clap); `RectSection` in core now shared by
+   Status (done): `calcina` binary (clap); `RectSection` in core now shared by
    CLI, WASM and the Annex A tests. Integration tests run the real binary on the
    Annex A slab and beam: Annex A rule passes and CSV equals a core solve within
    0.001 °C. Slab re-measured with 2 mm lateral cells: max 9.7 °C, mean 2.9
-   (unchanged); beam max 23.8 °C (unchanged). CI runs `pyrosec --help` as smoke.
+   (unchanged); beam max 23.8 °C (unchanged). CI runs `calcina --help` as smoke.
    300x600 mm, 3 faces, 120 min: about 0.7 s in release.
 10. [x] **Heat map polish.** Nonlinear solver in the web app, isotherms, legend,
     time slider, T–t chart at a clicked point (ECharts), full ES/EN texts,
@@ -152,17 +152,160 @@ is one commit; commits require the maintainer's permission.
     form), collision-aware isotherm labels, spalling note citing EN 1992-1-2
     §4.5.1. ECharts loads lazily in its own chunk (510 kB, 172 kB gzip); the
     initial JS is 249 kB (79 kB gzip).
-11. [ ] **Release v0.1.0.** Hosting, deploy from CI, README with validation
+11. [x] **Release v0.1.0.** Hosting, deploy from CI, README with validation
     summary, PR `develop` → `main`, tag.
     Check: public URL works; CI green on `main`.
-    Status: hosting is GitHub Pages at https://daevid-noface.github.io/pyrosec/;
-    the `deploy` job in CI publishes `web/dist` on push to `main` (after `check`
-    and `web` pass); README and CHANGELOG written. Tag and GitHub Release after
-    the merge to `main`.
+    Status (done): PR #2 merged; CI green on `main` (`check`, `web`, `deploy`).
+    Live at https://daevid-noface.github.io/calcina/ (GitHub Pages; the `deploy`
+    job publishes the tested `web/dist` on push to `main`). Tag `v0.1.0` and its
+    GitHub Release, notes from `CHANGELOG.md`.
+
+## M2: Section builder (done, v0.2.0)
+
+Parametric orthogonal sections (rectangle, slab, T, I) with fire exposure per
+polygon edge, an automatic mesh, the web on a general triangle mesh, and
+projects as JSON or URL. Tasks are `PYRO-12` to `PYRO-21` (`M2.n` = `PYRO-(n+11)`).
+Decided: no circle (columns are v2) and no hollow sections; clipped orthogonal
+grid mesher (unstructured meshing waits for M6 free polygons); uniform
+automatic cell size; SVG + form builder (no Konva until M6).
+
+1. [x] **Name check → Calcina, UI font, logo.**
+   Name check done 2026-12-07: "Pyrosec" clashes with Promat PYROSEC® fire-rated glass (EI 30–120, same sector); renamed to Calcina (free on crates.io and npm, no product found in fire/structural engineering). Pending: manual EUIPO/USPTO search for "Calcina".
+   UI font: IBM Plex Sans (the only shortlisted family with basic Greek, ² and ≤/≥ on Google Fonts).
+   Logo: "beam under slab with isotherm bands"; the light palette is one inferno step darker for contrast (`#d97706`, 3.19:1 on white).
+   Files in `docs/brand/` and `web/public/`; shown in the app header and README.
+2. [x] **Section model** (core). Orthogonal polygon with an `Exposure` per edge;
+   templates rectangle, slab, T, I with default exposure; typed validation
+   errors; replaces `RectSection`.
+   Check: rectangle and Annex A results unchanged; degenerate T (flange = web)
+   equals the rectangle.
+   **Done:** `Section::new(Vec<Edge>)` (private field, so a `Section` is always
+   valid), templates `rect`, `slab`, `tee`, `i_beam`, `SectionError` (9
+   variants). `new` normalizes in a fixed order: finite check, drop zero-length
+   edges, merge collinear same-exposure edges (also across the wrap), edge
+   count, orthogonality, CCW orientation (exposure stays on its geometric
+   edge), translation to the origin, canonical start (lowest y, then x),
+   self-intersection, at least one fire edge. Degenerate T equals the rectangle
+   once its adiabatic flange ends are set to fire; `i_beam` accepts
+   hft + hfb = h within a 1e-9 relative tolerance (flanges stacked, no web).
+   `mesh` returns `NotMeshableYet`
+   for anything but a rectangle until M2.3; `interpolate` is rectangle-only until
+   M2.6. Annex A summary and CLI CSVs unchanged.
+3. [x] **Clipped-grid mesher.** Grid lines at every vertex coordinate,
+   subdivided to ≈ 10 mm (at least 4 cells per thickness, node cap); keep
+   interior cells, 2 T3 each; boundary edges tagged by polygon edge.
+   Check: exact area and per-edge boundary length; conforming nodes; rectangle
+   mesh unchanged.
+   **Done:** `Mesh::orthogonal(outline, cell)`: grid lines at every vertex
+   coordinate, each interval split in `max(N_MIN = 4, round(length / cell))`
+   equal cells (rectangles too, so a very coarse cell now gives 4 cells); a
+   cell is kept if its centre is inside (crossing number); nodes renumbered
+   row-major, so a rectangle equals `Mesh::rectangle` exactly; boundary edges
+   walk each polygon edge, so collinear edges with different exposure split at
+   their shared vertex. `Section::mesh` no longer returns a `Result` and
+   `SectionError::NotMeshableYet` is gone (8 variants). The node cap is deferred
+   to M2.8 (`ponytail:` note in `orthogonal`); `cells` and `interpolate` stay
+   rectangle-only until M2.6.
+4. [x] **T/I validation.** Mesh convergence on a T beam (ratio ≈ 4); energy
+   balance (boundary heat in = stored enthalpy, < 0.1 %); bounded search for a
+   published T-beam case, digitized in `docs/validation/` if found.
+   **Done:** energy balance (T 480×160×160×480 mm, EC2 concrete, 40 mm cells,
+   dt 30 s, 60 min): boundary heat in 8.72510e7 J/m vs stored enthalpy 8.72507e7
+   J/m, relative imbalance 3.3e-6 (bound 4.2e-6; ticket < 1e-3). Mesh convergence
+   (`tests/tee_convergence.rs`; constant material, 30 min, 40/20/10 mm with
+   dt ∝ cell²), away from the re-entrant corners (2c): e1 = 17.83 °C, e2 = 4.75
+   °C, r = 3.76; in the corner zone r = 1.49 (singular corner, not asserted).
+   Slow test (release, 20/10/5 mm): e1 = 4.75, e2 = 1.23, r = 3.87 away from
+   corners; corner zone e1 = 10.72, e2 = 5.24, r = 2.05. Literature search found
+   no usable published T/I case: `docs/validation/tee_search.md`.
+5. [x] **Project JSON** (serde in core, no I/O) and CLI `--project`.
+   Check: same JSON gives the same CSV in CLI and core; lossless round trip.
+   **Done:** `project.rs`: `{version, section, exposure?, fire, duration_min}`,
+   lengths in mm. `section` is a template (`rect`, `slab`, `tee`, `i_beam`)
+   with its dimensions; `exposure` (optional, template defaults if omitted)
+   lists one entry per raw template edge in `Template` vertex order, before
+   normalization. `fire` is `"iso834"` only (M5 adds more). Strict reader:
+   unknown fields are errors, `version` is read first (`UnsupportedVersion`).
+   `serde_json` with `float_roundtrip` (default parsing can be 1 ULP off).
+   Templates moved into `Template::edges()`; `Section` constructors unchanged.
+   CLI `--project` excludes the geometry flags; `--cell/--every/--out` stay
+   flags; `--points` needs a rectangle until M2.6; checks use the bounding box.
+   Rect project rows equal the flags run; T rows equal an in-process core run;
+   flag-path CSVs and Annex A unchanged. Example: `docs/examples/tee.json`.
+6. [x] **WASM + web on a general mesh.** Nodes + triangles from WASM; raster,
+   isotherms and pinned points per triangle (barycentric).
+   Check: rectangle equals the M1.10 fixtures; a T equals core at every node.
+   **Done:** core `Mesh::locate` (barycentric, linear scan, tolerance 1e-12,
+   first match) and `Mesh::interpolate`/`eval` replace the rectangle-only
+   `Section::interpolate`/`cells`; CLI `--points` works on any section and
+   rejects points outside it. WASM `simulate(project_json)` returns `nodes`,
+   `triangles`, `outline`, `frames`, `d500` (bbox 100–2000 mm stands in for the
+   node cap until M2.8); the web builds a rect project from the form. Web:
+   per-triangle `rasterize` (15 ms vs 43 ms for the old per-pixel sampler on
+   the default beam), `locate`/`sampleAt` mirroring Rust, isotherms on any
+   mesh, pins and T–t only inside the section; the map border is the section
+   outline. Checks: M1.10 rectangle fixtures pass with the same tolerances and
+   the raster equals the per-pixel sampler exactly; T fixture
+   (`core_tee_60.json`): every point within 2e-3 °C of core (null in the void),
+   500 °C isotherm equal to core within 1e-12; wasm T nodes/triangles equal
+   `section.mesh`. No UI change for users until the builder (fire bars still
+   come from the rectangle form).
+7. [x] **Builder mockup** (canvas with 2-3 variants).
+   **Done:** canvas https://claude.ai/artifact/KaCcUHK2LZMHUPH9j8Rfxc with three
+   interactive variants: A (everything in the left panel), B (a "Section" tab
+   with dimensions editable on the drawing), C (edges painted on the heat map).
+   **Chosen: A with B's on-drawing dimensions.** The left panel holds the
+   template chips, the scaled SVG with editable dimension inputs on the
+   drawing, and below it a collapsed field grid kept in sync (keyboard and
+   screen-reader fallback, `aria-describedby` errors); the map stays as is.
+   Shared decisions: exposure is painted with a brush (Fire / Ambient /
+   Adiabatic swatches, "apply to all", adiabatic drawn dashed, a list of real
+   edge buttons); invalid input keeps the last valid drawing dimmed with a
+   banner, offending fields in red; switching template (or a change in edge
+   count) resets exposure to the template defaults with a notice; the slab is
+   drawn as a wide segment with cut ends and a note on the 10 mm strip (1D);
+   "Show mesh" toggle (off) with a node estimate.
+8. [x] **Builder UI.** Template picker, dimensions, scaled SVG with clickable
+   edges, live validation, optional mesh overlay, ES/EN.
+   **Done:** WASM `inspect(project_json, with_mesh)` (main thread, < 1 ms):
+   raw template outline and default exposure, node count, optional mesh,
+   stable error codes with JSON params from exhaustive maps of
+   `ProjectError`/`SectionError`. A 40 401-node cap (the old 2000×2000 worst
+   case, ≈ 51 s native for 240 min) replaces the 100–2000 mm bbox limit, so the
+   slab strip runs; a cheap bbox pre-check rejects absurd sizes before meshing.
+   `simulate` returns per-edge exposure. Web: variant A panel (420 px) with
+   dimension inputs on the drawing and a synced collapsible field grid, brush
+   painting, edge list, "Show mesh", translated errors (calculation blocked
+   while invalid, last valid drawing dimmed), results map with fire/adiabatic
+   marks per edge from the result, slab shown as a wide 1D band, map sized to
+   the card. Checks: 78 vitest tests incl. the TS outline/edge assumptions
+   against the real wasm `inspect`; headless Chrome run of all four templates
+   and an invalid T (blocked, translated banner), no console errors.
+9. [x] **Save/open `.json` and shareable link** (`#p=…`).
+   Check: lossless round trip; a web-saved JSON gives the same numbers in the
+   CLI; a link reproduces the result.
+   **Done:** Open / Save / Copy link next to the section title. Opening a file
+   or link goes through wasm `inspect`: schema errors (json, version, exposure
+   count, duration) are rejected with a translated message, geometry errors
+   load into the builder to be fixed; only `JSON.parse` and the Rust reader
+   touch the text. Link `#p=` = base64url(deflate-raw(json)) with the native
+   `CompressionStream`, synced live with `replaceState` while valid, read on
+   load and on `hashchange` (latest read wins; a rejected link stays in the
+   address bar until the next edit); 64 kB caps on files, link text and
+   decompressed output. Checks: vitest round trips for every template (default
+   and painted exposure, decimals), share encode/decode incl. the 64 kB cap,
+   the open filter against the real wasm, the web-saved
+   `docs/examples/tee-web.json` byte-exact; CLI test: that file equals an
+   in-process core run; headless Chrome: the link gives T max 942 °C at 60 min,
+   the CLI 942.340 °C; a corrupt link shows the notice, no console errors.
+10. [x] **Release v0.2.0.** README (templates, project JSON and link, T
+    validation rows, screenshots of the builder and the results), CHANGELOG,
+    versions 0.2.0 in the crates and `web/package.json`, PR `develop` → `main`,
+    tag `v0.2.0` and its GitHub Release (notes from `CHANGELOG.md`).
+    Check: CI green on `main`; the public app shows the builder and computes a T.
 
 ## Later milestones
 
-- **M2:** section builder (parametric templates, live validation, automatic mesh)
 - **M3:** steel reinforcement (500 °C isotherm, zone method) and the calc report
 - **M4:** FRP and comparison
 - **M5:** parametric fire (EN 1991-1-2 Annex A) with cooling
@@ -172,4 +315,5 @@ is one commit; commits require the maintainer's permission.
 
 - Which FRP-at-temperature model to use (Bisby, Saafi or Nigro)
 - When to add the general θ-method beyond default backward Euler
-- Whether the Pyrosec domain and trademark are free
+- Published T/I temperature benchmark (Wickström 2016, EN 1992-1-2:2023): see `docs/validation/tee_search.md`
+- EUIPO/USPTO check for "Calcina" (web search found no clash; registers not yet queried)
