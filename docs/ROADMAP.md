@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M2 step 8, builder UI (`PYRO-19`).
+**Current step:** M2 step 9, save/open JSON and shareable link (`PYRO-20`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -265,8 +265,22 @@ automatic cell size; SVG + form builder (no Konva until M6).
    count) resets exposure to the template defaults with a notice; the slab is
    drawn as a wide segment with cut ends and a note on the 10 mm strip (1D);
    "Show mesh" toggle (off) with a node estimate.
-8. [ ] **Builder UI.** Template picker, dimensions, scaled SVG with clickable
+8. [x] **Builder UI.** Template picker, dimensions, scaled SVG with clickable
    edges, live validation, optional mesh overlay, ES/EN.
+   **Done:** WASM `inspect(project_json, with_mesh)` (main thread, < 1 ms):
+   raw template outline and default exposure, node count, optional mesh,
+   stable error codes with JSON params from exhaustive maps of
+   `ProjectError`/`SectionError`. A 40 401-node cap (the old 2000×2000 worst
+   case, ≈ 51 s native for 240 min) replaces the 100–2000 mm bbox limit, so the
+   slab strip runs; a cheap bbox pre-check rejects absurd sizes before meshing.
+   `simulate` returns per-edge exposure. Web: variant A panel (420 px) with
+   dimension inputs on the drawing and a synced collapsible field grid, brush
+   painting, edge list, "Show mesh", translated errors (calculation blocked
+   while invalid, last valid drawing dimmed), results map with fire/adiabatic
+   marks per edge from the result, slab shown as a wide 1D band, map sized to
+   the card. Checks: 78 vitest tests incl. the TS outline/edge assumptions
+   against the real wasm `inspect`; headless Chrome run of all four templates
+   and an invalid T (blocked, translated banner), no console errors.
 9. [ ] **Save/open `.json` and shareable link** (`#p=…`).
    Check: lossless round trip; a web-saved JSON gives the same numbers in the
    CLI; a link reproduces the result.

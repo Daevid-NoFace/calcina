@@ -1,14 +1,7 @@
-/** Section exposed to fire. Lengths in mm, duration in min. */
-export interface SolverInput {
-  b: number
-  h: number
-  faces: { bottom: boolean; top: boolean; left: boolean; right: boolean }
-  duration: number
-}
-
 export interface SolverRequest {
   id: number
-  input: SolverInput
+  /** Project JSON (see the wasm `simulate`). */
+  input: string
 }
 
 export interface SolverOk {
@@ -20,6 +13,8 @@ export interface SolverOk {
   triangles: Uint32Array
   /** Section vertices [m], flat x,y in edge order. */
   outline: Float64Array
+  /** Exposure per outline edge: 0 fire, 1 ambient, 2 adiabatic. */
+  exposure: Uint8Array
   minutes: number
   /** (minutes+1)·n_nodes nodal temperatures [°C], minute-major. */
   frames: Float32Array
@@ -36,4 +31,4 @@ export interface SolverErr {
 export type SolverResponse = SolverOk | SolverErr
 
 /** A successful reply plus the input it was computed for. */
-export type SolverResult = Omit<SolverOk, 'id' | 'ok'> & { input: SolverInput }
+export type SolverResult = Omit<SolverOk, 'id' | 'ok'> & { input: string }

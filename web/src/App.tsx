@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { LangProvider, useLang, useT } from './i18n'
 import { MapPanel } from './MapPanel'
-import { BEAM, isValid, SectionPanel, type Form } from './SectionPanel'
+import { buildProject, failedInspection, initialState, readInspection, resetIfEdgeCountChanged, type BuilderState, type Inspected } from './builder'
+import { SectionPanel } from './SectionPanel'
 import { useSolver } from './useSolver'
-import type { SolverInput } from './types'
+import { useInspect } from './wasm'
 
 function Header() {
   const t = useT()
@@ -27,17 +28,30 @@ function Header() {
 }
 
 function Lab() {
-  const [form, setForm] = useState<Form>(BEAM)
-  const input = useMemo<SolverInput | null>(
-    () => isValid(form)
-      ? { b: Number(form.b), h: Number(form.h), faces: form.faces, duration: Number(form.dur) }
-      : null,
-    [form],
-  )
-  const { result, computing, error } = useSolver(input)
+  const { fn: inspect, failed: wasmFailed } = useInspect()
+  const [state, setState] = useState<BuilderState>(initialState)
+  const [meshOn, setMeshOn] = useState(false)
+  const [last, setLast] = useState<Inspected | null>(null)
+  const json = useMemo(() => buildProject(state), [state])
+  // One synchronous call (< 1 ms); the mesh is only requested while the overlay is on.
+  // A throw must not unmount the tree: it becomes a generic failed inspection.
+  const insp = useMemo(() => {
+    if (!inspect) return null
+    try {
+      return readInspection(inspect(json, meshOn))
+    } catch {
+      return failedInspection()
+    }
+  }, [inspect, json, meshOn])
+  // Adjust state while rendering: a new edge count invalidates the painted exposure.
+  const reset = insp ? resetIfEdgeCountChanged(state, insp.outline.length / 2) : state
+  if (reset !== state) setState(reset)
+  if (insp && insp.outline.length > 0 && insp !== last) setLast(insp)
+
+  const { result, computing, error } = useSolver(insp?.ok ? json : null)
   return (
     <main className="mx-auto box-border flex max-w-[1440px] flex-wrap gap-6 px-8 py-6">
-      <SectionPanel form={form} setForm={setForm} />
+      <SectionPanel state={state} setState={setState} insp={insp} wasmFailed={wasmFailed} last={last} meshOn={meshOn} setMeshOn={setMeshOn} />
       <MapPanel r={result} computing={computing} error={error} />
     </main>
   )

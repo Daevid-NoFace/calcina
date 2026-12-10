@@ -7,6 +7,7 @@ All notable changes to this project are documented here, following
 
 ### Added
 
+- Web: section builder. Templates rectangle, slab, T and I with editable dimensions on a scaled drawing (plus a collapsible field grid), per-edge exposure painted with a brush (fire, ambient, adiabatic), live validation with translated core error messages (the calculation is blocked while invalid), optional mesh overlay with the node count, ES/EN. The results map marks fire and adiabatic edges from the computed result, and shows the slab strip as a wide 1D band. Replaces the rectangle form and its beam/slab presets.
 - WASM: `inspect(project_json, with_mesh)` validates a project without solving (stable error codes and params, raw template outline and default exposure, node count, optional mesh); `simulate` also returns the per-edge `exposure`.
 - Web: the map, isotherms, tooltip, pins and T-t chart work on any section mesh: `simulate` takes a project JSON and returns nodes, triangles and the outline; the web rasterizes, contours and samples per triangle instead of assuming a rectangular grid (temperatures unchanged; the map border is now the section outline, a 1.5 px stroke, instead of the box ring).
 - Core: point location on any mesh (`Mesh::locate`, `Mesh::interpolate`, barycentric); `Section::interpolate` and `Section::cells` (rectangle-only) are removed. CLI `--points` now works on any section and rejects points outside it.
