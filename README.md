@@ -12,16 +12,26 @@ with a transient thermal solver written in Rust.
 
 <https://daevid-noface.github.io/calcina/>
 
-## What v0.1.0 does
+<p>
+  <img alt="Section builder: T beam with fire, ambient and adiabatic edges and its mesh" src="docs/screenshots/builder.png" width="280">
+  <img alt="Temperature map of the T beam at 60 min with isotherms, two points and their temperature-time curves" src="docs/screenshots/results.png" width="420">
+</p>
 
-- Rectangular concrete section; each face is exposed to the ISO 834 fire,
-  at ambient temperature, or adiabatic.
+## What v0.2.0 does
+
+- Section builder with rectangle, slab, T and I templates: dimensions are
+  edited on the drawing, and each edge is painted with a brush as exposed to
+  the ISO 834 fire, at ambient temperature, or adiabatic. Invalid sections are
+  explained (translated) and not run; the mesh and its node count can be shown.
+- Projects are versioned JSON files: save and open them in the web app, run
+  them with the CLI, or share a section as a link (`#p=…` in the URL).
 - 2D transient FEM: linear triangles (T3), lumped mass, backward Euler, and
   Picard iterations for radiation and for the temperature-dependent
   properties of EN 1992-1-2:2004 §3.3 (including the moisture peak and the
   lower-limit conductivity).
-- Web app (Spanish/English): heat map with isotherms from 100 to 1000 °C,
-  temperature-time chart at up to 3 points, maximum temperature per node.
+- Web app (Spanish/English): heat map on any section mesh with isotherms from
+  100 to 1000 °C, temperature-time chart at up to 3 points, maximum
+  temperature per node.
 - Native CLI that writes the same results as CSV.
 
 ## Validation
@@ -33,16 +43,23 @@ with a transient thermal solver written in Rust.
 | Steady 1D case with radiation vs hand calculation | 3.6e-4 °C |
 | EN 1992-1-2:2004 Annex A slab 200 mm (Fig. A.2), 54 points to 240 min | max 9.7 °C, mean 2.9 °C |
 | EN 1992-1-2:2004 Annex A beam 300×600 (Figs. A.7–A.8), 49 points at 60/90/120 min | max 23.8 °C, mean 7.0 °C |
+| T beam 480×480 mm, mesh convergence (cells 40/20/10 mm, dt ∝ cell²) away from the re-entrant corners | error ratio 3.76 (3.87 at 20/10/5 mm), expected ≈ 4 |
+| T beam, EC2 concrete, 60 min: boundary heat in vs stored enthalpy | relative imbalance 3.3e-6 |
 
 Annex A acceptance rule: |ΔT| ≤ max(5 % of T_ref, 25 °C) at every point; all
 points pass. The web heat map equals the core solve at every node and minute
 (< 1e-3 °C), and the web point interpolation equals the CLI output
-(< 2e-3 °C). Sources, digitization and refinement sensitivity:
+(< 2e-3 °C). A project saved by the web app gives the same result in the CLI
+([docs/examples/tee-web.json](docs/examples/tee-web.json): T max 942 °C at 60 min).
+Sources, digitization and refinement sensitivity:
 [docs/validation/ec2_annex_a/README.md](docs/validation/ec2_annex_a/README.md).
+No published temperature benchmark for T or I sections was found; the search
+is recorded in [docs/validation/tee_search.md](docs/validation/tee_search.md).
 
 ## Limitations
 
-- Rectangular sections only.
+- Orthogonal templates only (rectangle, slab, T, I); free polygons come in M6.
+- Web app: at most 40 401 mesh nodes (a 2 × 2 m rectangle at 10 mm cells).
 - ISO 834 fire only, no cooling phase.
 - Reinforcement is ignored thermally.
 - Spalling is not modelled (the UI shows a warning only).
@@ -71,6 +88,16 @@ cargo run --release -p calcina-cli -- --b 300 --h 600 --fire bottom,left,right -
 Lengths in mm, ISO 834 fire on the listed faces, unlisted faces at 20 °C
 (`--adiabatic` for symmetry planes). Output: CSV of temperature and running
 maximum per node (or per `--points "x,y;x,y"`) every `--every` minutes. See `--help`.
+
+Any section from a project file (the same JSON the web app saves):
+
+```sh
+cargo run --release -p calcina-cli -- --project docs/examples/tee.json --out tee.csv
+```
+
+The project file (`"version": 1`) holds the template and its dimensions in mm,
+an optional exposure per edge, the fire (`"iso834"`) and the duration in
+minutes; see [docs/examples/](docs/examples/).
 
 ## Development
 

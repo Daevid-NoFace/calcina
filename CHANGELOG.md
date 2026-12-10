@@ -5,8 +5,11 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
 ### Added
 
+- README: v0.2.0 features, T-beam validation rows, project files in the CLI, and screenshots of the builder and the results (`docs/screenshots/`).
 - Web: save and open the project JSON, and a shareable link. "Guardar" downloads the pretty project file (`calcina-<template>.json`); "Abrir…" loads one (schema errors are rejected with a translated message and the builder is left untouched; geometry errors load so they can be fixed). The address bar follows the valid section as `#p=<base64url(deflate-raw(json))>` (native streams, no dependency), and "Copiar enlace" copies it; links are read at load and on `hashchange`. `docs/examples/tee-web.json` is the web's own output, checked byte-for-byte and run by the CLI in tests.
 - Web: section builder. Templates rectangle, slab, T and I with editable dimensions on a scaled drawing (plus a collapsible field grid), per-edge exposure painted with a brush (fire, ambient, adiabatic), live validation with translated core error messages (the calculation is blocked while invalid), optional mesh overlay with the node count, ES/EN. The results map marks fire and adiabatic edges from the computed result, and shows the slab strip as a wide 1D band. Replaces the rectangle form and its beam/slab presets.
 - WASM: `inspect(project_json, with_mesh)` validates a project without solving (stable error codes and params, raw template outline and default exposure, node count, optional mesh); `simulate` also returns the per-edge `exposure`.
@@ -42,4 +45,6 @@ All notable changes to this project are documented here, following
   pinned points, ES/EN interface, spalling note.
 - Deploy of the web app to GitHub Pages from CI on pushes to `main`.
 
+[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Daevid-NoFace/calcina/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Daevid-NoFace/calcina/releases/tag/v0.1.0

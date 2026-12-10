@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M2 step 10, release v0.2.0 (`PYRO-21`).
+**Current step:** M2 done (v0.2.0). Next: plan M3 (steel reinforcement, 500 °C isotherm, zone method).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -160,7 +160,7 @@ is one commit; commits require the maintainer's permission.
     job publishes the tested `web/dist` on push to `main`). Tag `v0.1.0` and its
     GitHub Release, notes from `CHANGELOG.md`.
 
-## M2: Section builder (planned, v0.2.0)
+## M2: Section builder (done, v0.2.0)
 
 Parametric orthogonal sections (rectangle, slab, T, I) with fire exposure per
 polygon edge, an automatic mesh, the web on a general triangle mesh, and
@@ -298,7 +298,11 @@ automatic cell size; SVG + form builder (no Konva until M6).
    `docs/examples/tee-web.json` byte-exact; CLI test: that file equals an
    in-process core run; headless Chrome: the link gives T max 942 °C at 60 min,
    the CLI 942.340 °C; a corrupt link shows the notice, no console errors.
-10. [ ] **Release v0.2.0.**
+10. [x] **Release v0.2.0.** README (templates, project JSON and link, T
+    validation rows, screenshots of the builder and the results), CHANGELOG,
+    versions 0.2.0 in the crates and `web/package.json`, PR `develop` → `main`,
+    tag `v0.2.0` and its GitHub Release (notes from `CHANGELOG.md`).
+    Check: CI green on `main`; the public app shows the builder and computes a T.
 
 ## Later milestones
 
