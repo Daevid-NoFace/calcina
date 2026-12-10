@@ -5,15 +5,276 @@
 //! Lengths are in metres [m] unless a name says `_mm`, temperatures in °C.
 
 use calcina_core::contour::isotherm;
-use calcina_core::project::Project;
-use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, T_INITIAL};
+use calcina_core::mesh::Mesh;
+use calcina_core::project::{Project, ProjectError};
+use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, Section, SectionError, T_INITIAL};
 use calcina_core::thermal2d::solve;
+use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
 /// Target mesh cell size [m]; the actual size is `b / round(b / CELL)`, so ≈10 mm.
 const CELL: f64 = 0.01;
 /// Isotherm level used for `d500` [°C].
 const ISO_LEVEL: f64 = 500.0;
+/// Largest mesh accepted [nodes]: the 2000 x 2000 mm rectangle at 10 mm cells, the largest
+/// case allowed before M2.8 (about 51 s for 240 min, native release, measured 2026-12-10
+/// with the ignored `worst_case_timing` test).
+const MAX_NODES: usize = 40_401;
+/// Allowed fire duration [min].
+const DURATION_RANGE: std::ops::RangeInclusive<u32> = 15..=240;
+
+/// A validation failure: a stable code and params for the UI, plus the English text.
+struct Fail {
+    code: &'static str,
+    params: Value,
+    msg: String,
+}
+
+fn fail(code: &'static str, params: Value, msg: impl ToString) -> Fail {
+    Fail {
+        code,
+        params,
+        msg: msg.to_string(),
+    }
+}
+
+/// Exhaustive on purpose (no `_` arm): a new core variant must fail to compile here.
+fn section_fail(e: SectionError) -> Fail {
+    let params = match e {
+        SectionError::NonFinite
+        | SectionError::TooFewEdges
+        | SectionError::NoFireEdge
+        | SectionError::WebWiderThanFlange
+        | SectionError::FlangesTooTall => json!({}),
+        SectionError::NotOrthogonal { edge } => json!({ "edge": edge }),
+        SectionError::SelfIntersecting { a, b } => json!({ "a": a, "b": b }),
+        SectionError::InvalidDimension { name } => json!({ "name": name }),
+    };
+    let code = match e {
+        SectionError::NonFinite => "non_finite",
+        SectionError::TooFewEdges => "too_few_edges",
+        SectionError::NotOrthogonal { .. } => "not_orthogonal",
+        SectionError::SelfIntersecting { .. } => "self_intersecting",
+        SectionError::NoFireEdge => "no_fire_edge",
+        SectionError::InvalidDimension { .. } => "invalid_dimension",
+        SectionError::WebWiderThanFlange => "web_wider_than_flange",
+        SectionError::FlangesTooTall => "flanges_too_tall",
+    };
+    fail(code, params, e)
+}
+
+/// Exhaustive on purpose (no `_` arm), see [`section_fail`].
+fn project_fail(e: ProjectError) -> Fail {
+    match &e {
+        ProjectError::Json(message) => fail("json", json!({ "message": message }), &e),
+        ProjectError::UnsupportedVersion(version) => {
+            fail("unsupported_version", json!({ "version": version }), &e)
+        }
+        ProjectError::ExposureCount { expected, got } => fail(
+            "exposure_count",
+            json!({ "expected": expected, "got": got }),
+            &e,
+        ),
+        ProjectError::Section(s) => section_fail(*s),
+        ProjectError::InvalidDuration => fail("invalid_duration", json!({}), &e),
+    }
+}
+
+/// Section and duration checks shared by [`run`] and [`inspect`]: the section (geometry,
+/// exposure list), then the duration range. Meshing and [`check_nodes`] come next.
+fn check(project: &Project) -> Result<Section, Fail> {
+    let section = project.section().map_err(project_fail)?;
+    let got = project.duration_min;
+    if !DURATION_RANGE.contains(&got) {
+        return Err(fail(
+            "duration_range",
+            json!({ "min": DURATION_RANGE.start(), "max": DURATION_RANGE.end(), "got": got }),
+            format!(
+                "duration must be between {} and {} min, got {got}",
+                DURATION_RANGE.start(),
+                DURATION_RANGE.end()
+            ),
+        ));
+    }
+    Ok(section)
+}
+
+/// Bounding box [w, h] [m]; sections start at the origin.
+fn bbox(section: &Section) -> (f64, f64) {
+    let edges = section.edges();
+    let max = |k: usize| edges.iter().map(|e| e.start[k]).fold(0.0, f64::max);
+    (max(0), max(1))
+}
+
+/// Meshes the section, refusing absurd sizes before allocating anything.
+fn mesh_checked(section: &Section) -> Result<Mesh, Fail> {
+    // ponytail: cheap pre-check, not an upper bound (N_MIN adds lines in thin intervals).
+    // The 4x margin covers those extra lines for the templates; a mesh that passes is
+    // always judged by its true node count. The reported count is the estimate.
+    let (w, h) = bbox(section);
+    let est = (w / CELL + 1.0) * (h / CELL + 1.0);
+    if est > 4.0 * MAX_NODES as f64 {
+        return Err(too_many(est as u64)); // saturating cast
+    }
+    Ok(section.mesh(CELL))
+}
+
+fn too_many(nodes: u64) -> Fail {
+    fail(
+        "too_many_nodes",
+        json!({ "nodes": nodes, "max": MAX_NODES }),
+        format!("section needs {nodes} nodes, the limit is {MAX_NODES}"),
+    )
+}
+
+fn check_nodes(mesh: &Mesh) -> Result<(), Fail> {
+    let n = mesh.nodes.len();
+    if n > MAX_NODES {
+        Err(too_many(n as u64))
+    } else {
+        Ok(())
+    }
+}
+
+/// Exposure code: 0 = fire, 1 = ambient, 2 = adiabatic.
+fn exposure_code(e: Exposure) -> u8 {
+    match e {
+        Exposure::Fire => 0,
+        Exposure::Ambient => 1,
+        Exposure::Adiabatic => 2,
+    }
+}
+
+/// Result of [`inspect`]: validation outcome plus what the builder needs to draw.
+#[wasm_bindgen]
+pub struct Inspection {
+    ok: bool,
+    error_code: String,
+    error_params: String,
+    template_outline: Vec<f64>,
+    template_exposure: Vec<u8>,
+    nodes_count: u32,
+    mesh_nodes: Vec<f64>,
+    mesh_triangles: Vec<u32>,
+}
+
+#[wasm_bindgen]
+impl Inspection {
+    /// True when [`simulate`] would accept the project.
+    #[wasm_bindgen(getter)]
+    pub fn ok(&self) -> bool {
+        self.ok
+    }
+
+    /// Stable snake_case failure code; empty when `ok`. Codes: `json`, `unsupported_version`,
+    /// `exposure_count`, `invalid_duration`, `non_finite`, `too_few_edges`, `not_orthogonal`,
+    /// `self_intersecting`, `no_fire_edge`, `invalid_dimension`, `web_wider_than_flange`,
+    /// `flanges_too_tall`, `duration_range`, `too_many_nodes`.
+    #[wasm_bindgen(getter)]
+    pub fn error_code(&self) -> String {
+        self.error_code.clone()
+    }
+
+    /// Small JSON object with the failure's parameters (`{}` when none).
+    #[wasm_bindgen(getter)]
+    pub fn error_params(&self) -> String {
+        self.error_params.clone()
+    }
+
+    /// Raw template outline [m], flat `x, y, …` in template vertex order (the order the
+    /// project's `exposure` list indexes). Empty when the template dimensions are invalid.
+    #[wasm_bindgen(getter)]
+    pub fn template_outline(&self) -> Vec<f64> {
+        self.template_outline.clone()
+    }
+
+    /// Default exposure per raw template edge (0 = fire, 1 = ambient, 2 = adiabatic).
+    #[wasm_bindgen(getter)]
+    pub fn template_exposure(&self) -> Vec<u8> {
+        self.template_exposure.clone()
+    }
+
+    /// Mesh node count: the real count when meshed (also when rejected for size), the
+    /// pre-check estimate (same as `error_params.nodes`) when `too_many_nodes` rejects before
+    /// meshing, 0 for any other failure. Saturates at `u32::MAX`.
+    #[wasm_bindgen(getter)]
+    pub fn nodes_count(&self) -> u32 {
+        self.nodes_count
+    }
+
+    /// Mesh node coordinates [m], flat; only when `with_mesh` and `ok`.
+    #[wasm_bindgen(getter)]
+    pub fn mesh_nodes(&self) -> Vec<f64> {
+        self.mesh_nodes.clone()
+    }
+
+    /// Mesh triangles, flat node ids; only when `with_mesh` and `ok`.
+    #[wasm_bindgen(getter)]
+    pub fn mesh_triangles(&self) -> Vec<u32> {
+        self.mesh_triangles.clone()
+    }
+}
+
+/// Validates a project JSON without solving (same rules and order as [`run`]); see [`Inspection`].
+pub fn inspect_project(project_json: &str, with_mesh: bool) -> Inspection {
+    let mut out = Inspection {
+        ok: false,
+        error_code: String::new(),
+        error_params: "{}".into(),
+        template_outline: vec![],
+        template_exposure: vec![],
+        nodes_count: 0,
+        mesh_nodes: vec![],
+        mesh_triangles: vec![],
+    };
+    let project = match Project::from_json(project_json) {
+        Ok(p) => p,
+        Err(e) => return failed(out, project_fail(e)),
+    };
+    if let Ok(edges) = project.section.template().edges() {
+        out.template_outline = edges.iter().flat_map(|e| e.start).collect();
+        out.template_exposure = edges.iter().map(|e| exposure_code(e.exposure)).collect();
+    }
+    let section = match check(&project) {
+        Ok(s) => s,
+        Err(f) => return failed(out, f),
+    };
+    let mesh = match mesh_checked(&section) {
+        Ok(m) => m,
+        Err(f) => {
+            if f.code == "too_many_nodes" {
+                out.nodes_count = count(f.params["nodes"].as_u64().unwrap_or(0));
+            }
+            return failed(out, f);
+        }
+    };
+    out.nodes_count = count(mesh.nodes.len() as u64);
+    if let Err(f) = check_nodes(&mesh) {
+        return failed(out, f);
+    }
+    out.ok = true;
+    if with_mesh {
+        out.mesh_nodes = mesh.nodes.iter().flatten().copied().collect();
+        out.mesh_triangles = mesh.triangles.iter().flatten().map(|&i| i as u32).collect();
+    }
+    out
+}
+
+fn count(n: u64) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+fn failed(mut out: Inspection, f: Fail) -> Inspection {
+    out.error_code = f.code.into();
+    out.error_params = f.params.to_string();
+    out
+}
+
+/// JS entry point: see [`inspect_project`]. Synchronous and cheap (no solve).
+#[wasm_bindgen]
+pub fn inspect(project_json: &str, with_mesh: bool) -> Inspection {
+    inspect_project(project_json, with_mesh)
+}
 
 /// Result of a simulation. Field data is nodal temperatures [°C] as f32, frame-major.
 #[wasm_bindgen]
@@ -21,6 +282,7 @@ pub struct Simulation {
     nodes: Vec<f64>,
     triangles: Vec<u32>,
     outline: Vec<f64>,
+    exposure: Vec<u8>,
     minutes: usize,
     frames: Vec<f32>,
     d500: Vec<f32>,
@@ -53,6 +315,13 @@ impl Simulation {
     #[wasm_bindgen(getter)]
     pub fn outline(&self) -> Vec<f64> {
         self.outline.clone()
+    }
+
+    /// Exposure per outline edge, same order as `outline` (0 = fire, 1 = ambient,
+    /// 2 = adiabatic).
+    #[wasm_bindgen(getter)]
+    pub fn exposure(&self) -> Vec<u8> {
+        self.exposure.clone()
     }
 
     /// Simulated minutes; there are `minutes + 1` frames (frame 0 = initial field).
@@ -105,36 +374,20 @@ fn min_y_on_axis(segs: &[[[f64; 2]; 2]], xm: f64) -> Option<f64> {
 /// conductivity), initial 20 °C. Fire edges: ISO 834 with h = 25 W/(m²·K) and ε = 0.7;
 /// ambient edges: 20 °C with h = 4 W/(m²·K) and ε = 0.7 (convection plus radiation,
 /// Picard iteration). Time step 30 s, `duration_min` in 15..=240; one frame per minute
-/// plus the initial one. The section's bounding box must be 100..=2000 mm per side.
+/// plus the initial one. The mesh must have at most [`MAX_NODES`] nodes.
 ///
 /// `d500[m]` [mm] is the depth of the 500 °C isotherm on the axis x = bbox_width / 2
 /// (for a T or I section, the web centre line), measured from y = 0 (minimum y over
 /// the crossings of the axis). It is NaN when no fire edge lies on y = 0 or the
 /// isotherm does not cross the axis.
 pub fn run(project_json: &str) -> Result<Simulation, String> {
-    let project = Project::from_json(project_json).map_err(|e| e.to_string())?;
-    let section = project.section().map_err(|e| e.to_string())?;
+    let project = Project::from_json(project_json).map_err(|e| project_fail(e).msg)?;
+    let section = check(&project).map_err(|f| f.msg)?;
     let duration_min = project.duration_min;
-    if !(15..=240).contains(&duration_min) {
-        return Err(format!(
-            "duration must be between 15 and 240 min, got {duration_min}"
-        ));
-    }
-    // Sections start at the origin, so the bbox is [0, max x] x [0, max y].
+    let mesh = mesh_checked(&section).map_err(|f| f.msg)?;
+    check_nodes(&mesh).map_err(|f| f.msg)?;
     let edges = section.edges();
-    let w = edges.iter().map(|e| e.start[0]).fold(0.0, f64::max);
-    let hgt = edges.iter().map(|e| e.start[1]).fold(0.0, f64::max);
-    // ponytail: bbox limits stand in for a node cap, revisit in M2.8 (the slab template's
-    // 10 mm strip fails this, unreachable from the UI until the builder).
-    let side_ok = |v: f64| (0.1..=2.0).contains(&v);
-    if !side_ok(w) || !side_ok(hgt) {
-        return Err(format!(
-            "section bounding box must be between 100 and 2000 mm per side, got {:.1} x {:.1} mm",
-            w * 1000.0,
-            hgt * 1000.0
-        ));
-    }
-    let mesh = section.mesh(CELL);
+    let (w, _) = bbox(&section);
     let bcs = section.boundaries();
     // Fire on the y = 0 face: the only case where "depth from y = 0" means anything.
     let bottom_fire = (0..edges.len()).any(|i| {
@@ -178,6 +431,7 @@ pub fn run(project_json: &str) -> Result<Simulation, String> {
         nodes: mesh.nodes.iter().flatten().copied().collect(),
         triangles: mesh.triangles.iter().flatten().map(|&i| i as u32).collect(),
         outline: edges.iter().flat_map(|e| e.start).collect(),
+        exposure: edges.iter().map(|e| exposure_code(e.exposure)).collect(),
         minutes,
         frames,
         d500,
@@ -347,26 +601,239 @@ mod tests {
         }
     }
 
+    /// Failure code and parsed params of `inspect` for `json`.
+    fn code(json: &str) -> (String, Value) {
+        let i = inspect_project(json, false);
+        assert!(!i.ok, "{json} should fail");
+        (i.error_code, serde_json::from_str(&i.error_params).unwrap())
+    }
+
+    fn proj(section: &str, extra: &str, dur: u32) -> String {
+        format!(
+            "{{\"version\":1,\"section\":{section}{extra},\"fire\":\"iso834\",\"duration_min\":{dur}}}"
+        )
+    }
+
     #[test]
     fn invalid_inputs_err() {
         let all = [true; 4];
         let off = [false; 4];
         let bad = [
             ("bad json", "not json".to_string()),
-            ("width < 100", rect_json(50.0, 500.0, all, 60)),
-            ("height > 2000", rect_json(300.0, 5000.0, all, 60)),
             ("duration < 15", rect_json(300.0, 500.0, all, 10)),
             ("duration > 240", rect_json(300.0, 500.0, all, 300)),
             ("no fire edge", rect_json(300.0, 500.0, off, 60)),
-            ("slab strip too narrow", slab_json()),
+            ("too many nodes", rect_json(2100.0, 2000.0, all, 60)),
         ];
         for (name, json) in bad {
             assert!(run(&json).is_err(), "{name} should fail");
         }
-        let msg = run(&rect_json(50.0, 500.0, all, 60)).err().unwrap();
-        assert!(msg.contains("100 and 2000"), "{msg}");
         let msg = run(&rect_json(300.0, 500.0, all, 10)).err().unwrap();
         assert!(msg.contains("15 and 240"), "{msg}");
+    }
+
+    #[test]
+    fn slab_runs() {
+        let s = run(&proj("{\"slab\":{\"h\":200}}", "", 15)).unwrap();
+        assert_exposure_from_geometry(&s);
+        assert_eq!(s.exposure, [0, 2, 1, 2]);
+    }
+
+    /// Each edge's exposure follows from where it lies: the horizontal edge at the top
+    /// (y = max) is ambient, vertical edges on the bbox sides (x = 0 or max) are adiabatic
+    /// (symmetry planes), everything else is fire.
+    fn assert_exposure_from_geometry(s: &Simulation) {
+        let n = s.exposure.len();
+        assert_eq!(n * 2, s.outline.len());
+        let pt = |i: usize| (s.outline[2 * (i % n)], s.outline[2 * (i % n) + 1]);
+        let (w, h) = (
+            s.outline.iter().step_by(2).copied().fold(0.0, f64::max),
+            s.outline
+                .iter()
+                .skip(1)
+                .step_by(2)
+                .copied()
+                .fold(0.0, f64::max),
+        );
+        let eq = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        for i in 0..n {
+            let (a, b) = (pt(i), pt(i + 1));
+            let want = if eq(a.1, h) && eq(b.1, h) {
+                1
+            } else if eq(a.0, b.0) && (eq(a.0, 0.0) || eq(a.0, w)) {
+                2
+            } else {
+                0
+            };
+            assert_eq!(s.exposure[i], want, "edge {i}: {a:?} -> {b:?}");
+        }
+    }
+
+    #[test]
+    fn error_codes() {
+        let rect = "{\"rect\":{\"b\":300,\"h\":500}}";
+        let tee = |bf, hf, bw, h| {
+            format!("{{\"tee\":{{\"bf\":{bf},\"hf\":{hf},\"bw\":{bw},\"h\":{h}}}}}")
+        };
+        let cases: Vec<(&str, String, Value)> = vec![
+            ("json", "not json".into(), Value::Null),
+            (
+                "unsupported_version",
+                proj(rect, "", 60).replace("\"version\":1", "\"version\":2"),
+                json!({"version": 2}),
+            ),
+            (
+                "exposure_count",
+                proj(rect, ",\"exposure\":[\"fire\"]", 60),
+                json!({"expected": 4, "got": 1}),
+            ),
+            ("invalid_duration", proj(rect, "", 0), json!({})),
+            (
+                "no_fire_edge",
+                rect_json(300.0, 500.0, [false; 4], 60),
+                json!({}),
+            ),
+            (
+                "invalid_dimension",
+                proj("{\"rect\":{\"b\":0,\"h\":500}}", "", 60),
+                json!({"name": "b"}),
+            ),
+            (
+                "web_wider_than_flange",
+                proj(&tee(100, 50, 200, 400), "", 60),
+                json!({}),
+            ),
+            (
+                "flanges_too_tall",
+                proj(&tee(300, 500, 100, 400), "", 60),
+                json!({}),
+            ),
+            (
+                "duration_range",
+                rect_json(300.0, 500.0, [true; 4], 10),
+                json!({"min": 15, "max": 240, "got": 10}),
+            ),
+            (
+                "too_many_nodes",
+                rect_json(2100.0, 2000.0, [true; 4], 60),
+                json!({"nodes": 42_411, "max": 40_401}),
+            ),
+        ];
+        for (want, json, params) in cases {
+            let (got, p) = code(&json);
+            assert_eq!(got, want);
+            if want == "json" {
+                assert!(p["message"].is_string());
+            } else {
+                assert_eq!(p, params, "{want}");
+            }
+        }
+    }
+
+    #[test]
+    fn unreachable_section_errors_map() {
+        // All 8 variants, checked directly (some are unreachable from JSON: no NaN, orthogonal templates).
+        for (e, code, params) in [
+            (SectionError::NonFinite, "non_finite", json!({})),
+            (SectionError::TooFewEdges, "too_few_edges", json!({})),
+            (
+                SectionError::NotOrthogonal { edge: 3 },
+                "not_orthogonal",
+                json!({"edge": 3}),
+            ),
+            (
+                SectionError::SelfIntersecting { a: 2, b: 5 },
+                "self_intersecting",
+                json!({"a": 2, "b": 5}),
+            ),
+            (SectionError::NoFireEdge, "no_fire_edge", json!({})),
+            (
+                SectionError::InvalidDimension { name: "bf" },
+                "invalid_dimension",
+                json!({"name": "bf"}),
+            ),
+            (
+                SectionError::WebWiderThanFlange,
+                "web_wider_than_flange",
+                json!({}),
+            ),
+            (SectionError::FlangesTooTall, "flanges_too_tall", json!({})),
+        ] {
+            let f = section_fail(e);
+            assert_eq!((f.code, f.params), (code, params));
+        }
+    }
+
+    #[test]
+    fn huge_section_rejected_without_meshing() {
+        let json = rect_json(1e9, 1e9, [true; 4], 60);
+        let (c, p) = code(&json);
+        assert_eq!(c, "too_many_nodes");
+        assert!(p["nodes"].as_u64().unwrap() > u64::from(u32::MAX), "{p}");
+        let i = inspect_project(&json, false);
+        assert_eq!(i.nodes_count, u32::MAX);
+    }
+
+    #[test]
+    fn inspect_ok_per_template() {
+        let jsons = [
+            rect_json(300.0, 500.0, BEAM, 60),
+            slab_json(),
+            TEE.to_string(),
+            proj(
+                "{\"i_beam\":{\"bft\":300,\"hft\":100,\"bw\":100,\"bfb\":300,\"hfb\":100,\"h\":500}}",
+                "",
+                60,
+            ),
+        ];
+        for json in jsons {
+            let i = inspect_project(&json, false);
+            assert!(i.ok, "{json}: {}", i.error_code);
+            assert_eq!(i.error_code, "");
+            assert_eq!(i.error_params, "{}");
+            assert_eq!(i.template_outline.len() / 2, i.template_exposure.len());
+            let want = Project::from_json(&json)
+                .unwrap()
+                .section()
+                .unwrap()
+                .mesh(CELL);
+            assert_eq!(usize::try_from(i.nodes_count).unwrap(), want.nodes.len());
+            assert!(i.mesh_nodes.is_empty() && i.mesh_triangles.is_empty());
+            let m = inspect_project(&json, true);
+            assert_eq!(m.mesh_nodes.len(), 2 * want.nodes.len());
+            assert_eq!(m.mesh_triangles.len(), 3 * want.triangles.len());
+        }
+    }
+
+    #[test]
+    fn inspect_keeps_template_when_no_fire_edge() {
+        let i = inspect_project(&rect_json(300.0, 500.0, [false; 4], 60), true);
+        assert_eq!(i.error_code, "no_fire_edge");
+        assert_eq!(i.template_outline, [0.0, 0.0, 0.3, 0.0, 0.3, 0.5, 0.0, 0.5]);
+        // Template defaults, not the project's all-ambient list.
+        assert_eq!(i.template_exposure, [0, 0, 1, 0]);
+        assert_eq!(i.nodes_count, 0);
+        assert!(i.mesh_nodes.is_empty());
+    }
+
+    #[test]
+    fn inspect_template_empty_when_dimensions_invalid() {
+        let i = inspect_project(&proj("{\"rect\":{\"b\":0,\"h\":500}}", "", 60), false);
+        assert!(i.template_outline.is_empty() && i.template_exposure.is_empty());
+    }
+
+    #[test]
+    fn tee_exposure_matches_section_edges() {
+        let s = run(TEE).unwrap();
+        let section = Project::from_json(TEE).unwrap().section().unwrap();
+        let want: Vec<u8> = section
+            .edges()
+            .iter()
+            .map(|e| exposure_code(e.exposure))
+            .collect();
+        assert_eq!(s.exposure, want);
+        assert_exposure_from_geometry(&s);
+        assert_eq!(s.exposure, [0, 0, 0, 2, 1, 2, 0, 0]);
     }
 
     fn slab_json() -> String {
@@ -394,6 +861,26 @@ mod tests {
             [true; 4],
             240,
         );
+    }
+
+    #[test]
+    #[ignore]
+    fn inspect_timing() {
+        for (label, json) in [
+            ("default beam", rect_json(300.0, 500.0, BEAM, 120)),
+            ("2000x2000", rect_json(2000.0, 2000.0, [true; 4], 240)),
+        ] {
+            let t = std::time::Instant::now();
+            let i = inspect_project(&json, false);
+            eprintln!(
+                "inspect {label}: {:?}, nodes = {}",
+                t.elapsed(),
+                i.nodes_count
+            );
+            let t = std::time::Instant::now();
+            inspect_project(&json, true);
+            eprintln!("inspect {label} with mesh: {:?}", t.elapsed());
+        }
     }
 
     #[test]

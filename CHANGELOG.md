@@ -7,6 +7,7 @@ All notable changes to this project are documented here, following
 
 ### Added
 
+- WASM: `inspect(project_json, with_mesh)` validates a project without solving (stable error codes and params, raw template outline and default exposure, node count, optional mesh); `simulate` also returns the per-edge `exposure`.
 - Web: the map, isotherms, tooltip, pins and T-t chart work on any section mesh: `simulate` takes a project JSON and returns nodes, triangles and the outline; the web rasterizes, contours and samples per triangle instead of assuming a rectangular grid (temperatures unchanged; the map border is now the section outline, a 1.5 px stroke, instead of the box ring).
 - Core: point location on any mesh (`Mesh::locate`, `Mesh::interpolate`, barycentric); `Section::interpolate` and `Section::cells` (rectangle-only) are removed. CLI `--points` now works on any section and rejects points outside it.
 - CLI: `calcina --project case.json` runs any project-file section (T, I, rectangle, slab) with its per-edge exposure and duration; `--cell`, `--every`, `--points` and `--out` work as before. Flag-based output is unchanged.
@@ -17,6 +18,7 @@ All notable changes to this project are documented here, following
 
 ### Changed
 
+- WASM: the 100..2000 mm bounding-box limit is replaced by a mesh cap of 40 401 nodes (the former largest case), so the slab template runs.
 - Meshes have at least 4 cells per axis interval (`N_MIN`): the CLI's very coarse `--cell` now yields 4 cells, and the 10 mm slab strip gets 4 cells across instead of 1.
 - Core: `RectSection` is replaced by `Section`, an orthogonal polygon with an exposure per edge (templates rectangle, slab, T and I; typed `SectionError`). Results unchanged; only rectangles can be meshed until M2.3.
 - UI font is IBM Plex Sans (was Inter); the T–t chart uses the page font.

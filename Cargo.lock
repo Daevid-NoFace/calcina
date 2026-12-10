@@ -119,6 +119,7 @@ name = "calcina-wasm"
 version = "0.1.0"
 dependencies = [
  "calcina-core",
+ "serde_json",
  "wasm-bindgen",
 ]
 
