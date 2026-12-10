@@ -656,7 +656,7 @@ mod tests {
                 .fold(0.0, f64::max),
         );
         let eq = |a: f64, b: f64| (a - b).abs() < 1e-9;
-        for i in 0..n {
+        for (i, &got) in s.exposure.iter().enumerate() {
             let (a, b) = (pt(i), pt(i + 1));
             let want = if eq(a.1, h) && eq(b.1, h) {
                 1
@@ -665,7 +665,7 @@ mod tests {
             } else {
                 0
             };
-            assert_eq!(s.exposure[i], want, "edge {i}: {a:?} -> {b:?}");
+            assert_eq!(got, want, "edge {i}: {a:?} -> {b:?}");
         }
     }
 
