@@ -73,6 +73,50 @@ export function buildProject(s: BuilderState): string {
   })
 }
 
+/** Pretty project JSON (2 spaces, trailing newline): what "Save" writes. Same key order as `buildProject`. */
+export const prettyProject = (s: BuilderState): string => JSON.stringify(JSON.parse(buildProject(s)), null, 2) + '\n'
+
+/** True when every dimension and the duration are numbers (so "Save" would not write placeholder zeros). */
+export function isSavable(s: BuilderState): boolean {
+  const n = (v: string) => v.trim() !== '' && Number.isFinite(Number(v))
+  return DIM_KEYS[s.template].every((k) => n(s.dims[k] ?? '')) && n(s.duration) && Number.isInteger(Number(s.duration))
+}
+
+/** Inverse of `buildProject` for a text the Rust reader already accepted. Only `JSON.parse`: nothing is evaluated. */
+export function projectToState(json: string): BuilderState {
+  const p = JSON.parse(json) as { section: Record<string, Record<string, number>>; exposure?: Exposure[]; duration_min: number }
+  const template = TEMPLATES.find((t) => t in p.section)
+  if (!template) throw new Error('unknown section')
+  return {
+    template,
+    dims: Object.fromEntries(DIM_KEYS[template].map((k) => [k, String(p.section[template][k])])),
+    exposure: p.exposure ?? null,
+    duration: String(p.duration_min),
+    notice: false,
+  }
+}
+
+/** Failures of the file's schema: the builder is left untouched. Anything else (geometry, limits) is loaded and shown. */
+const SCHEMA_CODES = ['json', 'unsupported_version', 'exposure_count', 'invalid_duration']
+
+export type OpenResult = { ok: true; state: BuilderState } | { ok: false; code: string; params: Record<string, unknown> }
+
+/** The open filter: the Rust reader (via `inspect`) decides; schema errors are rejected, the rest is loaded. */
+export function openProject(text: string, inspect: (json: string, withMesh: boolean) => RawInspection): OpenResult {
+  let i: Inspected
+  try {
+    i = readInspection(inspect(text, false))
+  } catch {
+    return { ok: false, code: 'internal', params: {} }
+  }
+  if (SCHEMA_CODES.includes(i.code)) return { ok: false, code: i.code, params: i.params }
+  try {
+    return { ok: true, state: projectToState(text) }
+  } catch {
+    return { ok: false, code: 'internal', params: {} }
+  }
+}
+
 /** Loads the template's defaults (dimensions and exposure); keeps the duration. */
 export const switchTemplate = (s: BuilderState, template: Template): BuilderState => ({
   ...s,

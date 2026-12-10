@@ -1,4 +1,4 @@
-import { useMemo, useState, type InputHTMLAttributes } from 'react'
+import { useMemo, useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import {
   DIM_KEYS, EXPOSURES, TEMPLATES, dimLines, drawOutline, fmt, isLocked, paint, paintAll, setDim, setDuration, switchTemplate, translateError,
   type BuilderState, type DimLine, type Exposure, type Inspected, type Template,
@@ -96,7 +96,7 @@ function dimPath(l: DimLine, s: Scene): string {
 const dimCenter = (l: DimLine, s: Scene): [number, number] =>
   l.orient === 'h' ? [(s.X(l.from) + s.X(l.to)) / 2, s.Y(l.at) + l.offset] : [s.X(l.at) + l.offset, (s.Y(l.from) + s.Y(l.to)) / 2]
 
-export function SectionPanel({ state, setState, insp, wasmFailed, last, meshOn, setMeshOn }: {
+export function SectionPanel({ state, setState, insp, wasmFailed, last, meshOn, setMeshOn, projectBar, message, onDismiss }: {
   state: BuilderState
   setState: (s: BuilderState) => void
   /** Inspection of the current state; null until the wasm module has loaded. */
@@ -107,6 +107,11 @@ export function SectionPanel({ state, setState, insp, wasmFailed, last, meshOn, 
   last: Inspected | null
   meshOn: boolean
   setMeshOn: (on: boolean) => void
+  /** Open / save / link buttons, next to the title. */
+  projectBar: ReactNode
+  /** Error of the last open / link action (null = none). */
+  message: string | null
+  onDismiss: () => void
 }) {
   const t = useT()
   const b = t.builder
@@ -158,7 +163,18 @@ export function SectionPanel({ state, setState, insp, wasmFailed, last, meshOn, 
 
   return (
     <section aria-labelledby="sec-title" className="box-border flex w-[420px] max-w-full flex-none flex-col gap-4 rounded-xl border border-slate-200 bg-white p-6">
-      <h2 id="sec-title" className="m-0 text-[15px] font-semibold">{t.section}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="sec-title" className="m-0 text-[15px] font-semibold">{t.section}</h2>
+        {projectBar}
+      </div>
+      {message && (
+        <div role="alert" className="flex items-start justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-[13px] font-medium text-red-800">
+          <span>{message}</span>
+          <button type="button" onClick={onDismiss} aria-label={b.project.dismiss} className="-my-2 -mr-2 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center border-0 bg-transparent text-red-800 focus-visible:outline-2 focus-visible:outline-accent">
+            <span aria-hidden="true">✕</span>
+          </button>
+        </div>
+      )}
 
       <div role="group" aria-label={b.templateGroup} className="flex flex-wrap gap-2">
         {TEMPLATES.map((k) => (

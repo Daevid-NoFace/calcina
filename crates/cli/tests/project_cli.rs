@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 
 const TEE: &str = include_str!("../../../docs/examples/tee.json");
+const TEE_WEB: &str = include_str!("../../../docs/examples/tee-web.json");
 
 fn calcina(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_calcina"))
@@ -98,15 +99,12 @@ fn project_rect_equals_flags() {
     );
 }
 
-#[test]
-fn project_tee_equals_core() {
-    let path = write_project("tee", &TEE.replace("120", "10"));
-    let text = csv("tee", &["--project", path.s(), "--cell", "40"]);
-
-    let project = Project::from_json(&TEE.replace("120", "10")).unwrap();
+/// Final-minute CSV rows (`<minutes>,x,y,T,Tmax`, mm) of an in-process core run of `json`.
+fn core_final_rows(json: &str, cell_m: f64, minutes: u32) -> Vec<String> {
+    let project = Project::from_json(json).unwrap();
     let section = project.section().unwrap();
-    let mesh = section.mesh(0.04);
-    let steps = (10.0 * 60.0 / DT).round() as usize;
+    let mesh = section.mesh(cell_m);
+    let steps = (f64::from(minutes) * 60.0 / DT).round() as usize;
     let mut last = Vec::new();
     let sol = solve(
         &mesh,
@@ -122,25 +120,52 @@ fn project_tee_equals_core() {
         },
     )
     .unwrap();
-    let expected: Vec<String> = mesh
-        .nodes
+    mesh.nodes
         .iter()
         .zip(last.iter().zip(&sol.t_max))
         .map(|(n, (t, tm))| {
             format!(
-                "10,{:.3},{:.3},{t:.3},{tm:.3}",
+                "{minutes},{:.3},{:.3},{t:.3},{tm:.3}",
                 n[0] * 1000.0,
                 n[1] * 1000.0
             )
         })
-        .collect();
-    let rows = data_lines(&text);
+        .collect()
+}
+
+fn assert_tail_equals(text: &str, expected: &[String]) {
+    let rows = data_lines(text);
+    assert!(
+        rows.len() >= expected.len(),
+        "CSV has {} data rows, expected at least {}",
+        rows.len(),
+        expected.len()
+    );
     let tail = &rows[rows.len() - expected.len()..];
     assert_eq!(
         tail,
         expected.iter().map(String::as_str).collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn project_tee_equals_core() {
+    let json = TEE.replace("120", "10");
+    let path = write_project("tee", &json);
+    let text = csv("tee", &["--project", path.s(), "--cell", "40"]);
+    assert_tail_equals(&text, &core_final_rows(&json, 0.04, 10));
     assert!(text.contains("# section: tee bf = 480 mm, hf = 160 mm, bw = 160 mm, h = 480 mm"));
+}
+
+/// The file the web app saves (painted exposure in raw template order) runs in the CLI.
+#[test]
+fn project_tee_web_equals_core() {
+    let path = write_project("tee_web", TEE_WEB);
+    let text = csv(
+        "tee_web",
+        &["--project", path.s(), "--cell", "20", "--every", "60"],
+    );
+    assert_tail_equals(&text, &core_final_rows(TEE_WEB, 0.02, 60));
 }
 
 #[test]

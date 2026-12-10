@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M2 step 9, save/open JSON and shareable link (`PYRO-20`).
+**Current step:** M2 step 10, release v0.2.0 (`PYRO-21`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -281,9 +281,23 @@ automatic cell size; SVG + form builder (no Konva until M6).
    the card. Checks: 78 vitest tests incl. the TS outline/edge assumptions
    against the real wasm `inspect`; headless Chrome run of all four templates
    and an invalid T (blocked, translated banner), no console errors.
-9. [ ] **Save/open `.json` and shareable link** (`#p=…`).
+9. [x] **Save/open `.json` and shareable link** (`#p=…`).
    Check: lossless round trip; a web-saved JSON gives the same numbers in the
    CLI; a link reproduces the result.
+   **Done:** Open / Save / Copy link next to the section title. Opening a file
+   or link goes through wasm `inspect`: schema errors (json, version, exposure
+   count, duration) are rejected with a translated message, geometry errors
+   load into the builder to be fixed; only `JSON.parse` and the Rust reader
+   touch the text. Link `#p=` = base64url(deflate-raw(json)) with the native
+   `CompressionStream`, synced live with `replaceState` while valid, read on
+   load and on `hashchange` (latest read wins; a rejected link stays in the
+   address bar until the next edit); 64 kB caps on files, link text and
+   decompressed output. Checks: vitest round trips for every template (default
+   and painted exposure, decimals), share encode/decode incl. the 64 kB cap,
+   the open filter against the real wasm, the web-saved
+   `docs/examples/tee-web.json` byte-exact; CLI test: that file equals an
+   in-process core run; headless Chrome: the link gives T max 942 °C at 60 min,
+   the CLI 942.340 °C; a corrupt link shows the notice, no console errors.
 10. [ ] **Release v0.2.0.**
 
 ## Later milestones

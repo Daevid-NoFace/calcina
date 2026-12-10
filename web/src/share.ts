@@ -1,0 +1,43 @@
+/** Shareable link payload: base64url(deflate-raw(project JSON)), using the browser's native streams. */
+
+/** Largest project text accepted (file or decompressed link) [bytes]. */
+export const MAX_BYTES = 64 * 1024
+
+async function pipe(bytes: Uint8Array<ArrayBuffer>, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {
+  const reader = new Blob([bytes]).stream().pipeThrough(stream).getReader()
+  const chunks: Uint8Array[] = []
+  let n = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    n += value.length
+    // Caps a decompression bomb; a valid project is far smaller.
+    if (n > MAX_BYTES) {
+      await reader.cancel()
+      throw new Error('too large')
+    }
+    chunks.push(value)
+  }
+  const out = new Uint8Array(n)
+  let at = 0
+  for (const c of chunks) {
+    out.set(c, at)
+    at += c.length
+  }
+  return out
+}
+
+export async function encodeProject(json: string): Promise<string> {
+  const bytes = await pipe(new TextEncoder().encode(json), new CompressionStream('deflate-raw'))
+  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+}
+
+/** Throws on anything that is not a link made by `encodeProject`. */
+export async function decodeProject(s: string): Promise<string> {
+  // 2·MAX_BYTES of base64 is far more than a valid link; checked before the regex and atob.
+  if (s.length > 2 * MAX_BYTES || !/^[A-Za-z0-9_-]+$/.test(s)) throw new Error('bad link')
+  const b64 = s.replaceAll('-', '+').replaceAll('_', '/')
+  const bin = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4))
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0))
+  return new TextDecoder('utf-8', { fatal: true }).decode(await pipe(bytes, new DecompressionStream('deflate-raw')))
+}
