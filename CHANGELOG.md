@@ -5,6 +5,10 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+### Fixed
+
+- Web: the temperature map card no longer stretches to the builder's height, which left a blank gap under the map; the README screenshot is retaken.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added
