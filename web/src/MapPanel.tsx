@@ -88,7 +88,7 @@ export function MapPanel({ r, computing, error }: { r: SolverResult | null; comp
   )
 
   return (
-    <section aria-labelledby="map-title" className="relative box-border flex min-w-0 flex-[999_1_560px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white">
+    <section aria-labelledby="map-title" className="relative box-border flex min-w-0 flex-[999_1_560px] flex-col self-start overflow-hidden rounded-xl border border-slate-200 bg-white">
       {computing && (
         <div role="progressbar" aria-label={t.computing} className="absolute inset-x-0 top-0 h-[3px] overflow-hidden bg-slate-200">
           <div className="h-[3px] w-2/5 animate-indeterminate bg-accent" />

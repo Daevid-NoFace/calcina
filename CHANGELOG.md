@@ -5,6 +5,12 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-11
+
+### Fixed
+
+- Web: the temperature map card no longer stretches to the builder's height, which left a blank gap under the map; the README screenshot is retaken.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added
@@ -45,6 +51,7 @@ All notable changes to this project are documented here, following
   pinned points, ES/EN interface, spalling note.
 - Deploy of the web app to GitHub Pages from CI on pushes to `main`.
 
-[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/Daevid-NoFace/calcina/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Daevid-NoFace/calcina/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Daevid-NoFace/calcina/releases/tag/v0.1.0
