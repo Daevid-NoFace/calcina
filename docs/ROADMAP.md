@@ -303,6 +303,8 @@ automatic cell size; SVG + form builder (no Konva until M6).
     versions 0.2.0 in the crates and `web/package.json`, PR `develop` → `main`,
     tag `v0.2.0` and its GitHub Release (notes from `CHANGELOG.md`).
     Check: CI green on `main`; the public app shows the builder and computes a T.
+    Patch v0.2.1 (2026-12-11): the map card no longer stretches to the builder
+    height (blank gap under the map); README screenshot retaken.
 
 ## Later milestones
 
