@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M2 done (v0.2.0). Next: plan M3 (steel reinforcement, 500 °C isotherm, zone method).
+**Current step:** M3 step 1, material laws (`PYRO-22`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -306,9 +306,107 @@ automatic cell size; SVG + form builder (no Konva until M6).
     Patch v0.2.1 (2026-12-11): the map card no longer stretches to the builder
     height (blank gap under the map); README screenshot retaken.
 
+## M3: Steel and calc report (planned, v0.3.0)
+
+Fire resistance of steel-reinforced beams and slabs on the M2 sections, with a
+traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
+(`M3.n` = `PYRO-(n+21)`). Decided in the planning session of 2026-12-12:
+
+- **Checks:** bending M_Rd,fi by the 500 °C isotherm method (EN 1992-1-2
+  Annex B.1, main) and the zone method (Annex B.2, for comparison), sagging and
+  hogging; shear V_Rd,fi by Annex D. Out: tabulated data as a method, columns
+  and buckling (v2), torsion.
+- **Reinforcement:** longitudinal rows per face (`bottom`/`top`: n, Ø [mm],
+  axis distance a [mm]), several rows per face, bars spread evenly over the
+  useful width (web for bottom rows of T/I, flange for top rows) with the same
+  a to the sides (a_sd); stirrups (Ø, spacing s, legs, cover). Free bars (x, y)
+  wait for M6. Bar temperature = concrete temperature interpolated at the bar
+  centre (`Mesh::interpolate`; bars stay thermally ignored).
+- **Materials:** f_ck C20/25..C50/60 (high-strength concrete, Section 6, is
+  out), siliceous (default) or calcareous aggregate (k_c, Table 3.1); f_yk
+  (default 500 MPa), hot-rolled (default) or cold-worked. Steel reduction,
+  class N (Table 3.2a / Fig. 4.2a): curve 1 or 2 for tension bars
+  (ε_s,fi ≥ 2 %), curve 3 for compression bars and stirrups. γ_M,fi = 1.0,
+  α_cc = 1.0. Every factor carries its clause reference. Class X is a later
+  `standards` option.
+- **Actions and failure time:** M_Ed,fi [kN·m] (sign: positive = bottom in
+  tension) and V_Ed,fi [kN], entered directly (optional η_fi helper in the UI
+  only). R_d,fi(t) per minute for each method; t_fail = first minute with
+  R < E, interpolated; R class (30/60/90/120/180/240) ≤ t_fail and ≤ duration,
+  "≥ duration" if no failure; utilization E/R at the slider minute. Without
+  actions, only the resistance curves.
+- **Numerics:**
+  - 500 °C method: clip each T3 at the 500 °C isoline (linear in a T3, same
+    interpolation as `contour.rs`); rectangular block λ = 0.8, η = 1
+    (EN 1992-1-1 §3.1.7), f_cd,fi = f_ck; strain compatibility with
+    ε_cu = 3.5 ‰, elastic-perfectly plastic steel (k_s·f_yk, k_Es·E_s);
+    neutral axis depth by bisection on ΣF = 0.
+  - Zone method generalized: per exposed edge, temperature profile along the
+    normal from the edge midpoint to half the thickness in that direction (or
+    the adiabatic plane), n = 10 zones (≥ 3), k_c,m, θ_M, a_z by (B.11/B.12);
+    each exposed edge is set back by a_z (band clipping on orthogonal
+    polygons); remaining concrete at k_c(θ_M)·f_ck; same equilibrium.
+    Documented limitation: at re-entrant corners an edge's profile does not
+    see the other edge's heat.
+  - Shear (Annex D): stirrup temperature at mid-height of each leg, curve 3;
+    500 °C reduced section with EN 1992-1-1 §6.2 (V_Rd,c, V_Rd,s, θ = 45° by
+    default).
+- **Validation:** (1) analytical: a uniform 20 °C field gives the cold
+  EN 1992-1-1 result (1e-6), an imposed field gives a hand-calculated reduced
+  section; (2) bounded search for a published worked example (Designers'
+  Guide to EN 1992-1-2, The Concrete Centre, fib Bulletin 46), digitized in
+  `docs/validation/` if found, recorded otherwise; (3) Table 5.5 coherence:
+  simply supported beams at (b_min, a) for R60/R90/R120 loaded at
+  η_fi = 0.7 of the cold M_Rd give t_fail ≥ R (margin recorded); (4) zone vs
+  500 °C method on the Annex A rectangle, difference bounded at ~1.25× the
+  measured value. Legacy SCBEAM bugs are FRP and go to M4.
+- **Calc report:** the core returns a structured trace (steps
+  `{clause, quantity, value, unit, inputs}` with neutral keys such as
+  `ec2_1_2.table_3_2a.ks`), no prose; the web renders it as a "Report" view
+  with print CSS (browser "Save as PDF"), KaTeX formulas, ES/EN (Spanish
+  first). Contents: inputs; thermal assumptions and their validation; bar and
+  stirrup temperatures at t; reduced-section figures (SVG); step-by-step
+  equilibrium with formula, values and clause; utilization, t_fail, R class,
+  R(t) chart; warnings (spalling, zone-method corners, not certified). No PDF
+  library.
+- **Project and architecture:** project JSON v2 adds optional
+  `reinforcement`, `materials` and `actions` (v1 still reads, as v2 without
+  reinforcement; the web saves v2; `deny_unknown_fields` kept). Core module
+  `mechanics/` with pure functions (mesh + frame temperatures + reinforcement
+  + materials → result + trace); material laws in `standards/ec2_2004.rs`.
+  New wasm `check(project_json)` reuses the worker's cached thermal result:
+  changing reinforcement, materials or actions does not re-run the thermal
+  solve (only section, exposure, fire or duration do). CLI: `--check` adds
+  M_Rd,fi/V_Rd,fi columns per minute, `--trace out.json` dumps the trace.
+
+1. [ ] **Material laws.** k_s (curves 1, 2, 3), k_Es, k_c (siliceous,
+   calcareous) in `standards/ec2_2004.rs`; tests against Tables 3.1 and 3.2a.
+2. [ ] **Project v2.** `reinforcement`, `materials`, `actions`; bar placement
+   from rows; validation (bars inside the section, minimum spacing); v1 and v2
+   read; CLI reads v2.
+3. [ ] **Equilibrium engine.** Mesh clipping by isoline or set-back, area and
+   moment integrals; neutral axis by bisection with strain compatibility;
+   analytical tests (20 °C = cold, imposed field = hand calculation).
+4. [ ] **Bending, 500 °C method.** Sagging and hogging, trace,
+   M_Rd,fi(t), t_fail, R class.
+5. [ ] **Bending, zone method (generalized).** Trace; cross-check against the
+   500 °C method.
+6. [ ] **Shear, Annex D.** V_Rd,fi(t) and trace.
+7. [ ] **Validation.** Table 5.5 coherence; bounded search for a published
+   worked example (digitized if found); report in `docs/validation/`.
+8. [ ] **WASM and CLI.** `check(project_json)` with the cached thermal result
+   in the worker; CLI `--check` and `--trace`.
+9. [ ] **Mockups.** Reinforcement editor, mechanical results and report UI
+   (`/design-grill`, as M2.7).
+10. [ ] **Web: reinforcement editor.** Rows, stirrups, materials, actions;
+    bars on the builder drawing and on the map, coloured by temperature.
+11. [ ] **Web: mechanical results.** R(t) vs E chart, utilization, t_fail,
+    R class.
+12. [ ] **Web: calc report.** Report view, KaTeX, print CSS, ES/EN.
+13. [ ] **Release v0.3.0.**
+
 ## Later milestones
 
-- **M3:** steel reinforcement (500 °C isotherm, zone method) and the calc report
 - **M4:** FRP and comparison
 - **M5:** parametric fire (EN 1991-1-2 Annex A) with cooling
 - **M6:** free polygon sections and didactic content
