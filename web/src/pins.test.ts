@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import tee from './fixtures/core_tee_60.json'
 import { rectMesh } from './fixtures/mesh'
-import { addPin, dropOutside, removePin, type Pin } from './pins'
+import { addPin, dropOutside, removePin, stepCursor, type Pin } from './pins'
 
 const three = () => [[10, 10], [20, 20], [30, 30]].reduce<Pin[]>((p, [x, y]) => addPin(p, x, y), [])
 
@@ -42,5 +42,29 @@ describe('pins', () => {
     const mesh = { nodes: tee.nodes, triangles: tee.triangles }
     const p = addPin(addPin([], 240, 100), 50, 100) // web, void under the flange
     expect(dropOutside(p, mesh).map((r) => [r.x, r.y])).toEqual([[240, 100]])
+  })
+})
+
+describe('stepCursor', () => {
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-9
+  it('steps by 1% of the box, x10 with shift', () => {
+    const r = stepCursor({ x: 100, y: 200 }, 'ArrowRight', false, 300, 600)!
+    expect(near(r.x, 103) && near(r.y, 200)).toBe(true)
+    const s = stepCursor({ x: 100, y: 200 }, 'ArrowLeft', true, 300, 600)!
+    expect(near(s.x, 70)).toBe(true)
+  })
+  it('Up increases y, Down decreases it', () => {
+    expect(near(stepCursor({ x: 0, y: 200 }, 'ArrowUp', false, 300, 600)!.y, 206)).toBe(true)
+    expect(near(stepCursor({ x: 0, y: 200 }, 'ArrowDown', false, 300, 600)!.y, 194)).toBe(true)
+  })
+  it('clamps to the box', () => {
+    const hi = stepCursor({ x: 299, y: 599 }, 'ArrowUp', true, 300, 600)!
+    expect(hi.y).toBe(600)
+    expect(stepCursor({ x: 299, y: 599 }, 'ArrowRight', true, 300, 600)!.x).toBe(300)
+    expect(stepCursor({ x: 1, y: 1 }, 'ArrowLeft', true, 300, 600)!.x).toBe(0)
+    expect(stepCursor({ x: 1, y: 1 }, 'ArrowDown', true, 300, 600)!.y).toBe(0)
+  })
+  it('returns null for other keys', () => {
+    expect(stepCursor({ x: 1, y: 1 }, 'a', false, 300, 600)).toBeNull()
   })
 })

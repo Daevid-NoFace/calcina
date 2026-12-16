@@ -93,6 +93,7 @@ export const es = {
   play: 'Reproducir',
   pause: 'Pausar',
   aria: 'Mapa de temperaturas de la sección',
+  mapKeys: 'Flechas: mover el cursor y leer la temperatura. Mayús + flechas: paso largo. Intro: añadir un punto.',
   tmax: 'T máx',
   tmin: 'T mín',
   spallingTitle: 'Spalling no modelado',

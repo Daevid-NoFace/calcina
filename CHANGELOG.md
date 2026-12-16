@@ -5,6 +5,14 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+### Added
+
+- Web: keyboard access to the temperature map. Tab focuses it; arrows move a cursor (Shift for a 10× step) that shows the temperature and is announced to screen readers, also outside the section; Enter or Space adds a point. Mouse hover and click are unchanged.
+
+### Changed
+
+- CI: third-party actions are pinned to commit SHAs and cargo runs with `--locked`; the shareable-link base64 padding regex is bounded (SonarQube findings).
+
 ## [0.2.1] - 2026-12-11
 
 ### Fixed

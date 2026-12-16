@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { SLAB_BAND, edgeSegments, isSlab } from './edges'
 import { locate, rasterize, sampleAt, type Mesh } from './field'
 import { isoLines, placeLabels } from './isotherms'
-import { PIN_COLORS, type Pin } from './pins'
+import { PIN_COLORS, stepCursor, type Pin } from './pins'
 import { useT } from './i18n'
 import type { SolverResult } from './types'
 
@@ -36,6 +36,11 @@ export function HeatMap({ r, minute, pins, onPin, maxW }: { maxW: number; r: Sol
   const H = Math.round((W * hMm) / wMm)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [tip, setTip] = useState<{ px: number; py: number; temp: number; x: number; y: number } | null>(null)
+  // Keyboard cursor [mm]; null until the map is first focused with the keyboard.
+  const [cur, setCur] = useState<{ x: number; y: number } | null>(null)
+  // True while the keyboard drives the cursor (marker + announcements); pointer moves and blur clear it.
+  const [keyActive, setKeyActive] = useState(false)
+  const helpId = useId()
 
   useEffect(() => {
     const c = canvas.current
@@ -73,14 +78,46 @@ export function HeatMap({ r, minute, pins, onPin, maxW }: { maxW: number; r: Sol
     }))
   }, [frame, mesh, bMm, hMm, W, H, pins])
 
+  /** Shows the tooltip for a point [mm]; the sample is null outside the mesh. */
+  const showAt = (xMm: number, yMm: number) => {
+    const temp = sampleAt(mesh, frame, xMm / 1000, yMm / 1000)
+    const px = (xMm / bMm) * W
+    const py = (1 - yMm / hMm) * H
+    setTip(temp === null ? null : { px, py, temp, x: xMm, y: yMm })
+  }
+
   const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect()
-    const px = e.clientX - box.left
-    const py = e.clientY - box.top
-    const x = (px / box.width) * (bMm / 1000)
-    const y = (1 - py / box.height) * (hMm / 1000)
-    const temp = sampleAt(mesh, frame, x, y)
-    setTip(temp === null ? null : { px, py, temp, x: x * 1000, y: y * 1000 })
+    const x = ((e.clientX - box.left) / box.width) * bMm
+    const y = (1 - (e.clientY - box.top) / box.height) * hMm
+    setKeyActive(false)
+    showAt(x, y)
+  }
+
+  const round1 = (v: number) => Math.round(v * 10) / 10
+
+  const onFocus = (e: React.FocusEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.matches(':focus-visible')) return
+    const c = cur ?? { x: bMm / 2, y: hMm / 2 }
+    setCur(c)
+    setKeyActive(true)
+    showAt(c.x, c.y)
+  }
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return
+    const next = stepCursor(cur ?? { x: bMm / 2, y: hMm / 2 }, e.key, e.shiftKey, bMm, hMm)
+    if (next) {
+      e.preventDefault()
+      setCur(next)
+      setKeyActive(true)
+      showAt(next.x, next.y)
+    } else if ((e.key === 'Enter' || e.key === ' ') && keyActive && cur) {
+      e.preventDefault()
+      const x = round1(cur.x)
+      const y = round1(cur.y)
+      if (locate(mesh, x / 1000, y / 1000)) onPin(x, y)
+    }
   }
 
   const onClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -98,14 +135,23 @@ export function HeatMap({ r, minute, pins, onPin, maxW }: { maxW: number; r: Sol
       <div className="flex items-center gap-2">
         {!slab && <span className="text-xs text-slate-600 [writing-mode:vertical-rl] rotate-180">h = {hMm} mm</span>}
         <div
-          role="img"
+          role="application"
+          tabIndex={0}
           aria-label={`${t.aria} · ${minute} min`}
-          className="relative"
+          aria-describedby={helpId}
+          className="relative focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
           style={{ width: W, height: H }}
           onPointerMove={onMove}
-          onPointerLeave={() => setTip(null)}
+          onPointerLeave={() => !keyActive && setTip(null)}
           onClick={onClick}
+          onFocus={onFocus}
+          onBlur={() => {
+            setKeyActive(false)
+            setTip(null)
+          }}
+          onKeyDown={onKeyDown}
         >
+          <span id={helpId} className="sr-only">{t.mapKeys}</span>
           <canvas ref={canvas} className="block h-full w-full" />
           <svg
             viewBox={`0 0 ${bMm / 1000} ${hMm / 1000}`}
@@ -166,6 +212,16 @@ export function HeatMap({ r, minute, pins, onPin, maxW }: { maxW: number; r: Sol
                 : <line key={k} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke="#334155" strokeWidth={1.5} strokeDasharray="5 4" />,
             )}
           </svg>
+          {keyActive && cur && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1.5px_rgba(0,0,0,0.7)]"
+              style={{ left: (cur.x / bMm) * W, top: (1 - cur.y / hMm) * H }}
+            />
+          )}
+          <span className="sr-only" aria-live="polite">
+            {keyActive && cur ? (tip ? `${Math.round(tip.temp)} °C, ${slab ? '' : `x = ${Math.round(tip.x)} mm, `}y = ${Math.round(tip.y)} mm` : t.pinOutside) : ''}
+          </span>
           {tip && (
             <div
               className="pointer-events-none absolute z-10 flex -translate-y-full flex-col gap-0.5 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-2 text-xs text-white shadow-lg"
