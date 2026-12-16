@@ -29,7 +29,7 @@ async function pipe(bytes: Uint8Array<ArrayBuffer>, stream: CompressionStream | 
 
 export async function encodeProject(json: string): Promise<string> {
   const bytes = await pipe(new TextEncoder().encode(json), new CompressionStream('deflate-raw'))
-  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/={1,2}$/, '')
 }
 
 /** Throws on anything that is not a link made by `encodeProject`. */
