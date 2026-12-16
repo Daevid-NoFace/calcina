@@ -43,6 +43,13 @@ export const PIN_COLORS = ['#1d4ed8', '#15803d', '#7e22ce']
 export const pinLabel = (tpl: string, p: Pin): string =>
   tpl.replace('{n}', String(p.num)).replace('{x}', String(Math.round(p.x))).replace('{y}', String(Math.round(p.y)))
 
+const STEP = new Map<string, [number, number]>([
+  ['ArrowRight', [1, 0]],
+  ['ArrowLeft', [-1, 0]],
+  ['ArrowUp', [0, 1]],
+  ['ArrowDown', [0, -1]],
+])
+
 /**
  * Moves the keyboard cursor [mm] one step for an arrow key: bMm/100 in x or hMm/100 in y
  * (x10 with shift), clamped to the section box. Up increases y (measured from the bottom).
@@ -56,9 +63,9 @@ export function stepCursor(
   hMm: number,
 ): { x: number; y: number } | null {
   const k = shift ? 10 : 1
-  const dx = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : 0
-  const dy = key === 'ArrowUp' ? 1 : key === 'ArrowDown' ? -1 : 0
-  if (dx === 0 && dy === 0) return null
+  const d = STEP.get(key)
+  if (!d) return null
+  const [dx, dy] = d
   return {
     x: Math.min(bMm, Math.max(0, cur.x + (dx * k * bMm) / 100)),
     y: Math.min(hMm, Math.max(0, cur.y + (dy * k * hMm) / 100)),

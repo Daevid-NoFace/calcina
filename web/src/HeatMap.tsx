@@ -129,6 +129,15 @@ export function HeatMap({ r, minute, pins, onPin, maxW }: { maxW: number; r: Sol
   }
 
   const segs = edgeSegments(outline, exposure, W / (bMm / 1000), H / (hMm / 1000), H, 4).filter((s) => !(slab && s.exposure === 2)) // no marks on the slab's cut ends
+  let liveText = ''
+  if (keyActive && cur) {
+    if (!tip) liveText = t.pinOutside
+    else {
+      const xPart = slab ? '' : `x = ${Math.round(tip.x)} mm, `
+      liveText = `${Math.round(tip.temp)} °C, ${xPart}y = ${Math.round(tip.y)} mm`
+    }
+  }
+
   return (
     <div className="flex flex-col items-center gap-2">
       <span className="text-xs text-slate-600">{slab ? t.strip1d.replace('{h}', String(hMm)) : `b = ${bMm} mm`}</span>
@@ -220,7 +229,7 @@ export function HeatMap({ r, minute, pins, onPin, maxW }: { maxW: number; r: Sol
             />
           )}
           <span className="sr-only" aria-live="polite">
-            {keyActive && cur ? (tip ? `${Math.round(tip.temp)} °C, ${slab ? '' : `x = ${Math.round(tip.x)} mm, `}y = ${Math.round(tip.y)} mm` : t.pinOutside) : ''}
+            {liveText}
           </span>
           {tip && (
             <div
