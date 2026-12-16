@@ -95,6 +95,7 @@ export const en: typeof es = {
   play: 'Play',
   pause: 'Pause',
   aria: 'Temperature map of the section',
+  mapKeys: 'Arrows: move the cursor and read the temperature. Shift + arrows: larger step. Enter: add a point.',
   tmax: 'T max',
   tmin: 'T min',
   spallingTitle: 'Spalling not modelled',
