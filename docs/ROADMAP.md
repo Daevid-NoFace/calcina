@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M3 step 4, Bending by the 500 °C method (`PYRO-25`).
+**Current step:** M3 step 5, Bending by the zone method (`PYRO-26`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -406,8 +406,26 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
    were 1.24e-9 in neutral axis depth and 1.63e-9 in moment (limit 1e-6).
    Maximum normalized force residual was 6.99e-10 (limit 1e-9). The doubly
    reinforced benchmark also checks that the compression bar remains elastic.
-4. [ ] **Bending, 500 °C method.** Sagging and hogging, trace,
+4. [x] **Bending, 500 °C method.** Sagging and hogging, trace,
    M_Rd,fi(t), t_fail, R class.
+   The core evaluates both directions per minute and builds a clause-linked
+   trace for a requested frame. The concrete cut retains T ≤ 500 °C. Steel
+   curve selection starts at curve 3, allows one round of promotions and
+   rechecks the tensile strain after every recalculation. The concrete block
+   stress is reduced by 10% when the compression zone narrows at its extreme
+   fibre. Once triggered, the factor stays fixed for that frame and direction.
+   Adiabatic slab sides are required for per-metre resistance and the concrete
+   cut projects the slab strip's centreline temperatures across that width.
+   Empty concrete contributes zero resistance. Unresolved points interrupt
+   failure interpolation and preserve only the class demonstrated before
+   the gap. Table B.1 caps the reported flexural class (R60–R240) using the
+   original rectangle width, the web width for T/I or 1 m for slabs. The
+   30-minute threshold is a separate numerical check. A zero moment demand
+   leaves both curves available without a failure time or class.
+   Imposed thermal fields match hand moments within 7.46e-11 relative error
+   (limit 1e-6). End-to-end tests use simulated thermal fields for the Annex A
+   beam geometry, a T section and an adiabatic slab. Published resistance
+   comparisons remain in `PYRO-28`.
 5. [ ] **Bending, zone method (generalized).** Trace; cross-check against the
    500 °C method.
 6. [ ] **Shear, Annex D.** V_Rd,fi(t) and trace.

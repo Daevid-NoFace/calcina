@@ -67,6 +67,27 @@ impl ReducedSection {
     /// linear edge interpolation and hot-at-equality rule as the contour
     /// extractor apply. A triangle uniformly at the level contributes no area.
     pub fn from_isotherm(mesh: &Mesh, temperature: &[f64], level: f64) -> Self {
+        Self::clip_temperature(mesh, temperature, level, false, 1.0)
+    }
+
+    /// Retains concrete through the isotherm, with horizontal coordinates scaled
+    /// from the thermal strip to mechanical section coordinates when needed.
+    pub(super) fn through_isotherm(
+        mesh: &Mesh,
+        temperature: &[f64],
+        level: f64,
+        x_scale: f64,
+    ) -> Self {
+        Self::clip_temperature(mesh, temperature, level, true, x_scale)
+    }
+
+    fn clip_temperature(
+        mesh: &Mesh,
+        temperature: &[f64],
+        level: f64,
+        include_level: bool,
+        x_scale: f64,
+    ) -> Self {
         assert_eq!(
             temperature.len(),
             mesh.nodes.len(),
@@ -78,20 +99,21 @@ impl ReducedSection {
             "temperature must be finite"
         );
 
+        let is_retained = |value| value < level || (include_level && value == level);
         let polygons = mesh
             .triangles
             .iter()
             .filter_map(|&tri| {
-                let points = tri.map(|i| mesh.nodes[i]);
+                let points = tri.map(|i| [x_scale * mesh.nodes[i][0], mesh.nodes[i][1]]);
                 let values = tri.map(|i| temperature[i]);
                 let mut retained = Vec::with_capacity(4);
                 for i in 0..3 {
                     let j = (i + 1) % 3;
-                    let inside = values[i] < level;
+                    let inside = is_retained(values[i]);
                     if inside {
                         retained.push(points[i]);
                     }
-                    if inside != (values[j] < level) {
+                    if inside != is_retained(values[j]) {
                         retained.push(edge_crossing(
                             points[i], points[j], values[i], values[j], level,
                         ));
@@ -101,6 +123,11 @@ impl ReducedSection {
             })
             .collect();
         Self { polygons }
+    }
+
+    /// Width profile of the union of disjoint fragments on both sides of each ordinate.
+    pub(super) fn width_profile(&self) -> WidthProfile {
+        WidthProfile::from_polygons(&self.polygons)
     }
 
     /// Removes inward rectangular bands of widths `setbacks` [m] from the section mesh.
@@ -185,6 +212,136 @@ impl ReducedSection {
             }
         }
         total
+    }
+}
+
+/// Piecewise-linear section width along normalized height, including jumps at
+/// horizontal edges. Widths are summed because fragment interiors do not overlap.
+#[derive(Default)]
+pub(super) struct WidthProfile {
+    height: f64,
+    points: Vec<WidthPoint>,
+}
+
+struct WidthPoint {
+    y: f64,
+    below: f64,
+    above: f64,
+}
+
+struct WidthChange {
+    y: f64,
+    width: f64,
+    slope: f64,
+}
+
+impl WidthProfile {
+    fn from_polygons(polygons: &[Polygon]) -> Self {
+        let [bottom, top] = polygons
+            .iter()
+            .flatten()
+            .fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], p| {
+                [lo.min(p[1]), hi.max(p[1])]
+            });
+        let height = top - bottom;
+        if height <= 0.0 {
+            return Self::default();
+        }
+
+        // Merge almost identical ordinates caused by clipping a shared edge in
+        // opposite directions. This also avoids slopes over round-off-sized spans.
+        let normalized = |y: f64| (((y - bottom) / height) * 1e10).round() / 1e10;
+        let mut changes = Vec::new();
+        for p in polygons {
+            for pair in p[1..].windows(2) {
+                let mut tri = [p[0], pair[0], pair[1]].map(|[x, y]| [x, normalized(y)]);
+                tri.sort_by(|a, b| a[1].total_cmp(&b[1]));
+                let [[x0, y0], [x1, y1], [x2, y2]] = tri;
+                if y0 == y2 {
+                    continue;
+                }
+                let width = (x1 - (x0 + (y1 - y0) / (y2 - y0) * (x2 - x0))).abs();
+                for (start, end, w0, w1) in [(y0, y1, 0.0, width), (y1, y2, width, 0.0)] {
+                    if start < end {
+                        let slope = (w1 - w0) / (end - start);
+                        changes.push(WidthChange {
+                            y: start,
+                            width: w0,
+                            slope,
+                        });
+                        changes.push(WidthChange {
+                            y: end,
+                            width: -w1,
+                            slope: -slope,
+                        });
+                    }
+                }
+            }
+        }
+        changes.sort_by(|a, b| a.y.total_cmp(&b.y));
+
+        let mut profile = Self {
+            height,
+            points: Vec::new(),
+        };
+        let mut width = 0.0;
+        let mut slope = 0.0;
+        let mut prev = 0.0;
+        for event in changes.chunk_by(|a, b| a.y == b.y) {
+            let y = event[0].y;
+            width += slope * (y - prev);
+            let below = width;
+            for change in event {
+                width += change.width;
+                slope += change.slope;
+            }
+            profile.points.push(WidthPoint {
+                y,
+                below,
+                above: width,
+            });
+            prev = y;
+        }
+        profile
+    }
+
+    /// One-sided width at the extreme compression fibre and maximum width
+    /// between the fibre and the neutral axis, respectively [m].
+    pub(super) fn compression_widths(&self, depth: f64, from_top: bool) -> (f64, f64) {
+        let (Some(first), Some(last)) = (self.points.first(), self.points.last()) else {
+            return (0.0, 0.0);
+        };
+        let fraction = (depth / self.height).clamp(0.0, 1.0);
+        let edge = if from_top { last.below } else { first.above }.max(0.0);
+        let cutoff = if from_top { 1.0 - fraction } else { fraction };
+        let k = self.points.partition_point(|p| p.y < cutoff);
+        let at = match (
+            k.checked_sub(1).map(|i| &self.points[i]),
+            self.points.get(k),
+        ) {
+            (_, Some(p)) if p.y == cutoff => {
+                if from_top {
+                    p.above
+                } else {
+                    p.below
+                }
+            }
+            (Some(a), Some(b)) => {
+                let t = (cutoff - a.y) / (b.y - a.y);
+                a.above + t * (b.below - a.above)
+            }
+            _ => edge,
+        };
+        let interior = if from_top {
+            let start = self.points.partition_point(|p| p.y <= cutoff);
+            &self.points[start..]
+        } else {
+            &self.points[..k]
+        };
+        let max = interior
+            .iter()
+            .fold(edge.max(at), |max, p| max.max(p.below).max(p.above));
+        (edge, max)
     }
 }
 
@@ -365,5 +522,37 @@ mod tests {
         let reduced = ReducedSection::from_setbacks(&mesh, &section, &[0.5, 0.0, 0.0, 0.0]);
         assert!(reduced.area_moments().centroid().is_none());
         assert!(reduced.y_bounds().is_none());
+    }
+
+    #[test]
+    fn compression_width_profile_excludes_flange_beyond_neutral_axis() {
+        let section = Section::tee(0.6, 0.2, 0.2, 0.3).unwrap();
+        let mesh = section.mesh(0.031);
+        let reduced = ReducedSection::from_isotherm(&mesh, &vec![20.0; mesh.nodes.len()], 500.0);
+        let profile = reduced.width_profile();
+        let (edge, shallow) = profile.compression_widths(0.099, false);
+        let (_, deep) = profile.compression_widths(0.105, false);
+        assert!((edge - 0.2).abs() < 1e-10);
+        assert!((shallow - 0.2).abs() < 1e-10);
+        assert!((deep - 0.6).abs() < 1e-10);
+        let (top, max) = profile.compression_widths(0.25, true);
+        assert!((top - 0.6).abs() < 1e-10 && (max - 0.6).abs() < 1e-10);
+    }
+
+    #[test]
+    fn compression_width_profile_adds_strips_without_the_gap() {
+        let mesh = Mesh::rectangle(0.5, 0.5, 19, 17);
+        let temperature: Vec<_> = mesh
+            .nodes
+            .iter()
+            .map(|p| 500.0 + 1000.0 * (p[0].min(0.5 - p[0]) - 0.113))
+            .collect();
+        let reduced = ReducedSection::from_isotherm(&mesh, &temperature, 500.0);
+        let profile = reduced.width_profile();
+        for from_top in [false, true] {
+            let (edge, max) = profile.compression_widths(0.273, from_top);
+            assert!((edge - 0.226).abs() < 1e-10, "{edge}");
+            assert!((max - 0.226).abs() < 1e-10, "{max}");
+        }
     }
 }

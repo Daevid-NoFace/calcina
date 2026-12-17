@@ -2,19 +2,22 @@
 
 use std::{f64::consts::PI, fmt};
 
+use serde::Serialize;
+
 use super::geometry::{AreaMoments, ReducedSection};
 use crate::reinforcement::Bar;
 
 /// EN 1992-1-1:2004 §3.1.7 rectangular stress block depth factor for f_ck ≤ 50 MPa.
-const LAMBDA: f64 = 0.8;
+pub(super) const LAMBDA: f64 = 0.8;
 /// Ultimate compression strain of normal-strength concrete [–], Table 3.1.
-const ULTIMATE_STRAIN: f64 = 0.0035;
+pub(super) const ULTIMATE_STRAIN: f64 = 0.0035;
 /// Maximum relative force imbalance at equilibrium [–].
 const FORCE_TOLERANCE: f64 = 1e-9;
 const MAX_ITERATIONS: usize = 128;
 
 /// Direction of bending about the horizontal section axis.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Bending {
     /// Top in compression, positive bending moment.
     Sagging,
@@ -77,7 +80,8 @@ pub struct Equilibrium {
 }
 
 /// Why the engine could not return a bending equilibrium.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum EquilibriumError {
     /// The reduced section has no concrete area.
     NoConcrete,
