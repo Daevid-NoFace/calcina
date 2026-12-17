@@ -4,6 +4,12 @@ use std::collections::HashSet;
 
 use crate::mesh::Mesh;
 
+/// Coordinates [m] where the linearly interpolated edge field reaches `level`.
+pub(crate) fn edge_crossing(p: [f64; 2], q: [f64; 2], tp: f64, tq: f64, level: f64) -> [f64; 2] {
+    let s = (level - tp) / (tq - tp);
+    [p[0] + s * (q[0] - p[0]), p[1] + s * (q[1] - p[1])]
+}
+
 /// Segments of the isoline `field = level` over `mesh`.
 ///
 /// `field`: nodal values (e.g. temperatures [°C]), one per mesh node.
@@ -34,7 +40,6 @@ pub fn isotherm(mesh: &Mesh, field: &[f64], level: f64) -> Vec<[[f64; 2]; 2]> {
             let (i, j) = (tri[a], tri[b]);
             if (field[i] >= level) != (field[j] >= level) {
                 let (p, q) = (mesh.nodes[i], mesh.nodes[j]);
-                let s = (level - field[i]) / (field[j] - field[i]);
                 ids.push(if field[i] == level {
                     Some(i)
                 } else if field[j] == level {
@@ -42,7 +47,7 @@ pub fn isotherm(mesh: &Mesh, field: &[f64], level: f64) -> Vec<[[f64; 2]; 2]> {
                 } else {
                     None
                 });
-                pts.push([p[0] + s * (q[0] - p[0]), p[1] + s * (q[1] - p[1])]);
+                pts.push(edge_crossing(p, q, field[i], field[j], level));
             }
         }
         if let [a, b] = pts[..]

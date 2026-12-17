@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M3 step 3, Equilibrium engine (`PYRO-24`).
+**Current step:** M3 step 4, Bending by the 500 °C method (`PYRO-25`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -394,9 +394,18 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
    uses a 1 m mechanical width and samples the centre of the thermal strip.
    CLI regression tests compare v1 and reinforced v2 thermal CSV data and
    confirm rejection of insufficient clear spacing.
-3. [ ] **Equilibrium engine.** Mesh clipping by isoline or set-back, area and
+3. [x] **Equilibrium engine.** Mesh clipping by isoline or set-back, area and
    moment integrals; neutral axis by bisection with strain compatibility;
    analytical tests (20 °C = cold, imposed field = hand calculation).
+   The gross compression block integrates every retained fragment within its
+   depth. Setback bands stop at edge endpoints and overlaps are removed once.
+   The solver keeps all bars at their original coordinates, with fixed steel
+   properties during each search. It returns signed bending moment, concrete
+   and bar results, or distinct errors for empty concrete and a missing
+   equilibrium bracket. Maximum relative errors against hand calculations
+   were 1.24e-9 in neutral axis depth and 1.63e-9 in moment (limit 1e-6).
+   Maximum normalized force residual was 6.99e-10 (limit 1e-9). The doubly
+   reinforced benchmark also checks that the compression bar remains elastic.
 4. [ ] **Bending, 500 °C method.** Sagging and hogging, trace,
    M_Rd,fi(t), t_fail, R class.
 5. [ ] **Bending, zone method (generalized).** Trace; cross-check against the
