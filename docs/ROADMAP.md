@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M3 step 1, material laws (`PYRO-22`).
+**Current step:** M3 step 2, Project v2 (`PYRO-23`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -379,8 +379,12 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
   solve (only section, exposure, fire or duration do). CLI: `--check` adds
   M_Rd,fi/V_Rd,fi columns per minute, `--trace out.json` dumps the trace.
 
-1. [ ] **Material laws.** k_s (curves 1, 2, 3), k_Es, k_c (siliceous,
+1. [x] **Material laws.** k_s (curves 1, 2, 3), k_Es, k_c (siliceous,
    calcareous) in `standards/ec2_2004.rs`; tests against Tables 3.1 and 3.2a.
+   The modulus factors use Table 3.2a columns 6 and 7 in the edition
+   incorporating the July 2008 corrigendum. Curve 3 follows §4.2.4.3(1)
+   and Figure 4.2a. Tests cover every tabulated point for the implemented
+   factors, intermediate values, and the 20–1200 °C endpoint policy.
 2. [ ] **Project v2.** `reinforcement`, `materials`, `actions`; bar placement
    from rows; validation (bars inside the section, minimum spacing); v1 and v2
    read; CLI reads v2.
