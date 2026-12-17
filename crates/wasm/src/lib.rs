@@ -7,6 +7,7 @@
 use calcina_core::contour::isotherm;
 use calcina_core::mesh::Mesh;
 use calcina_core::project::{Project, ProjectError};
+use calcina_core::reinforcement::InputErrorKind;
 use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, Section, SectionError, T_INITIAL};
 use calcina_core::thermal2d::solve;
 use serde_json::{Value, json};
@@ -77,6 +78,15 @@ fn project_fail(e: ProjectError) -> Fail {
         ),
         ProjectError::Section(s) => section_fail(*s),
         ProjectError::InvalidDuration => fail("invalid_duration", json!({}), &e),
+        ProjectError::Mechanical(input) => {
+            let code = match input.kind {
+                InputErrorKind::InvalidValue => "mechanical_value",
+                InputErrorKind::ConcreteStrength => "concrete_strength",
+                InputErrorKind::OutsideSection => "reinforcement_outside",
+                InputErrorKind::ClearSpacing => "reinforcement_spacing",
+            };
+            fail(code, json!({ "path": input.path }), &e)
+        }
     }
 }
 
@@ -169,7 +179,8 @@ impl Inspection {
     /// Stable snake_case failure code; empty when `ok`. Codes: `json`, `unsupported_version`,
     /// `exposure_count`, `invalid_duration`, `non_finite`, `too_few_edges`, `not_orthogonal`,
     /// `self_intersecting`, `no_fire_edge`, `invalid_dimension`, `web_wider_than_flange`,
-    /// `flanges_too_tall`, `duration_range`, `too_many_nodes`.
+    /// `flanges_too_tall`, `duration_range`, `too_many_nodes`, `mechanical_value`,
+    /// `concrete_strength`, `reinforcement_outside`, `reinforcement_spacing`.
     #[wasm_bindgen(getter)]
     pub fn error_code(&self) -> String {
         self.error_code.clone()
@@ -679,8 +690,8 @@ mod tests {
             ("json", "not json".into(), Value::Null),
             (
                 "unsupported_version",
-                proj(rect, "", 60).replace("\"version\":1", "\"version\":2"),
-                json!({"version": 2}),
+                proj(rect, "", 60).replace("\"version\":1", "\"version\":3"),
+                json!({"version": 3}),
             ),
             (
                 "exposure_count",

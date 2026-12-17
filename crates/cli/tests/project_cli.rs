@@ -169,6 +169,32 @@ fn project_tee_web_equals_core() {
 }
 
 #[test]
+fn v2_validates_reinforcement_and_keeps_thermal_output() {
+    let legacy = TEE.replace("120", "5");
+    let current = legacy.replace(
+        "\"version\": 1",
+        r#""version":2,"reinforcement":{"bottom":[{"n":3,"diameter_mm":16,"a_mm":35}]}"#,
+    );
+    let run = |name, json| {
+        let path = write_project(name, json);
+        csv(
+            name,
+            &["--project", path.s(), "--cell", "40", "--every", "5"],
+        )
+    };
+    let v2 = run("tee_v2", &current);
+    let v1 = run("tee_v1", &legacy);
+    assert_eq!(data_lines(&v2), data_lines(&v1));
+
+    let invalid = write_project("err_spacing", &current.replace("\"n\":3", "\"n\":4"));
+    let err = failure(&["--project", invalid.s()]);
+    assert!(
+        err.contains("reinforcement.bottom[0]: clear spacing"),
+        "{err}"
+    );
+}
+
+#[test]
 fn project_errors() {
     let tee = write_project("err_tee", TEE);
     let tee_s = tee.s();
@@ -186,9 +212,9 @@ fn project_errors() {
     let err = failure(&["--project", bad.s()]);
     assert!(err.contains("invalid project file"), "{err}");
 
-    let v2 = write_project("err_v2", r#"{"version":2}"#);
-    let err = failure(&["--project", v2.s()]);
-    assert!(err.contains("unsupported project version 2"), "{err}");
+    let future = write_project("err_future", r#"{"version":3}"#);
+    let err = failure(&["--project", future.s()]);
+    assert!(err.contains("unsupported project version 3"), "{err}");
 
     let missing = tmp("missing.json");
     let err = failure(&["--project", missing.s()]);

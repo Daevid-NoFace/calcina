@@ -10,6 +10,7 @@
 //!   and Calcina uses it by default.
 
 use crate::material::Thermal;
+use serde::{Deserialize, Serialize};
 
 /// Lower end of the validity range of the standard [°C].
 const T_MIN: f64 = 20.0;
@@ -28,16 +29,22 @@ const TABLE_T: [f64; 13] = [
 ];
 
 /// Aggregate type for normal-weight concrete (Table 3.1).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Aggregate {
     /// Siliceous aggregate (column 2).
+    #[default]
     Siliceous,
     /// Calcareous aggregate (column 5).
     Calcareous,
 }
 
 /// Manufacturing process of Class N reinforcing steel (Table 3.2a).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SteelType {
     /// Hot-rolled reinforcing steel.
+    #[default]
     HotRolled,
     /// Cold-worked reinforcing steel.
     ColdWorked,

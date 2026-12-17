@@ -32,7 +32,7 @@ describe('open filter', () => {
   it('rejects schema errors', () => {
     const codes = [
       ['{', 'json'],
-      [{ ...ok, version: 2 }, 'unsupported_version'],
+      [{ ...ok, version: 3 }, 'unsupported_version'],
       [{ ...ok, exposure: ['fire'] }, 'exposure_count'],
       [{ ...ok, duration_min: 0 }, 'invalid_duration'],
       [{ ...ok, extra: 1 }, 'json'],
@@ -58,6 +58,24 @@ describe('open filter', () => {
     expect(wide.ok && wide.state.dims).toEqual({ bf: '100', hf: '50', bw: '200', h: '300' })
     const good = open(prettyProject(painted(switchTemplate(initialState, 'tee'))))
     expect(good.ok && good.state.exposure).toHaveLength(8)
+  })
+  it('upgrades v1 and preserves v2 mechanical inputs through edits', () => {
+    const legacy = open({ ...ok, version: 1 })
+    expect(legacy.ok && JSON.parse(buildProject(legacy.state))).toEqual(ok)
+    const mechanical = {
+      reinforcement: { bottom: [{ n: 3, diameter_mm: 16, a_mm: 35 }] },
+      materials: { steel: 'cold_worked', f_yk_mpa: 500 },
+      actions: { m_ed_fi_knm: -40 },
+    }
+    const current = open({ ...ok, ...mechanical })
+    expect(current.ok && JSON.parse(prettyProject(setDuration(current.state, '90'))))
+      .toEqual({ ...ok, ...mechanical, duration_min: 90 })
+
+    const narrow = { ...ok, ...mechanical, section: { rect: { b: 140, h: 500 } } }
+    const result = inspect(JSON.stringify(narrow), false)
+    expect(result.error_code).toBe('reinforcement_spacing')
+    expect(JSON.parse(result.error_params)).toEqual({ path: 'reinforcement.bottom[0]' })
+    result.free()
   })
 })
 

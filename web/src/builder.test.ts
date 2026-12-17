@@ -14,7 +14,7 @@ const numeric = (t: Template) => Object.fromEntries(Object.entries(DEFAULT_DIMS[
 describe('buildProject', () => {
   it('initial state is today\'s 3-face beam, 120 min', () => {
     expect(parse(initialState)).toEqual({
-      version: 1,
+      version: 2,
       section: { rect: { b: 300, h: 500 } },
       exposure: ['fire', 'fire', 'ambient', 'fire'],
       fire: 'iso834',
@@ -99,6 +99,10 @@ describe('translateError', () => {
     ['flanges_too_tall', {}, 'i_beam', ['hft', 'hfb', 'h'], []],
     ['duration_range', { min: 15, max: 240, got: 300 }, 'rect', ['duration'], ['15', '240', '300']],
     ['too_many_nodes', { nodes: 90000, max: 40401 }, 'rect', [], ['90000', '40401']],
+    ['mechanical_value', { path: 'actions.v_ed_fi_kn' }, 'rect', [], ['actions.v_ed_fi_kn']],
+    ['concrete_strength', { path: 'materials.f_ck_mpa' }, 'rect', [], ['materials.f_ck_mpa']],
+    ['reinforcement_outside', { path: 'reinforcement.top[0]' }, 'tee', [], ['reinforcement.top[0]']],
+    ['reinforcement_spacing', { path: 'reinforcement.bottom[1]' }, 'rect', [], ['reinforcement.bottom[1]']],
   ]
   it.each(cases)('%s (%s)', (code, params, template, fields, shown) => {
     for (const dict of [es, en]) {
@@ -112,7 +116,8 @@ describe('translateError', () => {
 
   it('es and en have their own message for every Rust error code, never the fallback', () => {
     const codes = ['json', 'unsupported_version', 'exposure_count', 'invalid_duration', 'non_finite', 'too_few_edges', 'not_orthogonal',
-      'self_intersecting', 'no_fire_edge', 'invalid_dimension', 'web_wider_than_flange', 'flanges_too_tall', 'duration_range', 'too_many_nodes']
+      'self_intersecting', 'no_fire_edge', 'invalid_dimension', 'web_wider_than_flange', 'flanges_too_tall', 'duration_range', 'too_many_nodes',
+      'mechanical_value', 'concrete_strength', 'reinforcement_outside', 'reinforcement_spacing']
     for (const dict of [es, en]) {
       for (const code of codes) {
         expect(Object.hasOwn(dict.builder.errors, code), code).toBe(true)

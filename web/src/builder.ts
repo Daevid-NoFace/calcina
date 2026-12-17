@@ -40,7 +40,12 @@ export interface BuilderState {
   duration: string
   /** True right after the exposure was reset because the edge count changed. */
   notice: boolean
+  /** Mechanical inputs validated by Rust and carried through file and link saves. */
+  mechanical?: MechanicalFields
 }
+
+type MechanicalFields = Partial<Record<'reinforcement' | 'materials' | 'actions', unknown>>
+const MECHANICAL_KEYS = ['reinforcement', 'materials', 'actions'] as const
 
 /** Today's default: a beam exposed on 3 faces (bottom, right, left). */
 export const initialState: BuilderState = {
@@ -57,19 +62,20 @@ const num = (s: string): number => {
   return Number.isFinite(n) ? n : 0
 }
 
-/** Project JSON (version 1) of the state. Non-numeric dimensions go out as 0, so `inspect` reports them. */
+/** Project JSON (version 2) of the state. Non-numeric dimensions go out as 0, so `inspect` reports them. */
 export function buildProject(s: BuilderState): string {
   const d = Object.fromEntries(DIM_KEYS[s.template].map((k) => [k, num(s.dims[k] ?? '')]))
   const section =
     s.template === 'rect' ? { rect: d } : s.template === 'slab' ? { slab: d } : s.template === 'tee' ? { tee: d } : { i_beam: d }
   const dur = num(s.duration)
   return JSON.stringify({
-    version: 1,
+    version: 2,
     section,
     ...(s.exposure ? { exposure: s.exposure } : {}),
     fire: 'iso834',
     // Integer in u32 range; anything else goes out as 0 (invalid_duration).
     duration_min: Number.isInteger(dur) && dur > 0 ? Math.min(dur, 1e6) : 0,
+    ...s.mechanical,
   })
 }
 
@@ -84,15 +90,21 @@ export function isSavable(s: BuilderState): boolean {
 
 /** Inverse of `buildProject` for a text the Rust reader already accepted. Only `JSON.parse`: nothing is evaluated. */
 export function projectToState(json: string): BuilderState {
-  const p = JSON.parse(json) as { section: Record<string, Record<string, number>>; exposure?: Exposure[]; duration_min: number }
+  const p = JSON.parse(json) as MechanicalFields & {
+    section: Record<string, Record<string, number>>
+    exposure?: Exposure[]
+    duration_min: number
+  }
   const template = TEMPLATES.find((t) => t in p.section)
   if (!template) throw new Error('unknown section')
+  const mechanical = MECHANICAL_KEYS.filter((key) => p[key] != null).map((key) => [key, p[key]])
   return {
     template,
     dims: Object.fromEntries(DIM_KEYS[template].map((k) => [k, String(p.section[template][k])])),
     exposure: p.exposure ?? null,
     duration: String(p.duration_min),
     notice: false,
+    ...(mechanical.length ? { mechanical: Object.fromEntries(mechanical) } : {}),
   }
 }
 

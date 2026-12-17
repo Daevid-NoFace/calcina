@@ -95,9 +95,23 @@ Any section from a project file (the same JSON the web app saves):
 cargo run --release -p calcina-cli -- --project docs/examples/tee.json --out tee.csv
 ```
 
-The project file (`"version": 1`) holds the template and its dimensions in mm,
+The project file (`"version": 2`) holds the template and its dimensions in mm,
 an optional exposure per edge, the fire (`"iso834"`) and the duration in
-minutes; see [docs/examples/](docs/examples/).
+minutes. The CLI and web app also read version 1 thermal projects. See
+[docs/examples/](docs/examples/).
+
+Version 2 accepts optional `reinforcement`, `materials` and `actions` objects.
+For example, the following fields describe a bottom row of three 16 mm bars
+with a 35 mm axis distance, C30/37 concrete and a 60 kN·m sagging design moment.
+Mechanical inputs are validated on load. The CLI currently outputs temperatures.
+
+```json
+{
+  "reinforcement": { "bottom": [{ "n": 3, "diameter_mm": 16, "a_mm": 35 }] },
+  "materials": { "f_ck_mpa": 30 },
+  "actions": { "m_ed_fi_knm": 60 }
+}
+```
 
 ## Development
 

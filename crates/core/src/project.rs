@@ -1,27 +1,33 @@
-//! Versioned project file (JSON): a section template, optional per-edge exposures, a fire
-//! and a duration. Pure data and validation, no I/O: the caller reads and writes the text.
+//! Versioned project file (JSON) for thermal analysis and optional mechanical inputs.
+//! Pure data and validation, no I/O: the caller reads and writes the text.
 //!
 //! Lengths are in millimetres in the file; [`Shape::template`] converts to metres.
 //!
 //! ```json
 //! {
-//!   "version": 1,
+//!   "version": 2,
 //!   "section": { "tee": { "bf": 480, "hf": 160, "bw": 160, "h": 480 } },
 //!   "exposure": ["fire", "fire", "fire", "adiabatic", "ambient", "adiabatic", "fire", "fire"],
 //!   "fire": "iso834",
-//!   "duration_min": 120
+//!   "duration_min": 120,
+//!   "reinforcement": { "bottom": [{ "n": 3, "diameter_mm": 16, "a_mm": 35 }] },
+//!   "materials": { "f_ck_mpa": 30 },
+//!   "actions": { "m_ed_fi_knm": 60 }
 //! }
 //! ```
 //!
 //! `exposure` is optional (template defaults) and lists one entry per [`Template`] edge in
-//! its vertex order. [`Project::from_json`] checks only the schema; geometry is validated
-//! by [`Project::section`].
+//! its vertex order. [`Project::from_json`] checks the schema; [`Project::section`] validates
+//! geometry and mechanical inputs.
 
+use crate::reinforcement::{
+    Actions, Bar, Materials, MechanicalInputError, PlacedRow, Reinforcement,
+};
 use crate::section::{Exposure, Section, SectionError, Template};
 use serde::{Deserialize, Serialize};
 
-/// Current (and only) project file version.
-pub const VERSION: u32 = 1;
+/// Current project file version. Version 1 thermal projects are also accepted.
+pub const VERSION: u32 = 2;
 
 /// Section shape of a project; all lengths in millimetres.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -125,6 +131,15 @@ pub struct Project {
     pub fire: Fire,
     /// Fire duration [min]
     pub duration_min: u32,
+    /// Optional conventional steel reinforcement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reinforcement: Option<Reinforcement>,
+    /// Optional mechanical material properties; absent uses [`Materials::default`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub materials: Option<Materials>,
+    /// Optional design actions in the fire situation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actions: Option<Actions>,
 }
 
 /// Why a project could not be loaded or turned into a section.
@@ -132,7 +147,7 @@ pub struct Project {
 pub enum ProjectError {
     /// Invalid JSON or schema violation (message includes line and column)
     Json(String),
-    /// The file's `version` is not [`VERSION`]
+    /// The file's version is not supported
     UnsupportedVersion(u32),
     /// The exposure list does not have one entry per template edge
     ExposureCount {
@@ -145,6 +160,8 @@ pub enum ProjectError {
     Section(SectionError),
     /// `duration_min` is zero
     InvalidDuration,
+    /// The mechanical inputs failed validation.
+    Mechanical(MechanicalInputError),
 }
 
 impl std::fmt::Display for ProjectError {
@@ -152,7 +169,10 @@ impl std::fmt::Display for ProjectError {
         match self {
             Self::Json(msg) => write!(f, "invalid project file: {msg}"),
             Self::UnsupportedVersion(v) => {
-                write!(f, "unsupported project version {v} (expected {VERSION})")
+                write!(
+                    f,
+                    "unsupported project version {v} (expected 1 or {VERSION})"
+                )
             }
             Self::ExposureCount { expected, got } => {
                 write!(
@@ -162,6 +182,7 @@ impl std::fmt::Display for ProjectError {
             }
             Self::Section(e) => write!(f, "invalid section: {e}"),
             Self::InvalidDuration => write!(f, "duration_min must be greater than zero"),
+            Self::Mechanical(e) => write!(f, "{e}"),
         }
     }
 }
@@ -181,22 +202,40 @@ impl Project {
     ///
     /// The version is read first, so a file from a
     /// newer version reports [`ProjectError::UnsupportedVersion`] whatever else it holds.
-    /// Geometry is not validated here: see [`Project::section`].
+    /// Version 1 is upgraded to version 2 without mechanical inputs. See [`Project::section`]
+    /// for the second stage of validation.
     pub fn from_json(s: &str) -> Result<Project, ProjectError> {
-        // No deny_unknown_fields: only the version is read here.
+        // Inspect the header before decoding the body. Track the presence of v2 fields so
+        // a v1 file with a v2-only key still fails even if the key's value is null.
+        fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+            serde::de::IgnoredAny::deserialize(d).map(|_| true)
+        }
         #[derive(Deserialize)]
         struct Header {
             version: u32,
+            #[serde(default, deserialize_with = "present")]
+            reinforcement: bool,
+            #[serde(default, deserialize_with = "present")]
+            materials: bool,
+            #[serde(default, deserialize_with = "present")]
+            actions: bool,
         }
         let header: Header =
             serde_json::from_str(s).map_err(|e| ProjectError::Json(e.to_string()))?;
-        if header.version != VERSION {
+        if !matches!(header.version, 1 | VERSION) {
             return Err(ProjectError::UnsupportedVersion(header.version));
         }
-        let p: Project = serde_json::from_str(s).map_err(|e| ProjectError::Json(e.to_string()))?;
+        if header.version == 1 && (header.reinforcement || header.materials || header.actions) {
+            return Err(ProjectError::Json(
+                "reinforcement, materials and actions require project version 2".into(),
+            ));
+        }
+        let mut p: Project =
+            serde_json::from_str(s).map_err(|e| ProjectError::Json(e.to_string()))?;
         if p.duration_min == 0 {
             return Err(ProjectError::InvalidDuration);
         }
+        p.version = VERSION;
         Ok(p)
     }
 
@@ -208,8 +247,37 @@ impl Project {
     }
 
     /// Builds the validated [`Section`]: template geometry (errors as
-    /// [`ProjectError::Section`]) with the `exposure` list applied, if any.
+    /// [`ProjectError::Section`]) with the `exposure` list applied, if any. Also validates
+    /// optional mechanical inputs.
     pub fn section(&self) -> Result<Section, ProjectError> {
+        let section = self.geometry()?;
+        self.bar_rows(&section)?;
+        Ok(section)
+    }
+
+    /// Places longitudinal bars from the bottom then top rows, in file order within each
+    /// face. Bar positions are generated on demand. A thermal-only project has no bars.
+    pub fn longitudinal_bars(&self) -> Result<impl Iterator<Item = Bar> + use<>, ProjectError> {
+        let rows = self.bar_rows(&self.geometry()?)?;
+        Ok(rows.into_iter().flat_map(PlacedRow::bars))
+    }
+
+    fn bar_rows(&self, section: &Section) -> Result<Vec<PlacedRow>, ProjectError> {
+        let materials = self.materials.unwrap_or_default();
+        materials.validate().map_err(ProjectError::Mechanical)?;
+        if let Some(actions) = self.actions {
+            actions.validate().map_err(ProjectError::Mechanical)?;
+        }
+        self.reinforcement.as_ref().map_or_else(
+            || Ok(Vec::new()),
+            |r| {
+                r.layout(self.section, section, materials)
+                    .map_err(ProjectError::Mechanical)
+            },
+        )
+    }
+
+    fn geometry(&self) -> Result<Section, ProjectError> {
         let mut edges = self.section.template().edges()?;
         if let Some(exp) = &self.exposure {
             if exp.len() != edges.len() {
@@ -262,11 +330,14 @@ mod tests {
 
     fn proj(section: Shape, exposure: Option<Vec<Exposure>>) -> Project {
         Project {
-            version: 1,
+            version: VERSION,
             section,
             exposure,
             fire: Fire::Iso834,
             duration_min: 90,
+            reinforcement: None,
+            materials: None,
+            actions: None,
         }
     }
 
@@ -357,8 +428,8 @@ mod tests {
             Err(ProjectError::Json(_))
         ));
         assert_eq!(
-            Project::from_json(r#"{"version":2,"nonsense":true}"#),
-            Err(ProjectError::UnsupportedVersion(2))
+            Project::from_json(r#"{"version":3,"nonsense":true}"#),
+            Err(ProjectError::UnsupportedVersion(3))
         );
         assert!(matches!(
             Project::from_json(&TEE.replace("\"version\":1,", "")),
@@ -397,9 +468,47 @@ mod tests {
     #[test]
     fn example_tee_file() {
         let p = Project::from_json(include_str!("../../../docs/examples/tee.json")).unwrap();
+        assert_eq!(p.version, VERSION);
+        assert_eq!(p.longitudinal_bars().unwrap().count(), 0);
         assert_eq!(
             p.section().unwrap(),
             Section::tee(0.48, 0.16, 0.16, 0.48).unwrap()
         );
+    }
+
+    #[test]
+    fn mechanical_inputs_round_trip_and_keep_nested_schema_strict() {
+        let json = TEE.replace(
+            "\"version\":1",
+            r#""version":2,
+            "reinforcement":{"bottom":[{"n":3,"diameter_mm":16,"a_mm":35}],
+                "stirrups":{"diameter_mm":8,"spacing_mm":150,"legs":2,"cover_mm":25}},
+            "materials":{"f_ck_mpa":25,"aggregate":"calcareous","steel":"cold_worked"},
+            "actions":{"m_ed_fi_knm":-60}"#,
+        );
+        let p = Project::from_json(&json).unwrap();
+        assert!(p.section().is_ok());
+        assert_eq!(p.longitudinal_bars().unwrap().count(), 3);
+        assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
+        assert!(matches!(
+            Project::from_json(&json.replace("\"n\":3", "\"n\":3,\"extra\":0")),
+            Err(ProjectError::Json(_))
+        ));
+        assert!(matches!(
+            Project::from_json(&json.replace("\"version\":2", "\"version\":1")),
+            Err(ProjectError::Json(_))
+        ));
+        let invalid_shear = json.replace(
+            "\"m_ed_fi_knm\":-60",
+            "\"m_ed_fi_knm\":-60,\"v_ed_fi_kn\":-2",
+        );
+        let ProjectError::Mechanical(e) = Project::from_json(&invalid_shear)
+            .unwrap()
+            .section()
+            .unwrap_err()
+        else {
+            panic!("expected an invalid design action");
+        };
+        assert_eq!(e.path, "actions.v_ed_fi_kn");
     }
 }

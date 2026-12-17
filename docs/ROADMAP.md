@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M3 step 2, Project v2 (`PYRO-23`).
+**Current step:** M3 step 3, Equilibrium engine (`PYRO-24`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -385,9 +385,15 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
    incorporating the July 2008 corrigendum. Curve 3 follows §4.2.4.3(1)
    and Figure 4.2a. Tests cover every tabulated point for the implemented
    factors, intermediate values, and the 20–1200 °C endpoint policy.
-2. [ ] **Project v2.** `reinforcement`, `materials`, `actions`; bar placement
+2. [x] **Project v2.** `reinforcement`, `materials`, `actions`; bar placement
    from rows; validation (bars inside the section, minimum spacing); v1 and v2
    read; CLI reads v2.
+   The web saves v2 and preserves mechanical fields when editing a project's
+   thermal inputs. Longitudinal spacing follows EN 1992-1-1:2004 §8.2 with
+   configurable maximum aggregate size (20 mm by default). Slab bar placement
+   uses a 1 m mechanical width and samples the centre of the thermal strip.
+   CLI regression tests compare v1 and reinforced v2 thermal CSV data and
+   confirm rejection of insufficient clear spacing.
 3. [ ] **Equilibrium engine.** Mesh clipping by isoline or set-back, area and
    moment integrals; neutral axis by bisection with strain compatibility;
    analytical tests (20 °C = cold, imposed field = hand calculation).
