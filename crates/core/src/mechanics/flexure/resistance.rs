@@ -15,6 +15,8 @@ pub enum Resistance {
     },
     /// No concrete survives the isotherm. The method assigns zero resistance.
     NoConcrete,
+    /// A zero reference concrete factor leaves no effective concrete in the zone method.
+    NoEffectiveConcrete,
     /// The point has no reliable resistance.
     Indeterminate {
         /// Cause of the missing result.
@@ -25,11 +27,11 @@ pub enum Resistance {
 }
 
 impl Resistance {
-    /// Signed resistance [N·m] when known. Empty reduced concrete gives zero.
+    /// Signed resistance [N·m] when known. No effective concrete gives zero.
     pub fn moment(self) -> Option<f64> {
         match self {
             Self::Calculated { moment } => Some(moment),
-            Self::NoConcrete => Some(0.0),
+            Self::NoConcrete | Self::NoEffectiveConcrete => Some(0.0),
             Self::Indeterminate { .. } | Self::SlabLateralExposure => None,
         }
     }
@@ -91,6 +93,9 @@ pub enum DemandCheck {
         /// Largest verified class [min] allowed by Table B.1, from R60 to R240.
         /// With an indeterminate failure time this class is a lower bound.
         class_r_min: Option<u16>,
+        /// Highest numerical threshold [min] for the zone method, without a Table B.1 check.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        numerical_threshold_min: Option<u16>,
         /// Whether the demand is verified at 30 minutes from the start.
         verified_30_min: bool,
     },
@@ -99,13 +104,13 @@ pub enum DemandCheck {
 /// Full flexural calculation for a sequence of minute frames.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ResistanceSeries {
-    /// Original cross-section width used for Table B.1 [m].
+    /// Original reference width [m]. Table B.1 uses this width for the isotherm method.
     pub reference_width: f64,
     /// Samples from minute 0 onwards.
     pub points: Vec<ResistancePoint>,
     /// Flexural check of the signed action, if applicable.
     pub demand: DemandCheck,
-    /// Highest class supported by the reference width alone [min].
+    /// Highest class supported by the reference width alone [min], if Table B.1 applies.
     pub width_class_limit_min: Option<u16>,
 }
 
@@ -129,7 +134,7 @@ pub(super) fn verified_class(width: f64, through: f64) -> Option<u16> {
 pub(super) fn check_demand(
     points: &[ResistancePoint],
     demand: Option<f64>,
-    width: f64,
+    width: Option<f64>,
 ) -> DemandCheck {
     let Some(demand_knm) = demand else {
         return DemandCheck::NoDemand;
@@ -181,7 +186,15 @@ pub(super) fn check_demand(
         bending,
         failure,
         verified_through_min: through,
-        class_r_min: through.and_then(|minute| verified_class(width, minute)),
+        class_r_min: through
+            .zip(width)
+            .and_then(|(minute, width)| verified_class(width, minute)),
+        numerical_threshold_min: through.filter(|_| width.is_none()).and_then(|minute| {
+            [30, 60, 90, 120, 180, 240]
+                .into_iter()
+                .rev()
+                .find(|&threshold| minute >= f64::from(threshold))
+        }),
         verified_30_min: through.is_some_and(|minute| minute >= 30.0),
     }
 }
@@ -205,7 +218,7 @@ mod tests {
         let series = points(130, |minute| Resistance::Calculated {
             moment: -1000.0 * (340.5 - minute as f64),
         });
-        let result = check_demand(&series, Some(-220.0), 0.15);
+        let result = check_demand(&series, Some(-220.0), Some(0.15));
         let DemandCheck::Checked {
             bending,
             failure: FailureTime::Failed { minute },
@@ -231,7 +244,7 @@ mod tests {
             120.. => Resistance::NoConcrete,
             _ => Resistance::Calculated { moment: -150e3 },
         });
-        let result = check_demand(&series, Some(-150.0), 0.30);
+        let result = check_demand(&series, Some(-150.0), Some(0.30));
         let DemandCheck::Checked {
             failure,
             class_r_min,
@@ -255,11 +268,14 @@ mod tests {
     fn equality_qualifies_and_zero_demand_skips_classification() {
         let series = points(30, |_| Resistance::Calculated { moment: -100e3 });
         assert_eq!(
-            check_demand(&series, Some(0.0), 1.0),
+            check_demand(&series, Some(0.0), Some(1.0)),
             DemandCheck::ZeroDemand
         );
-        assert_eq!(check_demand(&series, None, 1.0), DemandCheck::NoDemand);
-        let result = check_demand(&series, Some(-100.0), 1.0);
+        assert_eq!(
+            check_demand(&series, None, Some(1.0)),
+            DemandCheck::NoDemand
+        );
+        let result = check_demand(&series, Some(-100.0), Some(1.0));
         assert!(matches!(
             result,
             DemandCheck::Checked {
@@ -274,13 +290,27 @@ mod tests {
     #[test]
     fn no_concrete_is_zero_and_can_fail_at_minute_zero() {
         let series = points(1, |_| Resistance::NoConcrete);
-        let result = check_demand(&series, Some(-100.0), 1.0);
+        let result = check_demand(&series, Some(-100.0), Some(1.0));
         assert!(matches!(
             result,
             DemandCheck::Checked {
                 failure: FailureTime::Failed { minute: 0.0 },
                 class_r_min: None,
                 verified_through_min: None,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn zone_threshold_is_numerical_without_an_isotherm_width_limit() {
+        let series = points(120, |_| Resistance::Calculated { moment: -100e3 });
+        assert!(matches!(
+            check_demand(&series, Some(-100.0), None),
+            DemandCheck::Checked {
+                failure: FailureTime::Survived { through_min: 120 },
+                class_r_min: None,
+                numerical_threshold_min: Some(120),
                 ..
             }
         ));

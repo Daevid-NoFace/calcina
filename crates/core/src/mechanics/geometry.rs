@@ -176,6 +176,13 @@ impl ReducedSection {
         total
     }
 
+    /// Scales x from thermal strip coordinates to mechanical section coordinates.
+    pub(super) fn scale_width(&mut self, scale: f64) {
+        for point in self.polygons.iter_mut().flatten() {
+            point[0] *= scale;
+        }
+    }
+
     /// Vertical extrema [min, max] [m] of retained concrete.
     pub(super) fn y_bounds(&self) -> Option<[f64; 2]> {
         let mut points = self.polygons.iter().flatten();

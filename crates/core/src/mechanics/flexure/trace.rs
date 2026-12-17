@@ -7,8 +7,8 @@ use serde::Serialize;
 use super::super::equilibrium::{LAMBDA, ULTIMATE_STRAIN};
 use super::resistance::STANDARD_WIDTHS;
 use super::{
-    Bending, CurveSelection, Direction, ES, Frame, Isotherm500, LEVEL, NARROWING_FACTOR,
-    Resistance, TENSION_LIMIT,
+    Bending, CurveSelection, Direction, ES, Flexure, Frame, LEVEL, NARROWING_FACTOR, Resistance,
+    TENSION_LIMIT,
 };
 
 const REDUCTION: &str = "ec2_1_2.b_1_1";
@@ -43,7 +43,12 @@ pub struct TraceStep {
 }
 
 impl TraceStep {
-    fn new(clause: &'static str, quantity: &'static str, value: f64, unit: &'static str) -> Self {
+    pub(super) fn new(
+        clause: &'static str,
+        quantity: &'static str,
+        value: f64,
+        unit: &'static str,
+    ) -> Self {
         Self {
             clause,
             quantity,
@@ -53,7 +58,7 @@ impl TraceStep {
         }
     }
 
-    fn with(mut self, quantity: &'static str, value: f64) -> Self {
+    pub(super) fn with(mut self, quantity: &'static str, value: f64) -> Self {
         self.inputs.push(TraceInput { quantity, value });
         self
     }
@@ -73,13 +78,13 @@ pub struct BendingTrace {
 }
 
 impl BendingTrace {
-    pub(super) fn slab_lateral_exposure(minute: usize, bending: Bending) -> Self {
+    pub(super) fn slab_lateral_exposure(minute: usize, bending: Bending, zones: bool) -> Self {
         Self {
             minute,
             bending,
             resistance: Resistance::SlabLateralExposure,
             steps: vec![TraceStep::new(
-                REDUCTION,
+                if zones { "ec2_1_2.b_2" } else { REDUCTION },
                 "slab_adiabatic_laterals",
                 0.0,
                 "",
@@ -89,7 +94,7 @@ impl BendingTrace {
 }
 
 pub(super) fn build(
-    method: &Isotherm500<'_>,
+    method: &Flexure<'_>,
     minute: usize,
     bending: Bending,
     frame: &Frame,
@@ -98,7 +103,28 @@ pub(super) fn build(
     use TraceStep as S;
     let f_ck = method.materials.f_ck_mpa * 1e6;
     let f_yk = method.materials.f_yk_mpa * 1e6;
-    let area = frame.section.area_moments();
+    let zones = frame.zones.is_some();
+    let procedure = if zones { "ec2_1_2.b_2" } else { PROCEDURE };
+    let mut steps = if let (Some(profiles), Some(zones)) = (&method.zones, &frame.zones) {
+        zones.trace(profiles)
+    } else {
+        vec![S::new(REDUCTION, "isotherm_temperature", LEVEL, "°C")]
+    };
+    if let Some(section) = &frame.section {
+        steps.push(
+            S::new(
+                procedure,
+                "retained_concrete_area",
+                section.area_moments().area,
+                "m²",
+            )
+            .with("horizontal_scale", method.x_scale)
+            .with(
+                "slab_centreline_projection",
+                f64::from(method.slab_profile.is_some() && !zones),
+            ),
+        );
+    }
     let mut factor = S::new(BLOCK, "concrete_narrowing_factor", 1.0, "");
     if let Some(trigger) = &calculation.narrowing {
         factor.value = NARROWING_FACTOR;
@@ -107,20 +133,15 @@ pub(super) fn build(
             .with("extreme_width_m", trigger.edge_width)
             .with("max_compression_width_m", trigger.max_width);
     }
-    let stress = f_ck * factor.value;
-    let mut steps = vec![
-        S::new(REDUCTION, "isotherm_temperature", LEVEL, "°C"),
-        S::new(PROCEDURE, "retained_concrete_area", area.area, "m²")
-            .with("horizontal_scale", method.x_scale)
-            .with(
-                "slab_centreline_projection",
-                f64::from(method.slab_profile.is_some()),
-            ),
+    let stress = f_ck * frame.concrete_factor() * factor.value;
+    steps.extend([
         S::new("ec2_1_2.2_3", "fire_material_partial_factor", 1.0, ""),
         S::new("ec2_1_1.3_1_6", "alpha_cc", 1.0, ""),
-        S::new(PROCEDURE, "concrete_characteristic_strength", f_ck, "Pa"),
+        S::new(procedure, "concrete_characteristic_strength", f_ck, "Pa"),
         factor,
-        S::new(BLOCK, "concrete_block_stress", stress, "Pa").with("f_ck_pa", f_ck),
+        S::new(BLOCK, "concrete_block_stress", stress, "Pa")
+            .with("f_ck_pa", f_ck)
+            .with("concrete_factor", frame.concrete_factor()),
         S::new(BLOCK, "block_depth_factor", LAMBDA, ""),
         S::new(
             "ec2_1_1.table_3_1",
@@ -136,19 +157,21 @@ pub(super) fn build(
         ),
         S::new("ec2_1_1.3_2_7", "room_temperature_steel_modulus", ES, "Pa"),
         S::new(STEEL_CURVE, "steel_characteristic_strength", f_yk, "Pa"),
-        S::new(
+    ]);
+    if !zones {
+        steps.push(S::new(
             "ec2_1_2.table_b_1",
             "reference_width",
             method.reference_width,
             "m",
-        ),
-    ];
-    for (class, minimum) in STANDARD_WIDTHS {
-        steps.push(
-            S::new("ec2_1_2.table_b_1", "minimum_width", minimum, "m")
-                .with("class_min", f64::from(class))
-                .with("meets_width", f64::from(method.reference_width >= minimum)),
-        );
+        ));
+        for (class, minimum) in STANDARD_WIDTHS {
+            steps.push(
+                S::new("ec2_1_2.table_b_1", "minimum_width", minimum, "m")
+                    .with("class_min", f64::from(class))
+                    .with("meets_width", f64::from(method.reference_width >= minimum)),
+            );
+        }
     }
     for (i, ((bar, thermal), &curve)) in method
         .bars
@@ -161,11 +184,11 @@ pub(super) fn build(
         let bar_area = PI * (bar.geometry.diameter / 2.0).powi(2);
         let k_s = thermal.strength_factor(curve);
         steps.extend([
-            S::new(PROCEDURE, "bar_temperature", thermal.temperature, "°C")
+            S::new(procedure, "bar_temperature", thermal.temperature, "°C")
                 .with("bar", bar_index)
                 .with("thermal_x_m", bar.geometry.thermal_xy[0])
                 .with("thermal_y_m", bar.geometry.thermal_xy[1]),
-            S::new(PROCEDURE, "bar_area", bar_area, "m²")
+            S::new(procedure, "bar_area", bar_area, "m²")
                 .with("bar", bar_index)
                 .with("x_m", bar.geometry.xy[0])
                 .with("y_m", bar.geometry.xy[1])
@@ -234,9 +257,9 @@ pub(super) fn build(
                 .with("relative_force_residual", eq.relative_force_residual),
         ]);
     }
-    let resistance = calculation.resistance();
+    let resistance = calculation.resistance(frame);
     if let Some(moment) = resistance.moment() {
-        steps.push(S::new(PROCEDURE, "bending_resistance", moment, "N·m"));
+        steps.push(S::new(procedure, "bending_resistance", moment, "N·m"));
     }
     BendingTrace {
         minute,

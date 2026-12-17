@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M3 step 5, Bending by the zone method (`PYRO-26`).
+**Current step:** M3 step 6, Shear by Annex D (`PYRO-27`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -341,13 +341,12 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
     (EN 1992-1-1 §3.1.7), f_cd,fi = f_ck; strain compatibility with
     ε_cu = 3.5 ‰, elastic-perfectly plastic steel (k_s·f_yk, k_Es·E_s);
     neutral axis depth by bisection on ΣF = 0.
-  - Zone method generalized: per exposed edge, temperature profile along the
-    normal from the edge midpoint to half the thickness in that direction (or
-    the adiabatic plane), n = 10 zones (≥ 3), k_c,m, θ_M, a_z by (B.11/B.12);
-    each exposed edge is set back by a_z (band clipping on orthogonal
-    polygons); remaining concrete at k_c(θ_M)·f_ck; same equilibrium.
-    Documented limitation: at re-entrant corners an edge's profile does not
-    see the other edge's heat.
+  - Zone method generalized: sample ten equal zones along the normal from
+    each exposed edge's midpoint. Use the first continuous thickness or half
+    of it if the opposite face is exposed. Apply each edge's own setback
+    from (B.11/B.12) and use the smallest reference k_c(θ_M) for the retained
+    concrete. At re-entrant corners, one midpoint profile does not represent
+    thermal variation along the edge.
   - Shear (Annex D): stirrup temperature at mid-height of each leg, curve 3;
     500 °C reduced section with EN 1992-1-1 §6.2 (V_Rd,c, V_Rd,s, θ = 45° by
     default).
@@ -426,8 +425,20 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
    (limit 1e-6). End-to-end tests use simulated thermal fields for the Annex A
    beam geometry, a T section and an adiabatic slab. Published resistance
    comparisons remain in `PYRO-28`.
-5. [ ] **Bending, zone method (generalized).** Trace; cross-check against the
+5. [x] **Bending, zone method (generalized).** Trace; cross-check against the
    500 °C method.
+   The trace distinguishes the one-sided equivalent-wall calculation from
+   independent edge profiles, reports the governing edge and records vertex
+   ties, undefined setbacks and setbacks clamped to zero. A uniform 20 °C
+   field retains the full section. Zero reference strength gives a known zero
+   resistance. Steel and the narrowing correction use the shared bending
+   calculation. Both directions, first failure and numerical flexural duration
+   thresholds are available per project. The Table B.1 class cap stays with
+   the isotherm method.
+   One-sided slab hand comparison: 9.89e-11 relative moment error (limit 1e-6).
+   Annex A beam, all minutes from 0 to 120 and both directions: maximum
+   difference was 17.014607% of the cold resistance in that direction, at
+   minute 120 in hogging. Regression limit: 21.27% (about 1.25 times measured).
 6. [ ] **Shear, Annex D.** V_Rd,fi(t) and trace.
 7. [ ] **Validation.** Table 5.5 coherence; bounded search for a published
    worked example (digitized if found); report in `docs/validation/`.

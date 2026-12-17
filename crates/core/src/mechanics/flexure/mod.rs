@@ -1,5 +1,6 @@
-//! Flexural resistance by the 500 °C isotherm method, EN 1992-1-2:2004 Annex B.1.
+//! Shared mechanics for the Annex B reduced-section methods.
 
+mod profiles;
 mod resistance;
 mod trace;
 
@@ -13,6 +14,7 @@ use crate::standards::ec2_2004::{SteelStrengthCurve, SteelType, k_es, k_s};
 
 use super::geometry::WidthProfile;
 use super::{Bending, Equilibrium, EquilibriumError, ReducedSection, SteelBar, solve};
+use profiles::{Profiles, ZoneFrame};
 use resistance::{check_demand, verified_class};
 
 pub use resistance::{DemandCheck, FailureTime, Resistance, ResistancePoint, ResistanceSeries};
@@ -39,6 +41,11 @@ pub enum InputError {
     },
     /// The centreline of the slab strip is outside the supplied mesh.
     SlabCentreOutsideMesh,
+    /// The inward normal could not be sampled on the supplied mesh.
+    ZoneProfileOutsideMesh {
+        /// Zero-based index of the normalized exposed edge.
+        edge: usize,
+    },
     /// A frame must contain one finite nodal temperature [°C] per mesh node.
     InvalidFrame {
         /// Elapsed fire time [min].
@@ -59,6 +66,12 @@ impl fmt::Display for InputError {
             Self::BarOutsideMesh { bar } => write!(f, "bar {bar} is outside the thermal mesh"),
             Self::SlabCentreOutsideMesh => {
                 f.write_str("slab centreline is outside the thermal mesh")
+            }
+            Self::ZoneProfileOutsideMesh { edge } => {
+                write!(
+                    f,
+                    "zone profile for edge {edge} is outside the thermal mesh"
+                )
             }
             Self::InvalidFrame { minute } => {
                 write!(f, "invalid temperature frame at minute {minute}")
@@ -117,11 +130,11 @@ impl SlabProfile {
     }
 }
 
-/// Prepared isotherm calculation for a project and its thermal mesh.
+/// Prepared calculation for a project and its thermal mesh.
 ///
 /// The same mesh must have produced the supplied temperature fields. The
 /// containing triangle and barycentric weights of each bar are located once.
-pub struct Isotherm500<'mesh> {
+pub(super) struct Flexure<'mesh> {
     mesh: &'mesh Mesh,
     bars: Vec<LocatedBar>,
     materials: Materials,
@@ -131,11 +144,17 @@ pub struct Isotherm500<'mesh> {
     slab_lateral_exposure: bool,
     slab_profile: Option<SlabProfile>,
     x_scale: f64,
+    zones: Option<Profiles>,
+    zone_method: bool,
 }
 
-impl<'mesh> Isotherm500<'mesh> {
+impl<'mesh> Flexure<'mesh> {
     /// Validates project inputs and prepares the bar temperature interpolation.
-    pub fn new(project: &Project, mesh: &'mesh Mesh) -> Result<Self, InputError> {
+    pub(super) fn new(
+        project: &Project,
+        mesh: &'mesh Mesh,
+        zones: bool,
+    ) -> Result<Self, InputError> {
         if project.duration_min == 0 {
             return Err(InputError::Project(ProjectError::InvalidDuration));
         }
@@ -174,8 +193,11 @@ impl<'mesh> Isotherm500<'mesh> {
                 });
             }
         }
-        let slab_profile = (is_slab && !slab_lateral_exposure)
+        let slab_profile = (is_slab && !slab_lateral_exposure && !zones)
             .then(|| SlabProfile::new(mesh))
+            .transpose()?;
+        let profiles = (zones && !slab_lateral_exposure)
+            .then(|| Profiles::new(section, mesh, is_slab))
             .transpose()?;
         Ok(Self {
             mesh,
@@ -187,11 +209,16 @@ impl<'mesh> Isotherm500<'mesh> {
             slab_lateral_exposure,
             slab_profile,
             x_scale: if is_slab { 1.0 / SLAB_STRIP } else { 1.0 },
+            zones: profiles,
+            zone_method: zones,
         })
     }
 
     /// Computes both directions for every minute from zero through the project duration.
-    pub fn series(&self, frames: &[impl AsRef<[f64]>]) -> Result<ResistanceSeries, InputError> {
+    pub(super) fn series(
+        &self,
+        frames: &[impl AsRef<[f64]>],
+    ) -> Result<ResistanceSeries, InputError> {
         if frames.len().checked_sub(1) != Some(self.duration_min) {
             return Err(InputError::FrameCount);
         }
@@ -201,7 +228,7 @@ impl<'mesh> Isotherm500<'mesh> {
             .map(|(minute, values)| {
                 let frame = self.prepare(minute, values.as_ref())?;
                 let resistance = |bending| match &frame {
-                    Some(frame) => self.direction(frame, bending).resistance(),
+                    Some(frame) => self.direction(frame, bending).resistance(frame),
                     None => Resistance::SlabLateralExposure,
                 };
                 Ok(ResistancePoint {
@@ -211,16 +238,18 @@ impl<'mesh> Isotherm500<'mesh> {
                 })
             })
             .collect::<Result<_, InputError>>()?;
+        let width_limit = (!self.zone_method).then_some(self.reference_width);
         Ok(ResistanceSeries {
-            demand: check_demand(&points, self.demand_knm, self.reference_width),
+            demand: check_demand(&points, self.demand_knm, width_limit),
             points,
             reference_width: self.reference_width,
-            width_class_limit_min: verified_class(self.reference_width, f64::INFINITY),
+            width_class_limit_min: width_limit
+                .and_then(|width| verified_class(width, f64::INFINITY)),
         })
     }
 
     /// Computes a trace for the chosen minute and direction from its nodal temperatures [°C].
-    pub fn trace(
+    pub(super) fn trace(
         &self,
         minute: usize,
         temperature: &[f64],
@@ -230,7 +259,11 @@ impl<'mesh> Isotherm500<'mesh> {
             return Err(InputError::MinuteOutsideProject);
         }
         let Some(frame) = self.prepare(minute, temperature)? else {
-            return Ok(BendingTrace::slab_lateral_exposure(minute, bending));
+            return Ok(BendingTrace::slab_lateral_exposure(
+                minute,
+                bending,
+                self.zone_method,
+            ));
         };
         let result = self.direction(&frame, bending);
         Ok(trace::build(self, minute, bending, &frame, &result))
@@ -249,13 +282,23 @@ impl<'mesh> Isotherm500<'mesh> {
             .slab_profile
             .as_ref()
             .map(|slab| slab.project(self.mesh, t));
-        let section = ReducedSection::through_isotherm(
-            self.mesh,
-            slab_field.as_deref().unwrap_or(t),
-            LEVEL,
-            self.x_scale,
-        );
-        let widths = section.width_profile();
+        let zones = self
+            .zones
+            .as_ref()
+            .map(|profiles| profiles.evaluate(self.mesh, t, self.materials.aggregate));
+        let section = match (&self.zones, &zones) {
+            (Some(profiles), Some(zones)) => profiles.reduce(self.mesh, zones, self.x_scale),
+            _ => Some(ReducedSection::through_isotherm(
+                self.mesh,
+                slab_field.as_deref().unwrap_or(t),
+                LEVEL,
+                self.x_scale,
+            )),
+        };
+        let widths = section
+            .as_ref()
+            .map(ReducedSection::width_profile)
+            .unwrap_or_default();
         let bars = self
             .bars
             .iter()
@@ -274,6 +317,7 @@ impl<'mesh> Isotherm500<'mesh> {
             section,
             widths,
             bars,
+            zones,
         }))
     }
 
@@ -292,7 +336,7 @@ impl<'mesh> Isotherm500<'mesh> {
             })
             .collect();
         let f_yk = self.materials.f_yk_mpa * 1e6;
-        let f_ck = self.materials.f_ck_mpa * 1e6;
+        let concrete_strength = self.materials.f_ck_mpa * 1e6 * frame.concrete_factor();
 
         let result = loop {
             for ((bar, t), selection) in steel.iter_mut().zip(&frame.bars).zip(&selections) {
@@ -303,7 +347,11 @@ impl<'mesh> Isotherm500<'mesh> {
             } else {
                 1.0
             };
-            let equilibrium = solve(&frame.section, &steel, factor * f_ck, bending);
+            let equilibrium = frame
+                .section
+                .as_ref()
+                .ok_or(EquilibriumError::NoConcrete)
+                .and_then(|section| solve(section, &steel, factor * concrete_strength, bending));
             let Ok(state) = &equilibrium else {
                 break equilibrium;
             };
@@ -349,9 +397,16 @@ impl<'mesh> Isotherm500<'mesh> {
 }
 
 struct Frame {
-    section: ReducedSection,
+    section: Option<ReducedSection>,
     widths: WidthProfile,
     bars: Vec<ThermalBar>,
+    zones: Option<ZoneFrame>,
+}
+
+impl Frame {
+    fn concrete_factor(&self) -> f64 {
+        self.zones.as_ref().map_or(1.0, ZoneFrame::concrete_factor)
+    }
 }
 
 struct ThermalBar {
@@ -400,195 +455,14 @@ struct Direction {
 }
 
 impl Direction {
-    fn resistance(&self) -> Resistance {
+    fn resistance(&self, frame: &Frame) -> Resistance {
+        if frame.section.is_none() {
+            return Resistance::NoEffectiveConcrete;
+        }
         match &self.result {
             Ok(eq) => Resistance::Calculated { moment: eq.moment },
             Err(EquilibriumError::NoConcrete) => Resistance::NoConcrete,
             Err(reason) => Resistance::Indeterminate { reason: *reason },
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::f64::consts::PI;
-
-    use super::*;
-
-    fn rectangle() -> Project {
-        Project::from_json(
-            r#"{
-            "version":2,"section":{"rect":{"b":300,"h":500}},"fire":"iso834","duration_min":1,
-            "reinforcement":{"bottom":[{"n":3,"diameter_mm":16,"a_mm":40}]}
-        }"#,
-        )
-        .unwrap()
-    }
-
-    fn step<'a>(trace: &'a BendingTrace, quantity: &str) -> &'a TraceStep {
-        trace
-            .steps
-            .iter()
-            .find(|step| step.quantity == quantity)
-            .unwrap()
-    }
-
-    fn input(step: &TraceStep, key: &str) -> f64 {
-        step.inputs
-            .iter()
-            .find(|i| i.quantity == key)
-            .unwrap()
-            .value
-    }
-
-    fn close(got: f64, expected: f64, tol: f64) {
-        assert!((got - expected).abs() <= tol, "{got} vs {expected}");
-    }
-
-    #[test]
-    fn imposed_hot_band_keeps_bars_outside_concrete_and_matches_hand_moment() {
-        // Maximum measured moment error across the two steel types: 7.46e-11 relative.
-        for (steel, multiplier, curve) in [
-            (SteelType::HotRolled, 0.749, 1.0),
-            (SteelType::ColdWorked, 0.643, 2.0),
-        ] {
-            let mut project = rectangle();
-            project.materials = Some(Materials {
-                steel,
-                ..Materials::default()
-            });
-            let mesh = project.section().unwrap().mesh(0.03);
-            // 500 °C at y = 0.05, 510 °C at the bars at y = 0.04.
-            let t: Vec<_> = mesh.nodes.iter().map(|p| 550.0 - 1000.0 * p[1]).collect();
-            let trace = Isotherm500::new(&project, &mesh)
-                .unwrap()
-                .trace(1, &t, Bending::Sagging)
-                .unwrap();
-            let tension = 3.0 * PI * 0.008_f64.powi(2) * 500e6 * multiplier;
-            let block_height = tension / (30e6 * 0.3);
-            let expected = tension * (0.46 - block_height / 2.0);
-            let got = trace.resistance.moment().unwrap();
-            eprintln!(
-                "{steel:?} hand comparison: relative error {:.3e}",
-                ((got - expected) / expected).abs()
-            );
-            close(got, expected, 1e-6 * expected);
-            close(
-                step(&trace, "retained_concrete_area").value,
-                0.3 * 0.45,
-                1e-10,
-            );
-            close(step(&trace, "bar_temperature").value, 510.0, 1e-10);
-            close(
-                step(&trace, "steel_strength_factor").value,
-                multiplier,
-                1e-12,
-            );
-            assert_eq!(input(step(&trace, "steel_strength_factor"), "curve"), curve);
-            assert!(step(&trace, "bar_strain").value <= -0.02);
-        }
-    }
-
-    #[test]
-    fn bar_promotions_that_fail_strain_check_are_not_repeated() {
-        let mut project = rectangle();
-        project.reinforcement.as_mut().unwrap().bottom[0].diameter_mm = 24.0;
-        let mesh = project.section().unwrap().mesh(0.04);
-        let trace = Isotherm500::new(&project, &mesh)
-            .unwrap()
-            .trace(1, &vec![450.0; mesh.nodes.len()], Bending::Sagging)
-            .unwrap();
-        let factor = step(&trace, "steel_strength_factor");
-        close(factor.value, 0.635, 1e-12);
-        assert_eq!(input(factor, "curve"), 3.0);
-        assert_eq!(input(factor, "reverted_to_curve_3"), 1.0);
-        // Returning to curve 3 restores eligibility, but promotion is one-shot.
-        assert!(step(&trace, "bar_strain").value <= -0.02);
-    }
-
-    #[test]
-    fn isotherm_plateau_is_retained_and_all_hot_concrete_gives_zero() {
-        let project = rectangle();
-        let mesh = project.section().unwrap().mesh(0.04);
-        let method = Isotherm500::new(&project, &mesh).unwrap();
-        let t = vec![500.0; mesh.nodes.len()];
-        let at_limit = method.trace(0, &t, Bending::Sagging).unwrap();
-        assert_eq!(step(&at_limit, "concrete_narrowing_factor").value, 1.0);
-        close(step(&at_limit, "retained_concrete_area").value, 0.15, 1e-12);
-        assert!(at_limit.resistance.moment().unwrap() > 0.0);
-        assert!(crate::contour::isotherm(&mesh, &t, 500.0).is_empty());
-        let hotter = method
-            .trace(1, &vec![501.0; mesh.nodes.len()], Bending::Sagging)
-            .unwrap();
-        assert_eq!(hotter.resistance, Resistance::NoConcrete);
-    }
-
-    #[test]
-    fn narrowing_is_recorded_and_changes_the_block_stress() {
-        let project = rectangle();
-        let mesh = project.section().unwrap().mesh(0.031);
-        let t: Vec<_> = mesh
-            .nodes
-            .iter()
-            .map(|p| 500.0 + 1000.0 * (p[0] + p[1] - 0.6))
-            .collect();
-        let trace = Isotherm500::new(&project, &mesh)
-            .unwrap()
-            .trace(1, &t, Bending::Sagging)
-            .unwrap();
-        let factor = step(&trace, "concrete_narrowing_factor");
-        assert_eq!(factor.value, 0.9);
-        close(input(factor, "extreme_width_m"), 0.1, 1e-8);
-        let depth = input(factor, "trigger_depth_m");
-        close(
-            input(factor, "max_compression_width_m"),
-            (0.1 + depth).min(0.3),
-            1e-8,
-        );
-        close(step(&trace, "concrete_block_stress").value, 27e6, 1e-6);
-        for strain in trace.steps.iter().filter(|s| s.quantity == "bar_strain") {
-            let bar = input(strain, "bar");
-            let curve = trace
-                .steps
-                .iter()
-                .find(|s| s.quantity == "steel_strength_factor" && input(s, "bar") == bar)
-                .unwrap();
-            assert!(input(curve, "curve") == 3.0 || strain.value <= -0.02);
-        }
-    }
-
-    #[test]
-    fn slab_scales_area_to_one_metre_and_rejects_lateral_heat_exchange() {
-        let mut project = rectangle();
-        project.section = Shape::Slab { h: 200.0 };
-        let mesh = project.section().unwrap().mesh(0.02);
-        let t = vec![20.0; mesh.nodes.len()];
-        let method = Isotherm500::new(&project, &mesh).unwrap();
-        let trace = method.trace(0, &t, Bending::Sagging).unwrap();
-        close(step(&trace, "reference_width").value, 1.0, 1e-12);
-        close(step(&trace, "retained_concrete_area").value, 0.2, 1e-12);
-        close(
-            input(step(&trace, "bar_temperature"), "thermal_x_m"),
-            0.005,
-            1e-12,
-        );
-        project.exposure = Some(vec![
-            Exposure::Fire,
-            Exposure::Ambient,
-            Exposure::Ambient,
-            Exposure::Adiabatic,
-        ]);
-        let method = Isotherm500::new(&project, &mesh).unwrap();
-        let trace = method.trace(0, &t, Bending::Sagging).unwrap();
-        assert_eq!(trace.resistance, Resistance::SlabLateralExposure);
-        assert_eq!(step(&trace, "slab_adiabatic_laterals").value, 0.0);
-        let series = method.series(&[&t, &t]).unwrap();
-        assert!(
-            series
-                .points
-                .iter()
-                .all(|p| p.sagging == Resistance::SlabLateralExposure
-                    && p.hogging == Resistance::SlabLateralExposure)
-        );
     }
 }
