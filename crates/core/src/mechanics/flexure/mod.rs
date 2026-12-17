@@ -2,6 +2,7 @@
 
 mod profiles;
 mod resistance;
+pub mod shear;
 mod trace;
 
 use std::fmt;

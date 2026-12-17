@@ -1,7 +1,8 @@
-//! Thermal-to-flexural integration for the Annex A beam geometry and a T section.
+//! Thermal integration for bending and shear using the 500 °C isotherm.
 
 use calcina_core::mechanics::Bending;
 use calcina_core::mechanics::isotherm500::Isotherm500;
+use calcina_core::mechanics::shear::Shear;
 use calcina_core::project::Project;
 use calcina_core::section::{DEFAULT_CONCRETE, DT, T_INITIAL};
 use calcina_core::thermal2d::solve;
@@ -30,6 +31,22 @@ fn check_simulated_series(json: &str, width: f64) {
     .unwrap();
 
     let analysis = Isotherm500::new(&project, &mesh).unwrap();
+    let shear = Shear::new(&project, &mesh).unwrap();
+    let curve = shear.series(&frames).unwrap();
+    let trace = shear.trace(minutes, &frames[minutes]).unwrap();
+    let initial = curve.points[0].resistance_n.unwrap();
+    let final_value = curve.points[minutes].resistance_n.unwrap();
+    assert!(final_value > 0.0 && final_value < initial);
+    assert!((trace.point.resistance_n.unwrap() - final_value).abs() < 1e-8);
+    assert_eq!(trace.directions.len(), 1);
+    assert_eq!(
+        trace.directions[0]
+            .steps
+            .iter()
+            .filter(|s| s.quantity == "leg_contribution")
+            .count(),
+        2
+    );
     let series = analysis.series(&frames).unwrap();
     assert_eq!(series.points.len(), minutes + 1);
     assert!((series.reference_width - width).abs() < 1e-12);
@@ -86,7 +103,8 @@ fn annex_a_beam_thermal_frames_feed_both_bending_directions() {
         r#"{
         "version":2,"section":{"rect":{"b":300,"h":600}},"fire":"iso834","duration_min":60,
         "reinforcement":{"bottom":[{"n":3,"diameter_mm":20,"a_mm":45}],
-                         "top":[{"n":2,"diameter_mm":16,"a_mm":35}]},
+                         "top":[{"n":2,"diameter_mm":16,"a_mm":35}],
+                         "stirrups":{"diameter_mm":8,"spacing_mm":150,"legs":2,"cover_mm":18}},
         "actions":{"m_ed_fi_knm":50}
     }"#,
         0.3,
@@ -99,7 +117,8 @@ fn tee_thermal_frames_feed_both_bending_directions() {
         r#"{
         "version":2,"section":{"tee":{"bf":480,"hf":160,"bw":160,"h":480}},"fire":"iso834","duration_min":60,
         "reinforcement":{"bottom":[{"n":2,"diameter_mm":16,"a_mm":35}],
-                         "top":[{"n":3,"diameter_mm":16,"a_mm":35}]},
+                         "top":[{"n":3,"diameter_mm":16,"a_mm":35}],
+                         "stirrups":{"diameter_mm":8,"spacing_mm":150,"legs":2,"cover_mm":18}},
         "actions":{"m_ed_fi_knm":-60}
     }"#,
         0.16,

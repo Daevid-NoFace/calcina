@@ -103,6 +103,13 @@ pub struct Stirrups {
     pub legs: u32,
     /// Clear concrete cover to the outside of the stirrup [mm].
     pub cover_mm: f64,
+    /// Compression strut angle to the longitudinal axis [°].
+    #[serde(default = "default_theta_deg")]
+    pub theta_deg: f64,
+}
+
+fn default_theta_deg() -> f64 {
+    45.0
 }
 
 /// Longitudinal and transverse steel as stored in the project file.
@@ -264,6 +271,12 @@ impl Reinforcement {
             check("reinforcement.stirrups.spacing_mm", positive(s.spacing_mm))?;
             check("reinforcement.stirrups.legs", s.legs >= 2)?;
             check("reinforcement.stirrups.cover_mm", positive(s.cover_mm))?;
+            // EN 1992-1-1:2004 (6.7N): 1 ≤ cot θ ≤ 2.5. Compare in degrees
+            // to reject periodic aliases and include both endpoints.
+            check(
+                "reinforcement.stirrups.theta_deg",
+                (0.4_f64.atan().to_degrees()..=45.0).contains(&s.theta_deg),
+            )?;
             let cover = s.cover_mm * MM;
             let diameter = s.diameter_mm * MM;
             if 2.0 * (cover + diameter) >= height

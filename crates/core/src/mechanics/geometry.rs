@@ -312,6 +312,36 @@ impl WidthProfile {
         profile
     }
 
+    /// Minimum width [m] between depths [m] from the compression face.
+    /// Only the inside limit counts at a boundary coinciding with a flange.
+    pub(super) fn minimum_width(&self, start: f64, end: f64, from_top: bool) -> f64 {
+        if self.height <= 0.0 || start >= end {
+            return 0.0;
+        }
+        let [lo, hi] = if from_top {
+            [1.0 - end / self.height, 1.0 - start / self.height]
+        } else {
+            [start / self.height, end / self.height]
+        };
+        // Match the ordinate precision used when assembling the profile.
+        let [lo, hi] = [lo, hi].map(|v| (v * 1e10).round() / 1e10);
+        let mut minimum = f64::INFINITY;
+        for pair in self.points.windows(2) {
+            let (a, b) = (&pair[0], &pair[1]);
+            let (left, right) = (a.y.max(lo), b.y.min(hi));
+            if left < right {
+                let y = if a.above < b.below { left } else { right };
+                let t = (y - a.y) / (b.y - a.y);
+                minimum = minimum.min((1.0 - t) * a.above + t * b.below);
+            }
+        }
+        if minimum.is_finite() {
+            minimum.max(0.0)
+        } else {
+            0.0
+        }
+    }
+
     /// One-sided width at the extreme compression fibre and maximum width
     /// between the fibre and the neutral axis, respectively [m].
     pub(super) fn compression_widths(&self, depth: f64, from_top: bool) -> (f64, f64) {
@@ -529,6 +559,19 @@ mod tests {
         let reduced = ReducedSection::from_setbacks(&mesh, &section, &[0.5, 0.0, 0.0, 0.0]);
         assert!(reduced.area_moments().centroid().is_none());
         assert!(reduced.y_bounds().is_none());
+    }
+
+    #[test]
+    fn shear_width_includes_tips_and_only_inside_limits_at_flange_steps() {
+        let profile = WidthProfile::from_polygons(&[vec![[0.0, 0.0], [0.5, 1.0], [-0.5, 1.0]]]);
+        assert_eq!(profile.minimum_width(0.2, 1.0, true), 0.0);
+        assert!((profile.minimum_width(0.2, 0.8, true) - 0.2).abs() < 1e-10);
+        let tee = Section::tee(0.6, 0.2, 0.2, 0.3).unwrap();
+        let mesh = tee.mesh(0.031);
+        let profile = ReducedSection::from_isotherm(&mesh, &vec![20.0; mesh.nodes.len()], 500.0)
+            .width_profile();
+        assert!((profile.minimum_width(0.1, 0.3, false) - 0.6).abs() < 1e-10);
+        assert!((profile.minimum_width(0.0, 0.3, true) - 0.2).abs() < 1e-10);
     }
 
     #[test]

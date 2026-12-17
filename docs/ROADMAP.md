@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M3 step 6, Shear by Annex D (`PYRO-27`).
+**Current step:** M3 step 7, Validation (`PYRO-28`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -347,9 +347,42 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
     from (B.11/B.12) and use the smallest reference k_c(θ_M) for the retained
     concrete. At re-entrant corners, one midpoint profile does not represent
     thermal variation along the edge.
-  - Shear (Annex D): stirrup temperature at mid-height of each leg, curve 3;
-    500 °C reduced section with EN 1992-1-1 §6.2 (V_Rd,c, V_Rd,s, θ = 45° by
-    default).
+  - Shear (Annex D): evaluate curve 3 at the temperature of point P on each
+    stirrup leg, where it crosses the boundary of the effective tension area
+    facing the neutral axis (EN 1992-1-2:2004 D.3(4)–(5), Figure D.2;
+    EN 1992-1-1:2004 §7.3.2). Apply EN 1992-1-1 §6.2 to the 500 °C reduced
+    section. Set the compression strut angle in `reinforcement.stirrups.theta_deg`
+    (default 45°), with the recommended limits 1 ≤ cot θ ≤ 2.5 (6.7N).
+    Without stirrups, use V_Rd,c. With stirrups, use min(V_Rd,s, V_Rd,max)
+    and report all three values in the trace. Use z = 0.9d for both V_Rd,s
+    and V_Rd,max, with d measured from the reduced compression face at each
+    minute to the area centroid of bars with tensile strain in the bending
+    equilibrium (EN 1992-1-1:2004 §6.2.3(1), no axial force).
+    V_Rd,c neither adds to nor sets a lower bound on the reinforced resistance.
+    Space vertical legs uniformly across the original web, with outer axes
+    at clear cover + half the stirrup diameter from each side. Sum the leg
+    contributions to V_Rd,s = (z cot θ / s) Σᵢ A_sw,i k_s(T_P,i) f_yk.
+    Trace each leg's P coordinates, temperature, curve 3 factor and contribution.
+    Positive M_Ed,fi puts the bottom in tension and negative M_Ed,fi puts
+    the top in tension. For zero or missing M_Ed,fi, evaluate both directions
+    at each minute. If both are valid, use the lower shear resistance and
+    trace the governing direction.
+    If either is indeterminate, the overall resistance is indeterminate.
+    Keep both directional results in the trace, including any valid value.
+    For each direction and minute with stirrups, locate P using the reduced
+    section depth h, effective depth d and corresponding neutral axis depth x.
+    Measure h_c,eff = min(2.5(h − d), (h − x)/3, h/2) from the reduced tension
+    face. If h − d < 0, report that direction as indeterminate in the trace.
+    For rectangular, T and I sections, use the minimum residual width in the
+    tension zone for V_Rd,c and the minimum residual web width between the
+    compression and tension chords for V_Rd,max. For slabs with adiabatic
+    sides, use a 1 m reference width for both checks.
+    Include the extreme tension fibre even when it tapers to a point. A zero
+    tension-zone width gives a known V_Rd,c of zero. Trace the reason and
+    skip the reinforcement ratio to avoid dividing by zero.
+    For A_sl, assume that longitudinal tension bars extend at least l_bd + d
+    beyond the section (EN 1992-1-1:2004 §6.2.2, Figure 6.3). State in the
+    trace that sufficient anchorage is assumed and has not been verified.
 - **Validation:** (1) analytical: a uniform 20 °C field gives the cold
   EN 1992-1-1 result (1e-6), an imposed field gives a hand-calculated reduced
   section; (2) bounded search for a published worked example (Designers'
@@ -439,7 +472,14 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
    Annex A beam, all minutes from 0 to 120 and both directions: maximum
    difference was 17.014607% of the cold resistance in that direction, at
    minute 120 in hogging. Regression limit: 21.27% (about 1.25 times measured).
-6. [ ] **Shear, Annex D.** V_Rd,fi(t) and trace.
+6. [x] **Shear, Annex D.** V_Rd,fi(t) and trace (`PYRO-27`).
+   `mechanics::shear::Shear` evaluates minute frames, interpolates the first
+   failure against positive V_Ed,fi and stops the check at unresolved samples.
+   The hand check for a 300 × 500 mm beam with d = 460 mm and two Ø8 legs
+   at 150 mm gives 138.733 kN at 20 °C and 117.923 kN with P temperatures
+   of 100 and 400 °C. Peak relative error including interpolation was
+   2.67e-15 (limit 3.4e-15). Thermal integration tests cover 60 minutes
+   for the Annex A beam geometry and a T section.
 7. [ ] **Validation.** Table 5.5 coherence; bounded search for a published
    worked example (digitized if found); report in `docs/validation/`.
 8. [ ] **WASM and CLI.** `check(project_json)` with the cached thermal result

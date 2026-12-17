@@ -63,7 +63,10 @@ describe('open filter', () => {
     const legacy = open({ ...ok, version: 1 })
     expect(legacy.ok && JSON.parse(buildProject(legacy.state))).toEqual(ok)
     const mechanical = {
-      reinforcement: { bottom: [{ n: 3, diameter_mm: 16, a_mm: 35 }] },
+      reinforcement: {
+        bottom: [{ n: 3, diameter_mm: 16, a_mm: 35 }],
+        stirrups: { diameter_mm: 8, spacing_mm: 150, legs: 2, cover_mm: 18, theta_deg: 30 },
+      },
       materials: { steel: 'cold_worked', f_yk_mpa: 500 },
       actions: { m_ed_fi_knm: -40 },
     }

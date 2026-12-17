@@ -147,40 +147,20 @@ pub(super) fn check_demand(
     } else {
         Bending::Hogging
     };
-    let required = demand_knm.abs();
-    let mut previous = None;
-    let mut through = None;
-    let mut failure = FailureTime::Survived {
-        through_min: points.len() - 1,
+    let selected = |point: &ResistancePoint| match bending {
+        Bending::Sagging => point.sagging,
+        Bending::Hogging => point.hogging,
     };
-    for point in points {
-        let resistance = match bending {
-            Bending::Sagging => point.sagging,
-            Bending::Hogging => point.hogging,
-        };
-        if resistance == Resistance::SlabLateralExposure {
-            return DemandCheck::SlabLateralExposure;
-        }
-        let Some(moment) = resistance.moment() else {
-            failure = FailureTime::Indeterminate {
-                first_unknown_min: point.minute,
-            };
-            break;
-        };
-        let capacity = moment.abs() / 1000.0;
-        if capacity < required {
-            let minute = previous.map_or(0.0, |p: f64| {
-                (point.minute - 1) as f64 + (p - required) / (p - capacity)
-            });
-            if previous.is_some() {
-                through = Some(minute);
-            }
-            failure = FailureTime::Failed { minute };
-            break;
-        }
-        through = Some(point.minute as f64);
-        previous = Some(capacity);
+    if points
+        .first()
+        .is_some_and(|p| selected(p) == Resistance::SlabLateralExposure)
+    {
+        return DemandCheck::SlabLateralExposure;
     }
+    let capacities = points
+        .iter()
+        .map(|p| selected(p).moment().map(|m| m.abs() / 1000.0));
+    let (failure, through) = first_failure(capacities, demand_knm.abs());
     DemandCheck::Checked {
         demand_knm,
         bending,
@@ -197,6 +177,43 @@ pub(super) fn check_demand(
         }),
         verified_30_min: through.is_some_and(|minute| minute >= 30.0),
     }
+}
+
+/// Compare consecutive minute samples and stop at the first gap or undershoot.
+pub(super) fn first_failure(
+    capacities: impl Iterator<Item = Option<f64>>,
+    required: f64,
+) -> (FailureTime, Option<f64>) {
+    let mut previous = None;
+    let mut through = None;
+    for (minute, value) in capacities.enumerate() {
+        let Some(capacity) = value else {
+            return (
+                FailureTime::Indeterminate {
+                    first_unknown_min: minute,
+                },
+                through,
+            );
+        };
+        if capacity < required {
+            let crossing =
+                previous.map(|p: f64| (minute - 1) as f64 + (p - required) / (p - capacity));
+            return (
+                FailureTime::Failed {
+                    minute: crossing.unwrap_or(0.0),
+                },
+                crossing,
+            );
+        }
+        through = Some(minute as f64);
+        previous = Some(capacity);
+    }
+    (
+        FailureTime::Survived {
+            through_min: through.unwrap_or(0.0) as usize,
+        },
+        through,
+    )
 }
 
 #[cfg(test)]

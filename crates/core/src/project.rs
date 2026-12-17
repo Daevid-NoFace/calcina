@@ -477,6 +477,41 @@ mod tests {
     }
 
     #[test]
+    fn strut_angle_uses_recommended_ec2_limits() {
+        let json = TEE.replace(
+            "\"version\":1",
+            r#""version":2,"reinforcement":{"stirrups":{
+                "diameter_mm":8,"spacing_mm":150,"legs":2,"cover_mm":25}}"#,
+        );
+        let angle = |p: &Project| {
+            p.reinforcement
+                .as_ref()
+                .unwrap()
+                .stirrups
+                .unwrap()
+                .theta_deg
+        };
+        assert_eq!(angle(&Project::from_json(&json).unwrap()), 45.0);
+        let with_angle = |theta: f64| {
+            Project::from_json(
+                &json.replace("\"legs\":2", &format!("\"legs\":2,\"theta_deg\":{theta}")),
+            )
+            .unwrap()
+        };
+        for theta in [21.80140948635181, 30.0, 45.0] {
+            let p = with_angle(theta);
+            p.section().unwrap();
+            assert!((angle(&Project::from_json(&p.to_json()).unwrap()) - theta).abs() < 1e-12);
+        }
+        for theta in [-135.0, 0.0, 21.8, 45.001, 225.0] {
+            let ProjectError::Mechanical(e) = with_angle(theta).section().unwrap_err() else {
+                panic!("expected an invalid strut angle");
+            };
+            assert_eq!(e.path, "reinforcement.stirrups.theta_deg");
+        }
+    }
+
+    #[test]
     fn mechanical_inputs_round_trip_and_keep_nested_schema_strict() {
         let json = TEE.replace(
             "\"version\":1",

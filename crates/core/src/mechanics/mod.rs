@@ -1,4 +1,4 @@
-//! Reduced concrete geometry and uniaxial bending equilibrium.
+//! Reduced concrete geometry, bending and shear resistance.
 
 mod equilibrium;
 mod flexure;
@@ -9,4 +9,5 @@ pub mod zones;
 pub use equilibrium::{
     BarResult, Bending, ConcreteResult, Equilibrium, EquilibriumError, SteelBar, solve,
 };
+pub use flexure::shear;
 pub use geometry::{AreaMoments, ReducedSection};
