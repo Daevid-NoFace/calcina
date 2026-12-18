@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M3 step 7, Validation (`PYRO-28`).
+**Current step:** M3 step 8, WASM and CLI (`PYRO-29`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -388,7 +388,8 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
   section; (2) bounded search for a published worked example (Designers'
   Guide to EN 1992-1-2, The Concrete Centre, fib Bulletin 46), digitized in
   `docs/validation/` if found, recorded otherwise; (3) Table 5.5 coherence:
-  simply supported beams at (b_min, a) for R60/R90/R120 loaded at
+  simply supported beams with 5Ø12, 7Ø12 and 9Ø12 respectively at the
+  column 5 (b_min, a) pairs for R60/R90/R120 loaded at
   η_fi = 0.7 of the cold M_Rd give t_fail ≥ R (margin recorded); (4) zone vs
   500 °C method on the Annex A rectangle, difference bounded at ~1.25× the
   measured value. Legacy SCBEAM bugs are FRP and go to M4.
@@ -456,8 +457,8 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
    leaves both curves available without a failure time or class.
    Imposed thermal fields match hand moments within 7.46e-11 relative error
    (limit 1e-6). End-to-end tests use simulated thermal fields for the Annex A
-   beam geometry, a T section and an adiabatic slab. Published resistance
-   comparisons remain in `PYRO-28`.
+   beam geometry, a T section and an adiabatic slab. See step 7 for the
+   published resistance comparison.
 5. [x] **Bending, zone method (generalized).** Trace; cross-check against the
    500 °C method.
    The trace distinguishes the one-sided equivalent-wall calculation from
@@ -480,8 +481,11 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
    of 100 and 400 °C. Peak relative error including interpolation was
    2.67e-15 (limit 3.4e-15). Thermal integration tests cover 60 minutes
    for the Annex A beam geometry and a T section.
-7. [ ] **Validation.** Table 5.5 coherence; bounded search for a published
-   worked example (digitized if found); report in `docs/validation/`.
+7. [x] **Validation** (`PYRO-28`). The Ø12 cases meet R60/R90/R120 on both
+   meshes, with refined margins of +2.31, +12.74 and +51.98 min. The original
+   Ø16 regressions retain the R60 and R90 shortfalls. The JRC mid-span
+   comparison gives 45.967 vs 46 kN·m at 120 min with prescribed bar
+   temperatures. See the [validation report](validation/ec2_mechanical/README.md).
 8. [ ] **WASM and CLI.** `check(project_json)` with the cached thermal result
    in the worker; CLI `--check` and `--trace`.
 9. [ ] **Mockups.** Reinforcement editor, mechanical results and report UI

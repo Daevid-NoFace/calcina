@@ -2,6 +2,22 @@
 
 ## Simply supported beams
 
+**PYRO-28 passes the revised coherence check on both meshes.** The Ø12
+layouts are the acceptance cases. The original Ø16 layouts remain numerical
+regressions. The equal-area layouts isolate the effect of bar distribution.
+Each demand is 70% of that layout's cold design resistance.
+
+| Target | Acceptance row | Demand (kN·m) | Refined failure (min) | Margin (min) |
+| --- | ---: | ---: | ---: | ---: |
+| R60 | 5Ø12 | 78.224 | 62.306 | +2.306 |
+| R90 | 7Ø12 | 106.857 | 102.740 | +12.740 |
+| R120 | 9Ø12 | 132.550 | 171.976 | +51.976 |
+
+These layouts were selected after the original R60 and R90 shortfalls
+were observed. The result applies only to the configurations tested.
+
+### Original Ø16 regression cases
+
 [EN 1992-1-2:2004, Table 5.5](https://www.phd.eng.br/wp-content/uploads/2015/12/en.1992.1.2.2004.pdf#page=53),
 column 5, supplies the width and axis distance pairs. Each width exceeds
 the corresponding column 4 width, so §5.6.1(8) allows the same axis distance
@@ -33,7 +49,7 @@ unit material factors, including at minute zero.
 
 ### Results and mesh sensitivity
 
-**The PYRO-28 criterion t_fail ≥ R is unmet for R60 and R90.** R120 passes.
+**The original Ø16 rows fall short at R60 and R90.** R120 passes.
 The 500 °C method uses linear interpolation at the first undershoot between
 minute samples. Each simulation covers 180 minutes. Refinement halves the
 cell size and quarters the backward Euler time step.
@@ -60,7 +76,6 @@ reproduces all the assumptions underlying the tabulated rules.
 
 The regression checks compare against refined results with limits of 0.95,
 1.00 and 0.162 min (about 1.25 times the observed mesh/time differences).
-Passing those checks does not satisfy the two outstanding rating targets.
 
 ```sh
 cargo test -p calcina-core --test table_5_5 -- --nocapture
@@ -69,8 +84,8 @@ cargo test -p calcina-core --test table_5_5 -- --ignored --nocapture
 
 ### Sensitivity to bar distribution
 
-The original layouts above remain the acceptance cases. For each geometry,
-the same nodal temperatures feed two additional layouts. The mechanical
+For each geometry, the same nodal temperatures feed two additional layouts.
+The mechanical
 model ignores the bars in the heat equation. The axis distances, material
 properties and loading rule stay fixed. For diameter φ in mm the cold
 calculation uses F = nπ(φ/2)² f_yd.

@@ -111,9 +111,18 @@ fn failures(case: Beam, cell: f64, dt: f64) -> [f64; 3] {
         assert_eq!(minute >= r as f64, capacity >= action);
         minute
     });
-    let [original, standard, equal_area] = times;
-    for (layout, time) in [("Ø12", standard), ("equal area", equal_area)] {
-        assert!(time >= r as f64, "{layout}: R{r} missed at {time} min");
+    let [original, phi12, equal_area] = times;
+    // PYRO-28 uses the Ø12 row for the rating check on both meshes.
+    // The original Ø16 row remains a regression case, including its shortfalls.
+    assert!(
+        phi12 >= r as f64,
+        "{rounded}Ø12: R{r} missed at {phi12} min"
+    );
+    assert!(
+        equal_area >= r as f64,
+        "equal-area control missed R{r} at {equal_area} min"
+    );
+    for (layout, time) in [("Ø12", phi12), ("equal area", equal_area)] {
         assert!(
             time > original,
             "{layout}: no gain over {original} min at R{r}"

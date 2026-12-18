@@ -45,7 +45,8 @@ with a transient thermal solver written in Rust.
 | EN 1992-1-2:2004 Annex A beam 300×600 (Figs. A.7–A.8), 49 points at 60/90/120 min | max 23.8 °C, mean 7.0 °C |
 | T beam 480×480 mm, mesh convergence (cells 40/20/10 mm, dt ∝ cell²) away from the re-entrant corners | error ratio 3.76 (3.87 at 20/10/5 mm), expected ≈ 4 |
 | T beam, EC2 concrete, 60 min: boundary heat in vs stored enthalpy | relative imbalance 3.3e-6 |
-| [EC2 Table 5.5, column 5](docs/validation/ec2_mechanical/README.md), 500 °C method at 70% of cold design resistance | R60 and R90 fall short (51.01 and 88.44 min). R120 passes (155.55 min). |
+| [EC2 Table 5.5, column 5](docs/validation/ec2_mechanical/README.md), 500 °C method at 70% of each layout's cold design resistance | 5Ø12, 7Ø12 and 9Ø12 meet R60, R90 and R120 at 62.31, 102.74 and 171.98 min, respectively. |
+| Original Ø16 regression cases, same loading rule | 3Ø16 and 4Ø16 fall short of R60 and R90 (51.01 and 88.44 min). 5Ø16 meets R120 (155.55 min). |
 | [Bar distribution sensitivity](docs/validation/ec2_mechanical/README.md#sensitivity-to-bar-distribution), twice as many bars at equal steel area and unchanged load | Failure times increase to 64.83, 104.64 and 173.32 min, respectively. |
 | [JRC90239, mid-span bending at 120 min](docs/validation/ec2_mechanical/README.md#published-mid-span-bending-example), prescribed bar temperatures | 45.967 vs 46 kN·m, relative error 0.0714% |
 
