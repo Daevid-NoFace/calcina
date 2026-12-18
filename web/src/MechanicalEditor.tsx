@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useT } from './i18n'
 import type { BuilderState } from './builder'
-import { defaultStirrups, fieldLabel, example, faces, identified, rowsOf, type Actions, type MechanicalFields, type Reinforcement, type Row } from './reinforcement'
+import { actionUnits, defaultStirrups, fieldLabel, example, faces, identified, rowsOf, type Actions, type MechanicalFields, type Reinforcement, type Row } from './reinforcement'
 
 const grid = 'grid grid-cols-1 gap-4 sm:grid-cols-2'
 
@@ -14,8 +14,9 @@ function Numeric({ label, value, change, compact, invalid }: {
   return compact ? input : <label className="lab-label">{label}{input}</label>
 }
 
-function FireActions({ actions, update }: { actions: Actions; update: (a: Actions) => void }) {
+function FireActions({ actions, update, slab }: { slab: boolean; actions: Actions; update: (a: Actions) => void }) {
   const t = useT().editor
+  const { m_ed_fi_knm: momentUnit, v_ed_fi_kn: shearUnit } = actionUnits(slab)
   const [eta, setEta] = useState(Number.NaN)
   const [moment, setMoment] = useState(Number.NaN)
   const [shear, setShear] = useState(Number.NaN)
@@ -26,16 +27,16 @@ function FireActions({ actions, update }: { actions: Actions; update: (a: Action
     <p className="mb-4 text-slate-600">{t.loads}</p>
     <div className={grid}>
       {(['m_ed_fi_knm', 'v_ed_fi_kn'] as const).map(k =>
-        <Numeric key={k} label={t[k]} value={actions[k]} change={x => update({ ...actions, [k]: Number.isNaN(x) ? undefined : x })} />)}
+        <Numeric key={k} label={fieldLabel(k, t, slab)} value={actions[k]} change={x => update({ ...actions, [k]: Number.isNaN(x) ? undefined : x })} />)}
     </div>
     <details className="mt-4 rounded-lg border border-slate-200 p-4">
       <summary className="cursor-pointer font-semibold text-accent">{t.helper}</summary>
       <div className={grid + ' mt-4'}>
-        <Numeric label="MEd [kN·m]" value={moment} change={setMoment} />
-        <Numeric label="VEd [kN]" value={shear} change={setShear} />
+        <Numeric label={`MEd [${momentUnit}]`} value={moment} change={setMoment} />
+        <Numeric label={`VEd [${shearUnit}]`} value={shear} change={setShear} />
         <Numeric label="0 < ηfi ≤ 1" value={eta} change={setEta} />
       </div>
-      <p className="my-4">{t.preview} · MEd,fi = {m ?? '—'} kN·m · VEd,fi = {v ?? '—'} kN</p>
+      <p className="my-4">{t.preview} · MEd,fi = {m ?? '—'} {momentUnit} · VEd,fi = {v ?? '—'} {shearUnit}</p>
       <button className="lab-button lab-primary" disabled={!ready}
         onClick={() => update({ m_ed_fi_knm: m ?? actions.m_ed_fi_knm, v_ed_fi_kn: v ?? actions.v_ed_fi_kn })}>{t.apply}</button>
     </details>
@@ -139,6 +140,6 @@ export function MechanicalEditor({ state, update, selected, select, accepts, err
         </label>
       })}
     </div>}
-    {tab === 'actions' && <FireActions actions={m.actions ?? {}} update={actions => update({ ...m, actions })} />}
+    {tab === 'actions' && <FireActions slab={state.template === 'slab'} actions={m.actions ?? {}} update={actions => update({ ...m, actions })} />}
   </section>
 }

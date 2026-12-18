@@ -280,7 +280,7 @@ function Document({
     : inspection && !inspection.ok
       ? translateError(
           inspection.code,
-          { ...inspection.params, path: fieldLabel(String(inspection.params.path ?? ''), t.editor) },
+          { ...inspection.params, path: fieldLabel(String(inspection.params.path ?? ''), t.editor, slab) },
           t,
           state.template,
         ).message
@@ -330,16 +330,20 @@ function Document({
             </div>
             <h1>
               {mechanics ? d.resistance : t.editor.thermal}
-              {identity?.element && ' · ' + identity.element}
+              {identity?.element && <> · <span data-cover-field={d.element}>{identity.element}</span></>}
             </h1>
-            <p>{[identity?.project, identity?.author].filter(Boolean).join(' · ')}</p>
+            <p>
+              {identity?.project && <span data-cover-field={d.project}>{identity.project}</span>}
+              {identity?.project && identity.author && ' · '}
+              {identity?.author && <span data-cover-field={d.author}>{identity.author}</span>}
+            </p>
             <p>
               {t.builder.templates[state.template]} ·{' '}
               {DIM_KEYS[state.template].map((key) => key + ' = ' + state.dims[key] + ' mm').join(' · ')} · ISO
               834 {slab && ' · ' + d.width}
             </p>
             {mechanics && (
-              <p>
+              <p data-cover-field={t.editor.reinforcement}>
                 {rowsOf(reinforcement)
                   .map(
                     ({ face, row }) =>

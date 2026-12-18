@@ -51,6 +51,28 @@ function fitWidth(block: HTMLElement) {
   }
 }
 
+/** Keep the checks and warnings together. Only shorten the paper copy,
+ * then print each shortened field in full on the following sheets. */
+export function fitCover(nodes: Iterable<Pick<HTMLElement, 'textContent' | 'dataset'>>, fits: () => boolean) {
+  if (fits()) return []
+  const fields = Array.from(nodes, (node) => ({
+    node,
+    label: node.dataset.coverField!,
+    text: node.textContent ?? '',
+    chars: Array.from(node.textContent ?? ''),
+  }))
+  const preview = (limit: number) => {
+    for (const { node, chars, text } of fields) {
+      node.textContent = chars.length > limit ? chars.slice(0, limit).join('') + '…' : text
+    }
+    return fits()
+  }
+  // Avoid filling the cover with several thousand characters of metadata.
+  const limit = fittingPrefix(96, preview)
+  preview(limit)
+  return fields.filter(({ chars }) => chars.length > limit).map(({ label, text }) => ({ label, text }))
+}
+
 export function paginateReport(source: HTMLElement, host: HTMLElement, notice: string) {
   const masthead = source.querySelector('.masthead')!
   const numbers: HTMLElement[] = []
@@ -136,7 +158,11 @@ export function paginateReport(source: HTMLElement, host: HTMLElement, notice: s
     let pending = div('sheet-block')
     const flush = () => {
       if (!pending.childElementCount) return
-      place(pending)
+      if (id === 'summary') {
+        // Measure the whole cover before committing any page breaks.
+        body.append(pending)
+        fitWidth(pending)
+      } else place(pending)
       pending = div('sheet-block')
     }
     function collect(parent: HTMLElement) {
@@ -163,6 +189,25 @@ export function paginateReport(source: HTMLElement, host: HTMLElement, notice: s
     }
     collect(copy)
     flush()
+    if (id === 'summary') {
+      const continuation = fitCover(body.querySelectorAll<HTMLElement>('[data-cover-field]'), fits)
+      if (!fits()) {
+        // Even the checks alone can exceed one page for unusually many warnings.
+        const blocks = Array.from(body.children) as HTMLElement[]
+        body.replaceChildren()
+        for (const block of blocks) place(block)
+      }
+      if (continuation.length) body = newPage()
+      for (const { label, text } of continuation) {
+        const block = div('sheet-block')
+        const heading = document.createElement('h2')
+        heading.textContent = label
+        const value = document.createElement('p')
+        value.textContent = text
+        block.append(heading, value)
+        place(block)
+      }
+    }
   }
   numbers.forEach((node, i) => (node.textContent = `${i + 1} / ${numbers.length}`))
   return numbers.length

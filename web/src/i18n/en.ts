@@ -297,8 +297,8 @@ export const en: typeof es = {
     tracking: 'Select a bar to track its temperature. Up to six points, the seventh replaces the oldest.',
     n: 'Bar count',
     a_mm: 'Axis distance [mm]',
-    m_ed_fi_knm: 'Moment MEd,fi [kN·m]',
-    v_ed_fi_kn: 'Shear VEd,fi [kN]',
+    m_ed_fi_knm: 'Moment MEd,fi',
+    v_ed_fi_kn: 'Shear VEd,fi',
   },
   builder: {
     templateGroup: 'Section template',

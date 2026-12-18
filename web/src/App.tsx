@@ -152,7 +152,7 @@ function Lab() {
   const selected = rows.find(row => row.id === selection) ?? rows[0]
   const errorPath = String(checked?.params.path ?? '')
   const problem = !filled ? t.editor.incomplete : insp?.ok && checked && !checked.ok
-    ? translateError(checked.code, { ...checked.params, path: fieldLabel(errorPath, t.editor) }, t, state.template).message
+    ? translateError(checked.code, { ...checked.params, path: fieldLabel(errorPath, t.editor, state.template === 'slab') }, t, state.template).message
     : null
   const available = valid && bars.length > 0
   const { result, computing, error, check, trace } = useSolver(insp?.ok ? thermalJson : null, (resistance || reporting) && available ? json : null, reporting ? report.minute : null)

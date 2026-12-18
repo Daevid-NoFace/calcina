@@ -108,9 +108,17 @@ export function example(s: BuilderState, accepts: (r: Reinforcement) => boolean)
   return null
 }
 
-export function fieldLabel(path: string, t: Dict['editor']) {
+/** Slab actions refer to a one-metre strip. The stored values are unchanged. */
+export function actionUnits(slab: boolean) {
+  return { m_ed_fi_knm: slab ? 'kN·m/m' : 'kN·m', v_ed_fi_kn: slab ? 'kN/m' : 'kN' }
+}
+
+export function fieldLabel(path: string, t: Dict['editor'], slab = false) {
   const row = /^reinforcement\.(bottom|top)\[(\d+)\](?:\.(\w+))?$/.exec(path)
-  const label = (key: string) => t[key as keyof typeof t] ?? key
+  const label = (key: string) => {
+    if (key === 'm_ed_fi_knm' || key === 'v_ed_fi_kn') return `${t[key]} [${actionUnits(slab)[key]}]`
+    return t[key as keyof typeof t] ?? key
+  }
   if (row) return [label(row[1]), t.row + ' ' + (Number(row[2]) + 1), row[3] && label(row[3])].filter(Boolean).join(' · ')
   return path.split('.').map(label).join(' · ')
 }

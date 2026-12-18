@@ -295,8 +295,8 @@ export const es = {
     tracking: 'Pulsa una barra para seguir su temperatura. Hasta seis puntos, el séptimo sustituye al más antiguo.',
     n: 'Número de barras',
     a_mm: 'Distancia al eje [mm]',
-    m_ed_fi_knm: 'Momento MEd,fi [kN·m]',
-    v_ed_fi_kn: 'Cortante VEd,fi [kN]',
+    m_ed_fi_knm: 'Momento MEd,fi',
+    v_ed_fi_kn: 'Cortante VEd,fi',
   },
   builder: {
     templateGroup: 'Plantilla de sección',
