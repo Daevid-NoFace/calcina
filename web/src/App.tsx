@@ -45,7 +45,8 @@ function Lab() {
   const [meshOn, setMeshOn] = useState(false)
   const [last, setLast] = useState<Inspected | null>(null)
   const json = useMemo(() => buildProject(state), [state])
-  const [thermal, setThermal] = useState(false)
+  const [workspace, setWorkspace] = useState<'model' | 'thermal' | 'resistance'>('model')
+  const resistance = workspace === 'resistance'
   const [tab, setTab] = useState<keyof MechanicalFields>('reinforcement')
   const [selection, select] = useState('')
   const thermalJson = thermalProject(state)
@@ -77,7 +78,7 @@ function Lab() {
     if (r.ok) {
       setState(r.state)
       setTab('reinforcement')
-      setThermal(false)
+      setWorkspace('model')
       setMsg(null)
       setHeld(false)
     } else setMsg({ kind: 'open', code: r.code, params: r.params })
@@ -191,19 +192,19 @@ function Lab() {
     : msg.kind === 'open' ? fmt(p.openFailed, { message: translateError(msg.code, msg.params, t, state.template).message })
     : p[msg.kind]
 
-  const { result, computing, error } = useSolver(insp?.ok ? thermalJson : null)
+  const available = valid && bars.length > 0
+  const { result, computing, error, check } = useSolver(insp?.ok ? thermalJson : null, resistance && available ? json : null)
   return (
     <main className="mx-auto box-border max-w-[1440px] px-3 py-5 sm:px-8">
       <nav className="mb-5 flex flex-wrap gap-2">
-        <button className="lab-button" aria-pressed={!thermal} onClick={() => setThermal(false)}>{t.editor.model}</button>
-        <button className="lab-button" aria-pressed={thermal} onClick={() => setThermal(true)}>{t.editor.thermal}</button>
-        {[t.editor.resistance, t.editor.report].map(label =>
-          <button key={label} className="lab-button" disabled title={t.editor.later}>{label}</button>)}
+        {(['model', 'thermal', 'resistance'] as const).map(key =>
+          <button key={key} className="lab-button" aria-pressed={workspace === key} onClick={() => setWorkspace(key)}>{t.editor[key]}</button>)}
+        <button className="lab-button" disabled title={t.editor.later}>{t.editor.report}</button>
       </nav>
       {problem && <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-danger">
         <strong>{problem}</strong> {t.editor.draft}
       </div>}
-      <div className={thermal ? 'hidden' : 'grid items-start gap-5 lg:grid-cols-[420px_minmax(0,1fr)]'}>
+      <div className={workspace !== 'model' ? 'hidden' : 'grid items-start gap-5 lg:grid-cols-[420px_minmax(0,1fr)]'}>
       <SectionPanel bars={bars} selected={selected?.id} select={id => { select(id); setTab('reinforcement') }} state={state} setState={edit} insp={insp} wasmFailed={wasmFailed} last={last} meshOn={meshOn} setMeshOn={setMeshOn}
         projectBar={<ProjectBar disabled={!inspect} linkDisabled={!valid} saveDisabled={!isSavable(state)} copied={copied} onOpen={(f) => void onOpen(f)} onSave={onSave} onCopy={() => void onCopy()} />}
         message={message} onDismiss={() => setMsg(null)} />
@@ -215,9 +216,13 @@ function Lab() {
           return readInspection(inspect(buildProject(next), false)).ok
         }} />
       </div>
-      <div hidden={!thermal}>
+      {resistance && !available && <div role="status" className="rounded-xl border border-slate-200 bg-white p-6">
+        <p className="mb-4">{!valid ? t.results.invalid : t.results.noBars}</p>
+        <button className="lab-button lab-primary" onClick={() => setWorkspace('model')}>{t.editor.model}</button>
+      </div>}
+      <div hidden={workspace === 'model' || (resistance && !available)}>
         <MapPanel r={result?.input === thermalJson && insp?.ok ? result : null} computing={computing} error={error}
-          bars={valid ? bars : null} />
+          resistance={resistance && available} check={check} bars={valid ? bars : null} />
       </div>
     </main>
   )

@@ -224,15 +224,19 @@ impl<'mesh> Flexure<'mesh> {
             return Err(InputError::MinuteOutsideProject);
         }
         let frame = self.prepare(minute, values)?;
-        let resistance = |bending| match &frame {
+        Ok(self.resistances(minute, frame.as_ref()))
+    }
+
+    fn resistances(&self, minute: usize, frame: Option<&Frame>) -> ResistancePoint {
+        let resistance = |bending| match frame {
             Some(frame) => self.direction(frame, bending).resistance(frame),
             None => Resistance::SlabLateralExposure,
         };
-        Ok(ResistancePoint {
+        ResistancePoint {
             minute,
             sagging: resistance(Bending::Sagging),
             hogging: resistance(Bending::Hogging),
-        })
+        }
     }
 
     /// Computes both directions for every minute from zero through the project duration.
@@ -243,15 +247,20 @@ impl<'mesh> Flexure<'mesh> {
         if frames.len().checked_sub(1) != Some(self.duration_min) {
             return Err(InputError::FrameCount);
         }
-        let points: Vec<_> = frames
-            .iter()
-            .enumerate()
-            .map(|(minute, values)| self.point(minute, values.as_ref()))
-            .collect::<Result<_, InputError>>()?;
+        let mut setbacks_m = self.zone_method.then(|| Vec::with_capacity(frames.len()));
+        let mut points = Vec::with_capacity(frames.len());
+        for (minute, values) in frames.iter().enumerate() {
+            let frame = self.prepare(minute, values.as_ref())?;
+            points.push(self.resistances(minute, frame.as_ref()));
+            if let Some(history) = &mut setbacks_m {
+                history.push(frame.and_then(|f| f.zones?.setbacks));
+            }
+        }
         let width_limit = (!self.zone_method).then_some(self.reference_width);
         Ok(ResistanceSeries {
             demand: check_demand(&points, self.demand_knm, width_limit),
             points,
+            setbacks_m,
             reference_width: self.reference_width,
             width_class_limit_min: width_limit
                 .and_then(|width| verified_class(width, f64::INFINITY)),

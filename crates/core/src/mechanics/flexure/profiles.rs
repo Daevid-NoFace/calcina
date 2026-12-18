@@ -77,7 +77,16 @@ impl Profiles {
             .min_by(|(_, a), (_, b)| a.k_m.total_cmp(&b.k_m).then(a.edge.cmp(&b.edge)))
             .expect("validated section has a fire edge")
             .0;
+        // Preserve the exact bands used for clipping for the per-minute display.
+        let setbacks = (edges[governing].k_m > 0.0).then(|| {
+            let mut widths = vec![0.0; self.section.edges().len()];
+            for edge in &edges {
+                widths[edge.edge] = edge.setback.expect("all reference strengths are positive");
+            }
+            widths
+        });
         ZoneFrame {
+            setbacks,
             edges,
             governing,
             cold,
@@ -91,14 +100,8 @@ impl Profiles {
         frame: &ZoneFrame,
         scale: f64,
     ) -> Option<ReducedSection> {
-        if frame.concrete_factor() == 0.0 {
-            return None;
-        }
-        let mut setbacks = vec![0.0; self.section.edges().len()];
-        for edge in &frame.edges {
-            setbacks[edge.edge] = edge.setback.expect("all reference strengths are positive");
-        }
-        let mut reduced = ReducedSection::from_setbacks(mesh, &self.section, &setbacks);
+        let setbacks = frame.setbacks.as_deref()?;
+        let mut reduced = ReducedSection::from_setbacks(mesh, &self.section, setbacks);
         if scale != 1.0 {
             reduced.scale_width(scale);
         }
@@ -235,6 +238,7 @@ fn first_exit(edges: &[Edge], midpoint: Point, axis: usize, inward: f64) -> Opti
 }
 
 pub(super) struct ZoneFrame {
+    pub(super) setbacks: Option<Vec<f64>>,
     edges: Vec<EdgeZones>,
     governing: usize,
     cold: bool,

@@ -108,6 +108,10 @@ pub struct ResistanceSeries {
     pub reference_width: f64,
     /// Samples from minute 0 onwards.
     pub points: Vec<ResistancePoint>,
+    /// Zone setbacks [m] by minute and normalized section edge. A missing frame
+    /// means no effective concrete or an unsupported slab. Omitted for B.1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setbacks_m: Option<Vec<Option<Vec<f64>>>>,
     /// Flexural check of the signed action, if applicable.
     pub demand: DemandCheck,
     /// Highest class supported by the reference width alone [min], if Table B.1 applies.

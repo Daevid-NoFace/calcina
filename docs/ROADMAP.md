@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M3 step 11, Web mechanical results.
+**Current step:** M3 step 12, Web calculation report.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -524,8 +524,16 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
     Six tracking slots are shared by fixed points and bars, oldest out first.
     Bar tracking follows the exact relative position within the same row
     and ends when the position disappears.
-11. [ ] **Web: mechanical results.** R(t) vs E chart, utilization, t_fail,
-    R class.
+11. [x] **Web: mechanical results** (`PYRO-32`). Resistance requests
+    `check()` on entry and reuses the result for an unchanged project.
+    Charts share the map minute. The bending direction selector affects
+    only the curves. Independent overlays show the 500 °C isotherm by
+    default and the zone boundary from the core's per-edge setbacks.
+    The summary compares first failure and current utilization separately
+    across B.1 bending and shear. B.2 remains a numerical comparison.
+    Missing samples break the curves and preserve only proven results.
+    Without actions, only resistance curves are shown. Vitest checks both
+    moment signs against real WASM results at every minute.
 12. [ ] **Web: calc report.** Report view, KaTeX, print CSS, ES/EN.
 13. [ ] **Release v0.3.0.**
 

@@ -1,3 +1,4 @@
+import { zoneOutline } from './zoneOutline'
 import { barLabel, type Bar } from './reinforcement'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { SLAB_BAND, edgeSegments, isSlab } from './edges'
@@ -11,7 +12,7 @@ const MAX_W = 760
 const MAX_H = 440
 
 /** Canvas heat map + isotherm overlay + hover tooltip for one frame. */
-export function HeatMap({ bars, onBar, r, minute, pins, onPin, maxW }: { bars: Bar[]; onBar: (bar: Bar) => void; maxW: number; r: SolverResult; minute: number; pins: Pin[]; onPin: (x: number, y: number) => void }) {
+export function HeatMap({ show500, setbacks, bars, onBar, r, minute, pins, onPin, maxW }: { show500: boolean; setbacks?: number[] | null; bars: Bar[]; onBar: (bar: Bar) => void; maxW: number; r: SolverResult; minute: number; pins: Pin[]; onPin: (x: number, y: number) => void }) {
   const t = useT()
   const { nodes, triangles, outline, exposure } = r
   const mesh = useMemo<Mesh>(() => ({ nodes, triangles }), [nodes, triangles])
@@ -66,10 +67,11 @@ export function HeatMap({ bars, onBar, r, minute, pins, onPin, maxW }: { bars: B
     ctx.putImageData(img, 0, 0)
   }, [frame, mesh, bMm, hMm, W, H])
 
+  const zonePath = useMemo(() => setbacks ? zoneOutline(outline, setbacks) : '', [outline, setbacks])
   const iso = useMemo(() => {
     const b = bMm / 1000
     const h = hMm / 1000
-    const levels = isoLines(frame, mesh)
+    const levels = isoLines(frame, mesh).filter(l => show500 || l.level !== 500)
     const labels = placeLabels(
       levels.flatMap((l) => l.lines),
       b,
@@ -86,7 +88,7 @@ export function HeatMap({ bars, onBar, r, minute, pins, onPin, maxW }: { bars: B
         label: labels[flat.indexOf(points)],
       })),
     }))
-  }, [frame, mesh, bMm, hMm, W, H, pins])
+  }, [frame, mesh, bMm, hMm, W, H, pins, show500])
 
   /** Shows the tooltip for a point [mm]; the sample is null outside the mesh. */
   const showAt = (xMm: number, yMm: number) => {
@@ -193,6 +195,7 @@ export function HeatMap({ bars, onBar, r, minute, pins, onPin, maxW }: { bars: B
                   />
                 )),
               )}
+              {zonePath && <path d={zonePath} stroke="#22d3ee" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />}
             </g>
           </svg>
           <svg width={W} height={H} aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-visible">
