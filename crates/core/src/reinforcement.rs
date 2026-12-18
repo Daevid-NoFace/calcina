@@ -412,6 +412,7 @@ mod tests {
             }),
             materials: None,
             actions: None,
+            report: None,
         }
     }
 

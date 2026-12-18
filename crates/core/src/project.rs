@@ -20,6 +20,9 @@
 //! its vertex order. [`Project::from_json`] checks the schema; [`Project::section`] validates
 //! geometry and mechanical inputs.
 
+mod report;
+pub use report::Report;
+
 use crate::reinforcement::{
     Actions, Bar, Materials, MechanicalInputError, PlacedRow, Reinforcement,
 };
@@ -140,6 +143,9 @@ pub struct Project {
     /// Optional design actions in the fire situation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actions: Option<Actions>,
+    /// Optional web document settings. Never used by the solvers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<Report>,
 }
 
 /// Why a project could not be loaded or turned into a section.
@@ -219,21 +225,28 @@ impl Project {
             materials: bool,
             #[serde(default, deserialize_with = "present")]
             actions: bool,
+            #[serde(default, deserialize_with = "present")]
+            report: bool,
         }
         let header: Header =
             serde_json::from_str(s).map_err(|e| ProjectError::Json(e.to_string()))?;
         if !matches!(header.version, 1 | VERSION) {
             return Err(ProjectError::UnsupportedVersion(header.version));
         }
-        if header.version == 1 && (header.reinforcement || header.materials || header.actions) {
+        if header.version == 1
+            && (header.reinforcement || header.materials || header.actions || header.report)
+        {
             return Err(ProjectError::Json(
-                "reinforcement, materials and actions require project version 2".into(),
+                "reinforcement, materials, actions and report require project version 2".into(),
             ));
         }
         let mut p: Project =
             serde_json::from_str(s).map_err(|e| ProjectError::Json(e.to_string()))?;
         if p.duration_min == 0 {
             return Err(ProjectError::InvalidDuration);
+        }
+        if let Some(report) = &p.report {
+            report.validate()?;
         }
         p.version = VERSION;
         Ok(p)
@@ -338,7 +351,41 @@ mod tests {
             reinforcement: None,
             materials: None,
             actions: None,
+            report: None,
         }
+    }
+
+    #[test]
+    fn report_round_trips_without_changing_the_section() {
+        let project = proj(Shape::Rect { b: 300.0, h: 500.0 }, None);
+        let mut file = serde_json::json!(project);
+        file["report"] = serde_json::json!({
+            "identity":{"project":"P", "element":"V1", "author":"A", "notes":"ñ"},
+            "minute": 0, "language":"es", "directions":"both",
+            "annexes":["A","F"], "methods":["isotherm500","shear"],
+            "pins":[{"kind":"point","x_mm":10.25,"y_mm":20,"color":3,"num":7}]
+        });
+        let saved = Project::from_json(&file.to_string()).unwrap();
+        assert_eq!(saved.section().unwrap(), project.section().unwrap());
+        assert_eq!(Project::from_json(&saved.to_json()).unwrap(), saved);
+        for invalid in [
+            serde_json::json!({"language":"fr"}),
+            serde_json::json!({"identity":{"unexpected":1}}),
+            serde_json::json!({"results":[]}),
+            serde_json::json!({"pins":[{"kind":"bar","face":"top","row":0,"index":0,"color":6,"num":1}]}),
+        ] {
+            file["report"] = invalid;
+            assert!(matches!(
+                Project::from_json(&file.to_string()),
+                Err(ProjectError::Json(_))
+            ));
+        }
+        file["version"] = 1.into();
+        file["report"] = serde_json::Value::Null;
+        assert!(matches!(
+            Project::from_json(&file.to_string()),
+            Err(ProjectError::Json(_))
+        ));
     }
 
     #[test]

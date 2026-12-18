@@ -1,4 +1,6 @@
 import { complete, identified, type MechanicalFields } from './reinforcement'
+import { readReport, writeReport, type Report, type ReportFile } from './report'
+import type { Lang } from './i18n'
 import type { es } from './i18n/es'
 
 /** Pure logic of the section builder (no React, no wasm). Lengths in mm unless noted. */
@@ -43,10 +45,14 @@ export interface BuilderState {
   notice: boolean
   /** Mechanical inputs validated by Rust and carried through file and link saves. */
   mechanical?: MechanicalFields
+  report?: Report
 }
 
 /** Only these inputs may enqueue a thermal calculation. */
-export const thermalProject = (state: BuilderState) => buildProject({ ...state, mechanical: undefined })
+export const thermalProject = (state: BuilderState) => solverProject({ ...state, mechanical: undefined })
+
+/** Report edits cannot invalidate a mechanical check or reach the worker. */
+export const solverProject = (state: BuilderState) => buildProject({ ...state, report: undefined })
 
 const MECHANICAL_KEYS = ['reinforcement', 'materials', 'actions'] as const
 
@@ -81,6 +87,7 @@ export function buildProject(s: BuilderState): string {
     reinforcement: s.mechanical?.reinforcement,
     materials: s.mechanical?.materials,
     actions: s.mechanical?.actions,
+    report: s.report && writeReport(s.report, s.mechanical?.reinforcement),
   })
 }
 
@@ -94,11 +101,12 @@ export function isSavable(s: BuilderState): boolean {
 }
 
 /** Inverse of `buildProject` for a text the Rust reader already accepted. Only `JSON.parse`: nothing is evaluated. */
-export function projectToState(json: string): BuilderState {
+export function projectToState(json: string, language: Lang = 'es'): BuilderState {
   const p = JSON.parse(json) as MechanicalFields & {
     section: Record<string, Record<string, number>>
     exposure?: Exposure[]
     duration_min: number
+    report?: ReportFile
   }
   const template = TEMPLATES.find((t) => t in p.section)
   if (!template) throw new Error('unknown section')
@@ -110,6 +118,7 @@ export function projectToState(json: string): BuilderState {
     exposure: p.exposure ?? null,
     duration: String(p.duration_min),
     notice: false,
+    ...(p.report ? { report: readReport(p.report, p.duration_min, language, p.reinforcement) } : {}),
     ...(mechanical.length ? { mechanical: Object.fromEntries(mechanical) } : {}),
   }
 }
@@ -120,7 +129,7 @@ const SCHEMA_CODES = ['json', 'unsupported_version', 'exposure_count', 'invalid_
 export type OpenResult = { ok: true; state: BuilderState } | { ok: false; code: string; params: Record<string, unknown> }
 
 /** The open filter: the Rust reader (via `inspect`) decides; schema errors are rejected, the rest is loaded. */
-export function openProject(text: string, inspect: (json: string, withMesh: boolean) => RawInspection): OpenResult {
+export function openProject(text: string, inspect: (json: string, withMesh: boolean) => RawInspection, language?: Lang): OpenResult {
   let i: Inspected
   try {
     i = readInspection(inspect(text, false))
@@ -129,7 +138,7 @@ export function openProject(text: string, inspect: (json: string, withMesh: bool
   }
   if (SCHEMA_CODES.includes(i.code)) return { ok: false, code: i.code, params: i.params }
   try {
-    return { ok: true, state: projectToState(text) }
+    return { ok: true, state: projectToState(text, language) }
   } catch {
     return { ok: false, code: 'internal', params: {} }
   }

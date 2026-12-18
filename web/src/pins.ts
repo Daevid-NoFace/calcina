@@ -3,6 +3,7 @@ import { locate, type Mesh } from './field'
 
 /** A point of the section whose temperature history is plotted. Position in mm. */
 export interface Pin {
+  pending?: never
   bar?: Bar
   /** Unique among the current pins. */
   id: number
@@ -16,6 +17,12 @@ export interface Pin {
   num: number
 }
 
+/** A reopened bar reference waiting for a valid mechanical layout. */
+export type TrackedPin = Pin | (Pick<Pin, 'id' | 'num' | 'color'> & {
+  pending: Pick<Bar, 'key' | 'row'>
+  bar?: never
+})
+
 export const MAX_PINS = 6
 
 /**
@@ -23,7 +30,9 @@ export const MAX_PINS = 6
  * pin takes the free colour slot (the one the replaced/absent pins do not use) and
  * the next number after the largest in use.
  */
-export function addPin(pins: Pin[], x: number, y: number, bar?: Bar): Pin[] {
+export function addPin(pins: Pin[], x: number, y: number, bar?: Bar): Pin[]
+export function addPin(pins: TrackedPin[], x: number, y: number, bar?: Bar): TrackedPin[]
+export function addPin(pins: TrackedPin[], x: number, y: number, bar?: Bar): TrackedPin[] {
   if (bar && pins.some(p => p.bar?.key === bar.key)) return pins
   const kept = pins.length >= MAX_PINS ? pins.slice(1) : pins
   const color = PIN_COLORS.findIndex((_, c) => !kept.some((p) => p.color === c))
@@ -33,7 +42,7 @@ export function addPin(pins: Pin[], x: number, y: number, bar?: Bar): Pin[] {
 }
 
 /** Removes the pin with this id. */
-export const removePin = (pins: Pin[], id: number): Pin[] => pins.filter((p) => p.id !== id)
+export const removePin = <T extends TrackedPin>(pins: T[], id: number): T[] => pins.filter((p) => p.id !== id)
 
 /** Keeps the pins located on the mesh (borders are inside); the others are dropped. */
 export const dropOutside = (pins: Pin[], mesh: Mesh): Pin[] =>
@@ -76,10 +85,13 @@ export function stepCursor(
 }
 
 /** Manual pins remain fixed. A missing relative bar position ends its history. */
-export function followBars(pins: Pin[], bars: Bar[]): Pin[] {
+export function followBars(pins: TrackedPin[], bars: Bar[]): Pin[] {
   return pins.flatMap(pin => {
-    if (!pin.bar) return [pin]
-    const bar = bars.find(b => b.key === pin.bar?.key)
-    return bar ? [{ ...pin, bar, x: bar.sampleX, y: bar.y }] : []
+    if (!pin.pending && !pin.bar) return [pin]
+    const key = pin.pending?.key ?? pin.bar?.key
+    const bar = bars.find(b => b.key === key)
+    if (bar && bar === pin.bar) return [pin]
+    const { id, num, color } = pin
+    return bar ? [{ id, num, color, bar, x: bar.sampleX, y: bar.y }] : []
   })
 }

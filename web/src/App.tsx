@@ -1,9 +1,11 @@
 import { MechanicalEditor } from './MechanicalEditor'
 import { complete, fieldLabel, placedBars, rowsOf, type MechanicalFields } from './reinforcement'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { LangProvider, useLang, useT } from './i18n'
 import { MapPanel } from './MapPanel'
-import { buildProject, failedInspection, fmt, initialState, openProject, isSavable, prettyProject, readInspection, resetIfEdgeCountChanged, thermalProject, translateError, type BuilderState, type Inspected, type OpenResult } from './builder'
+import { buildProject, solverProject, failedInspection, fmt, initialState, openProject, isSavable, prettyProject, readInspection, resetIfEdgeCountChanged, thermalProject, translateError, type BuilderState, type Inspected, type OpenResult } from './builder'
+import { dropOutside, followBars } from './pins'
+import { readReport } from './report'
 import { ProjectBar } from './ProjectBar'
 import { MAX_BYTES, decodeProject, encodeProject } from './share'
 import { SectionPanel } from './SectionPanel'
@@ -41,10 +43,18 @@ function Lab() {
   const [copied, setCopied] = useState(false)
   // False until the first `#p=` link has been read, so the live hash sync never overwrites it.
   const [ready, setReady] = useState(false)
-  const [state, setState] = useState<BuilderState>(initialState)
+  const { lang } = useLang()
+  const [state, setState] = useState<BuilderState>(() => ({
+    ...initialState, report: readReport({}, Number(initialState.duration), lang),
+  }))
+  const [opened, setOpened] = useState(0)
+  const report = state.report ?? readReport({}, Number(state.duration), lang)
+  const setMinute = useCallback((minute: number) => {
+    setState(current => current.report ? { ...current, report: { ...current.report, minute } } : current)
+  }, [])
   const [meshOn, setMeshOn] = useState(false)
   const [last, setLast] = useState<Inspected | null>(null)
-  const json = useMemo(() => buildProject(state), [state])
+  const json = useMemo(() => solverProject(state), [state])
   const [workspace, setWorkspace] = useState<'model' | 'thermal' | 'resistance'>('model')
   const resistance = workspace === 'resistance'
   const [tab, setTab] = useState<keyof MechanicalFields>('reinforcement')
@@ -76,13 +86,23 @@ function Lab() {
   }
   const apply = (r: OpenResult) => {
     if (r.ok) {
-      setState(r.state)
+      const next = r.state
+      setState({ ...next, report: next.report ?? readReport({}, Number(next.duration), lang) })
+      setOpened(n => n + 1)
       setTab('reinforcement')
       setWorkspace('model')
       setMsg(null)
       setHeld(false)
     } else setMsg({ kind: 'open', code: r.code, params: r.params })
   }
+
+  const openLink = useEffectEvent((text: string) => {
+    if (!inspect) return
+    const result = openProject(text, inspect, lang)
+    if (result.ok && result.state.report) result.state.report.identity = undefined
+    apply(result)
+    if (!result.ok) setHeld(true)
+  })
 
   // Link in the address bar: at load and whenever the user pastes another one.
   useEffect(() => {
@@ -91,17 +111,15 @@ function Lab() {
       const m = /^#p=(.*)$/.exec(location.hash)
       const mine = ++seq.current
       if (m) {
-        let r: OpenResult | null = null
+        let text: string | null = null
         try {
-          r = openProject(await decodeProject(m[1]), inspect)
+          text = await decodeProject(m[1])
         } catch {
-          // r stays null: bad link
+          // Bad link.
         }
         if (mine !== seq.current) return
-        if (r) {
-          apply(r)
-          if (!r.ok) setHeld(true)
-        } else {
+        if (text !== null) openLink(text)
+        else {
           setMsg({ kind: 'linkBad' })
           setHeld(true)
         }
@@ -112,7 +130,6 @@ function Lab() {
     const onHash = () => void read(false)
     addEventListener('hashchange', onHash)
     return () => removeEventListener('hashchange', onHash)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `apply` only uses stable setters and refs
   }, [inspect])
 
   // Live link: while the state is valid the hash follows it (replaceState: no history entries).
@@ -135,17 +152,31 @@ function Lab() {
   const problem = !filled ? t.editor.incomplete : insp?.ok && checked && !checked.ok
     ? translateError(checked.code, { ...checked.params, path: fieldLabel(errorPath, t.editor) }, t, state.template).message
     : null
+  const available = valid && bars.length > 0
+  const { result, computing, error, check } = useSolver(insp?.ok ? thermalJson : null, resistance && available ? json : null)
+  const current = result?.input === thermalJson && insp?.ok ? result : null
+  const tracked = useMemo(() => {
+    if (!valid) return report.pins
+    const next = followBars(report.pins, bars)
+    return current ? dropOutside(next, current) : next
+  }, [report.pins, bars, current, valid])
+  // Reconcile loaded references and edited rows before either save path can run.
+  const minute = insp?.ok ? Math.min(report.minute, Number(state.duration)) : report.minute
+  if (minute !== report.minute || tracked.length !== report.pins.length || tracked.some((pin, i) => pin !== report.pins[i])) {
+    setState({ ...reset, report: { ...report, minute, pins: tracked } })
+  }
+  const fileJson = buildProject(state)
   useEffect(() => {
     if (!ready || !valid || held) return
     let live = true
     const id = setTimeout(() => {
-      encodeProject(json).then((p) => live && history.replaceState(null, '', `#p=${p}`), () => {})
+      encodeProject(fileJson).then((p) => live && history.replaceState(null, '', `#p=${p}`), () => {})
     }, 300)
     return () => {
       live = false
       clearTimeout(id)
     }
-  }, [ready, valid, held, json])
+  }, [ready, valid, held, fileJson])
 
   useEffect(() => {
     if (!copied) return
@@ -163,11 +194,13 @@ function Lab() {
     } catch {
       return setMsg({ kind: 'fileRead' })
     }
-    apply(openProject(text, inspect))
+    apply(openProject(text, inspect, lang))
   }
   const onSave = () => {
     const a = document.createElement('a')
-    const url = URL.createObjectURL(new Blob([prettyProject(state)], { type: 'application/json' }))
+    const file = new Blob([prettyProject(state)], { type: 'application/json' })
+    if (file.size > MAX_BYTES) return setMsg({ kind: 'fileTooBig' })
+    const url = URL.createObjectURL(file)
     a.href = url
     a.download = `calcina-${state.template}.json`
     document.body.appendChild(a)
@@ -178,7 +211,7 @@ function Lab() {
   const onCopy = async () => {
     if (!valid) return setMsg({ kind: 'linkInvalid' })
     try {
-      history.replaceState(null, '', `#p=${await encodeProject(json)}`)
+      history.replaceState(null, '', `#p=${await encodeProject(fileJson)}`)
       await navigator.clipboard.writeText(location.href)
       setMsg(null)
       setHeld(false)
@@ -192,8 +225,6 @@ function Lab() {
     : msg.kind === 'open' ? fmt(p.openFailed, { message: translateError(msg.code, msg.params, t, state.template).message })
     : p[msg.kind]
 
-  const available = valid && bars.length > 0
-  const { result, computing, error, check } = useSolver(insp?.ok ? thermalJson : null, resistance && available ? json : null)
   return (
     <main className="mx-auto box-border max-w-[1440px] px-3 py-5 sm:px-8">
       <nav className="mb-5 flex flex-wrap gap-2">
@@ -213,7 +244,7 @@ function Lab() {
         accepts={candidate => {
           if (!inspect || !insp?.ok) return false
           const next = { ...state, mechanical: { ...state.mechanical, reinforcement: candidate } }
-          return readInspection(inspect(buildProject(next), false)).ok
+          return readInspection(inspect(solverProject(next), false)).ok
         }} />
       </div>
       {resistance && !available && <div role="status" className="rounded-xl border border-slate-200 bg-white p-6">
@@ -221,7 +252,8 @@ function Lab() {
         <button className="lab-button lab-primary" onClick={() => setWorkspace('model')}>{t.editor.model}</button>
       </div>}
       <div hidden={workspace === 'model' || (resistance && !available)}>
-        <MapPanel r={result?.input === thermalJson && insp?.ok ? result : null} computing={computing} error={error}
+        <MapPanel key={opened} r={current} minute={report.minute} setMinute={setMinute}
+          tracked={tracked} setPins={pins => edit({ ...state, report: { ...report, pins } })} computing={computing} error={error}
           resistance={resistance && available} check={check} bars={valid ? bars : null} />
       </div>
     </main>

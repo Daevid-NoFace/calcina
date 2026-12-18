@@ -49,11 +49,20 @@ export interface Bar {
 }
 
 /** Canonical rational key, including the centre of single-bar rows. */
-function positionKey(index: number, count: number) {
+export function positionKey(index: number, count: number) {
   if (count === 1) return '1/2'
   let a = index, b = count - 1
   while (b) [a, b] = [b, a % b]
   return `${index / a}/${(count - 1) / a}`
+}
+
+/** Resolve a session key even when invalid spacing prevents WASM placement. */
+export function barIndex(key: string, count: number): number | undefined {
+  if (!Number.isInteger(count) || count < 1) return
+  const fraction = key.slice(key.indexOf('/') + 1)
+  const [a, b] = fraction.split('/').map(Number)
+  const index = Math.round((a / b) * (count - 1))
+  return positionKey(index, count) === fraction ? index : undefined
 }
 
 export function placedBars(r: Reinforcement | undefined, positions?: Float64Array): Bar[] {

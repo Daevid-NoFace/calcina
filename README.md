@@ -117,6 +117,40 @@ Mechanical inputs are validated on load.
 }
 ```
 
+### Report settings and sharing
+
+Version 2 also accepts an optional `report` object. Files keep the identification
+fields in plain text. Both the live URL and **Copy link** omit the entire
+`identity` object. Save the JSON file to retain these fields across reloads.
+Links still include the section, mechanical inputs and public report settings.
+No computed results are saved.
+
+```json
+{
+  "report": {
+    "identity": { "project": "Example", "element": "B1", "author": "A", "notes": "" },
+    "language": "es",
+    "minute": 30,
+    "directions": "auto",
+    "annexes": ["A", "B", "C", "D", "E"],
+    "methods": ["isotherm500", "zones", "shear"],
+    "pins": [
+      { "kind": "point", "x_mm": 80, "y_mm": 100, "num": 1, "color": 0 },
+      { "kind": "bar", "face": "bottom", "row": 0, "index": 1, "num": 2, "color": 1 }
+    ]
+  }
+}
+```
+
+The report language defaults to the interface language at creation or import.
+The selected minute defaults to 60, capped at the simulation duration.
+`auto` follows the applied moment sign and includes both directions for zero
+or missing moment. Use `both` to always include both. The summary is mandatory.
+Annexes A–E default on. Annex F defaults off with all methods selected.
+Up to six pins share the map's order, increasing label numbers and unique
+colour slots (0–5). Bar rows and indices start at zero on each face.
+Older readers that reject unknown fields cannot read files containing `report`.
+
 ### Mechanical results
 
 Use the [reinforced beam example](docs/examples/reinforced.json) to export

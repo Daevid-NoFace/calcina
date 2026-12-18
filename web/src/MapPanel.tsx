@@ -7,33 +7,35 @@ import { bottomExposed, isSlab } from './edges'
 import { HeatMap } from './HeatMap'
 import { useT } from './i18n'
 import type { SolverResult } from './types'
-import { addPin, followBars, dropOutside, removePin, type Pin } from './pins'
+import { addPin, removePin, type Pin, type TrackedPin } from './pins'
 import { TtChart } from './TtChart'
 import { gasIso834 } from './tt'
-
-const ids = new WeakMap<object, number>()
-/** Stable small id of a result object (1, 2, 3, … in order of first sight). */
-let lastId = 0
-const resultId = (r: object) => ids.get(r) ?? (ids.set(r, ++lastId), lastId)
 
 /** Width [px] the row keeps for the colour bar (~56), legend (120), two gaps (48) and the map's side label (32). */
 const MAP_RESERVED = 256
 const TICKS = [1200, 1000, 800, 600, 400, 200, 20]
 
-export function MapPanel({ resistance, check, bars, r, computing, error }: { resistance: boolean; check?: Check | null; bars: Bar[] | null; r: SolverResult | null; computing: boolean; error: string | null }) {
+export function MapPanel({ resistance, check, bars, r, computing, error, minute, setMinute, tracked, setPins }: {
+  resistance: boolean
+  check?: Check | null
+  bars: Bar[] | null
+  r: SolverResult | null
+  computing: boolean
+  error: string | null
+  minute: number
+  setMinute: (minute: number) => void
+  tracked: TrackedPin[]
+  setPins: (pins: TrackedPin[]) => void
+}) {
   const t = useT()
   const [iso, setIso] = useState(true)
   const [zones, setZones] = useState(false)
-  const [minute, setMinute] = useState(60)
   const [playing, setPlaying] = useState(false)
   const max = r?.minutes ?? 0
   const m = Math.min(minute, max)
   // Playback state derived: it ends by itself at the last minute (no effect needed).
   const running = playing && m < max
-  const [tracked, setPins] = useState<Pin[]>([])
-  // Preserve associations through incomplete fields, but never plot stale positions.
-  const [previousBars, setPreviousBars] = useState(bars)
-  const pins = bars ? tracked : tracked.filter(p => !p.bar)
+  const pins = useMemo(() => tracked.filter((p): p is Pin => !p.pending && (!!bars || !p.bar)), [tracked, bars])
   // The map is sized from the row it sits in: that row's width minus the colour bar, legend, gaps and side label.
   const row = useRef<HTMLDivElement>(null)
   const [maxW, setMaxW] = useState(MAP_RESERVED + 200)
@@ -48,18 +50,6 @@ export function MapPanel({ resistance, check, bars, r, computing, error }: { res
     ro.observe(el)
     return () => ro.disconnect()
   }, [resistance])
-  // Pins that fall outside a new section are dropped (adjusting state while rendering).
-  // Keyed on a small per-result number, so no old result is kept alive in state; pins are
-  // re-filtered on every new result, which is harmless when the section did not change.
-  const [seen, setSeen] = useState(0)
-  const rid = r ? resultId(r) : 0
-  if (rid !== seen || previousBars !== bars) {
-    setPreviousBars(bars)
-    setSeen(rid)
-    const next = bars ? followBars(tracked, bars) : tracked
-    setPins(r && bars ? dropOutside(next, r) : next)
-  }
-
   useEffect(() => {
     if (!running) return
     // One timeout per minute: the end is detected here (an event path), not in an effect on state.
@@ -68,7 +58,7 @@ export function MapPanel({ resistance, check, bars, r, computing, error }: { res
       if (m + 1 >= max) setPlaying(false)
     }, 50)
     return () => clearTimeout(id)
-  }, [running, m, max])
+  }, [running, m, max, setMinute])
 
   const stats = useMemo(() => {
     if (!r) return null
