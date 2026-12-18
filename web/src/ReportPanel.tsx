@@ -1,3 +1,4 @@
+import { MechanicsAnnex } from './MechanicsAnnex'
 import { useTracking } from './useTracking'
 import { useEffect, useRef, useState } from 'react'
 import { DIM_KEYS, translateError, type BuilderState, type Inspected } from './builder'
@@ -25,7 +26,7 @@ type Props = Settings & {
   incomplete: boolean
   inspection: Inspected | null
 }
-const annexes = ['A', 'B', 'C'] as const
+const annexes = ['A', 'B', 'C', 'D', 'E'] as const
 function Configure({ report, update }: Settings) {
   const dialog = useRef<HTMLDialogElement>(null)
   const t = useT(),
@@ -158,7 +159,9 @@ function Document({ report, state, r, seek, bars, check, trace, incomplete, insp
   const sections = [
     'summary' as const,
     ...(mechanics || identity?.notes ? ['history' as const] : []),
-    ...annexes.filter((a) => report.annexes.includes(a) && (a !== 'C' || check)),
+    ...annexes.filter(
+      (a) => report.annexes.includes(a) && (a === 'C' ? check : a === 'D' || a === 'E' ? mechanics : true),
+    ),
   ]
   useEffect(() => {
     const update = () => {
@@ -437,6 +440,9 @@ function Document({ report, state, r, seek, bars, check, trace, incomplete, insp
               <h2>{d[a]}</h2>
               {a === 'A' && <ThermalAnnex {...{ r, report, bars, tracking, seek, fmt }} />}
               {a === 'B' && <ValidationAnnex fmt={fmt} />}
+              {(a === 'D' || a === 'E') && mechanics && (
+                <MechanicsAnnex annex={a} {...{ trace, rows, bars, r, fmt, minute }} check={mechanics} />
+              )}
               {a === 'C' && check && (
                 <TemperatureAnnex
                   {...{ bars, check, minute, trace, fmt }}
@@ -446,7 +452,12 @@ function Document({ report, state, r, seek, bars, check, trace, incomplete, insp
             </section>
           ))}
       </article>
-      <ReportInspector {...{ rows, selected, select, trace, r, bars, minute, fmt }} />
+      <ReportInspector
+        {...{ rows, selected, select, trace, r, bars, minute, fmt }}
+        governing={governing}
+        jump={(id) => go(id)}
+        annexes={sections}
+      />
     </div>
   )
 }

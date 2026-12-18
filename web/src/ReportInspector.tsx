@@ -1,11 +1,15 @@
 import { useT } from './i18n'
 import type { Bar } from './reinforcement'
-import { input, type Format, type ReportRow, type Trace } from './reportData'
+import type { Direction } from './resistance'
+import { legSamples, type FlexureTrace, input, type Format, type ReportRow, type Trace } from './reportData'
 import type { SolverResult } from './types'
 import { isSlab } from './edges'
 import { gasIso834 } from './tt'
 
 export function ReportInspector({
+  governing,
+  jump,
+  annexes,
   rows,
   selected,
   select,
@@ -15,6 +19,9 @@ export function ReportInspector({
   minute,
   fmt,
 }: {
+  governing?: Direction | null
+  jump: (id: string) => void
+  annexes: string[]
   rows: ReportRow[]
   selected?: ReportRow
   select: (key: string) => void
@@ -29,19 +36,15 @@ export function ReportInspector({
   const flex =
     selected && selected.method !== 'shear'
       ? trace?.[selected.method].find((f) => f.bending === selected.direction)
-      : undefined
+      : selected?.method === 'shear'
+        ? trace?.isotherm500.find((f) => f.bending === governing)
+        : undefined
   const value = (name: string) => flex?.steps.find((s) => s.quantity === name)?.value
   const neutral = flex?.steps.find((s) => s.quantity === 'neutral_axis_depth')
-  const face = input(neutral, 'compression_y_m')
-  const y =
-    face != null && neutral ? face + (selected?.direction === 'sagging' ? -1 : 1) * neutral.value : undefined
-  const outline = Array.from(r.outline)
-  const width = Math.max(...outline.filter((_, i) => !(i % 2)))
-  const height = Math.max(...outline.filter((_, i) => i % 2))
-  const slab = isSlab(r.input)
-  const w = slab ? 1 : width
-  const points = Array.from(r.exposure, (_, i) => [(r.outline[i * 2] * w) / width, r.outline[i * 2 + 1]])
-  const line = Math.max(w, height) / 160
+  const { w, height, slab } = sectionSize(r)
+  const legs =
+    selected?.method === 'shear' && trace ? legSamples(trace).filter((l) => l.bending === governing) : []
+  const annex = selected?.method === 'shear' ? 'E' : 'D'
   const mm = (v?: number) => (v == null ? '—' : fmt(v * 1000, 1) + ' mm')
   const force = (v?: number) => (v == null ? '—' : fmt(v / 1000) + (slab ? ' kN/m' : ' kN'))
   const item = (label: string, v: string) => (
@@ -70,52 +73,7 @@ export function ReportInspector({
         </select>
       )}
       <figure>
-        <svg
-          viewBox={`0 0 ${w} ${height}`}
-          role="img"
-          aria-label={flex?.retained_contours_m ? t.results.layers : t.section}
-        >
-          <g transform={`translate(0 ${height}) scale(1 -1)`} strokeWidth={line}>
-            <polygon points={points.join(' ')} fill="#f1f5f9" stroke="#64748b" />
-            {points.map(
-              ([x, y], i) =>
-                r.exposure[i] === 0 && (
-                  <line
-                    key={i}
-                    x1={x}
-                    y1={y}
-                    x2={points[(i + 1) % points.length][0]}
-                    y2={points[(i + 1) % points.length][1]}
-                    stroke="#ea580c"
-                    strokeWidth={line * 1.6}
-                  />
-                ),
-            )}
-            {[flex?.retained_contours_m, flex?.compression_contours_m].map(
-              (contours, i) =>
-                contours && (
-                  <path
-                    key={i}
-                    d={contours.map((c) => 'M' + c.join(' ') + 'Z').join(' ')}
-                    fill={i ? '#4175cd' : '#dbeafe'}
-                    stroke="#1d4ed8"
-                    fillRule="evenodd"
-                  />
-                ),
-            )}
-            {y != null && <line x1={0} x2={w} y1={y} y2={y} stroke="#c2410c" strokeDasharray={line * 4} />}
-            {bars.map((bar) => (
-              <circle
-                key={bar.key}
-                cx={bar.x / 1000}
-                cy={bar.y / 1000}
-                r={bar.diameter / 2000}
-                stroke="white"
-                fill="#172e4a"
-              />
-            ))}
-          </g>
-        </svg>
+        <SectionGraphic {...{ r, bars, flex, legs }} shear={selected?.method === 'shear'} />
         <figcaption>
           {flex?.retained_contours_m ? t.results.layers : t.section} · {fmt(w * 1000, 1)} ×{' '}
           {fmt(height * 1000, 1)} mm
@@ -128,7 +86,7 @@ export function ReportInspector({
             {item(d.nodes, String(r.metadata.node_count))}
           </>
         )}
-        {flex && (
+        {flex && selected?.method !== 'shear' && (
           <>
             {item(t.results.flexure, t.results[flex.bending])}
             {item(d.axis, mm(neutral?.value))}
@@ -156,6 +114,127 @@ export function ReportInspector({
           )}
       </dl>
       {selected && !trace && <p role="status">{trace === null ? d.unavailable : t.computing}</p>}
+      {selected && annexes.includes(annex) && (
+        <button
+          className="lab-button lab-primary mt-3 w-full"
+          onClick={() =>
+            jump(
+              'detail-' +
+                (selected.method === 'shear'
+                  ? (governing ?? trace?.shear.directions[0]?.bending)
+                  : selected.key),
+            )
+          }
+          disabled={!trace}
+        >
+          {d.jump} {annex} →
+        </button>
+      )}
     </aside>
+  )
+}
+
+function sectionSize(r: SolverResult) {
+  const outline = Array.from(r.outline)
+  const width = Math.max(...outline.filter((_, i) => !(i % 2)))
+  const height = Math.max(...outline.filter((_, i) => i % 2))
+  const slab = isSlab(r.input)
+  const w = slab ? 1 : width
+  const points = Array.from(r.exposure, (_, i) => [(r.outline[i * 2] * w) / width, r.outline[i * 2 + 1]])
+  const line = Math.max(w, height) / 160
+
+  return { w, height, points, line, slab }
+}
+
+export function SectionGraphic({
+  r,
+  bars,
+  flex,
+  legs = [],
+  shear = false,
+}: {
+  r: SolverResult
+  bars: Bar[]
+  flex?: FlexureTrace
+  legs?: ReturnType<typeof legSamples>
+  shear?: boolean
+}) {
+  const t = useT()
+  const { w, height, points, line } = sectionSize(r)
+  const neutral = flex?.steps.find((s) => s.quantity === 'neutral_axis_depth')
+  const face = input(neutral, 'compression_y_m')
+  const y =
+    face != null && neutral ? face + (flex?.bending === 'sagging' ? -1 : 1) * neutral.value : undefined
+  return (
+    <svg
+      viewBox={`0 0 ${w} ${height}`}
+      role="img"
+      aria-label={legs.length ? t.report.control : flex?.retained_contours_m ? t.results.layers : t.section}
+    >
+      <g transform={`translate(0 ${height}) scale(1 -1)`} strokeWidth={line}>
+        <polygon points={points.join(' ')} fill="#f1f5f9" stroke="#64748b" />
+        {points.map(
+          ([x, y], i) =>
+            r.exposure[i] === 0 && (
+              <line
+                key={i}
+                x1={x}
+                y1={y}
+                x2={points[(i + 1) % points.length][0]}
+                y2={points[(i + 1) % points.length][1]}
+                stroke="#ea580c"
+                strokeWidth={line * 1.6}
+              />
+            ),
+        )}
+        {[flex?.retained_contours_m, shear ? null : flex?.compression_contours_m].map(
+          (contours, i) =>
+            contours && (
+              <path
+                key={i}
+                d={contours.map((c) => 'M' + c.join(' ') + 'Z').join(' ')}
+                fill={i ? '#4175cd' : '#dbeafe'}
+                stroke="#1d4ed8"
+                fillRule="evenodd"
+              />
+            ),
+        )}
+        {!shear && y != null && (
+          <line x1={0} x2={w} y1={y} y2={y} stroke="#c2410c" strokeDasharray={line * 4} />
+        )}
+        {bars.map((bar) => (
+          <circle
+            key={bar.key}
+            cx={bar.x / 1000}
+            cy={bar.y / 1000}
+            r={bar.diameter / 2000}
+            stroke="white"
+            fill="#172e4a"
+          />
+        ))}
+        {legs.map(
+          (l) =>
+            l.x != null &&
+            l.y != null && (
+              <g key={l.leg}>
+                <circle cx={l.x} cy={l.y} r={line * 3.5} fill="#b45309" stroke="white" />
+                <text
+                  transform={`translate(${l.x} ${l.y}) scale(1 -1)`}
+                  x={l.x < w / 2 ? line * 5 : -line * 5}
+                  y={line * 3}
+                  textAnchor={l.x < w / 2 ? 'start' : 'end'}
+                  fontSize={line * 9}
+                  fontWeight="bold"
+                  fill="#92400e"
+                  stroke="white"
+                  paintOrder="stroke"
+                >
+                  P{l.leg}
+                </text>
+              </g>
+            ),
+        )}
+      </g>
+    </svg>
   )
 }

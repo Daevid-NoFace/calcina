@@ -10,10 +10,11 @@ import {
 } from './resistance'
 import type { Report } from './report'
 
-type Step = { quantity: string; value: number; inputs: { quantity: string; value: number }[] }
-type FlexureTrace = {
+export type Step = { quantity: string; value: number; inputs: { quantity: string; value: number }[] }
+export type FlexureTrace = {
   bending: Direction
   steps: Step[]
+  resistance: Check['isotherm500']['points'][number][Direction]
   retained_contours_m: number[][][] | null
   compression_contours_m: number[][][] | null
 }
@@ -21,7 +22,9 @@ export type Trace = {
   minute: number
   isotherm500: FlexureTrace[]
   zones: FlexureTrace[]
-  shear: { directions: { bending: Direction; outcome: string | object; steps: Step[] }[] }
+  shear: {
+    directions: { bending: Direction; outcome: string | object; resistance_n: number | null; steps: Step[] }[]
+  }
 }
 
 export function input(step: Step | undefined, name: string) {

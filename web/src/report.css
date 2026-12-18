@@ -352,3 +352,43 @@
     scroll-margin-top: 72px;
   }
 }
+
+.mechanics-case {
+  scroll-margin-top: 100px;
+  border-top: 1px solid var(--line);
+  margin-top: 24px;
+  padding-bottom: 8px;
+}
+.mechanics-figures {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
+  align-items: center;
+  gap: 22px;
+  padding: 20px;
+  background: #f7f9fc;
+  border-radius: 8px;
+}
+.mechanics-figures svg {
+  width: 100%;
+  overflow: visible;
+}
+.mechanics-figures svg:first-child {
+  height: clamp(170px, 31cqw, 285px);
+}
+/* Match the depth range of the adjacent plot (12..230 of 280 SVG units). */
+@container (min-width:561px) {
+  .balance-figures svg:first-child {
+    height: auto;
+    aspect-ratio: 496 / calc(218 * 2.2);
+    transform: translateY(calc(-19 / 218 * 100%));
+  }
+}
+@container (max-width:560px) {
+  .mechanics-figures {
+    grid-template-columns: 1fr;
+    padding: 12px;
+  }
+  .mechanics-figures svg:first-child {
+    height: 200px;
+  }
+}
