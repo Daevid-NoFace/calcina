@@ -170,7 +170,7 @@ export function MapPanel({ active, resistance, check, bars, r, computing, error,
         </div>
 
         <div className="border-t border-slate-200 px-6 pb-5 pt-4">
-          <TtChart r={r} pins={pins} minute={m} onAdd={(x, y) => setPins(addPin(tracked, x, y))} onRemove={(id) => setPins(removePin(tracked, id))} />
+          <TtChart active={active} r={r} pins={pins} minute={m} onAdd={(x, y) => setPins(addPin(tracked, x, y))} onRemove={(id) => setPins(removePin(tracked, id))} />
         </div>
       </section>
     {resistance && (check && r

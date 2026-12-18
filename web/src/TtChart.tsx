@@ -9,7 +9,7 @@ import { PIN_COLORS, pinLabel, type Pin } from './pins'
 import { gasIso834, series } from './tt'
 import type { SolverResult } from './types'
 
-/** ECharts (tree-shaken in echartsSetup) is a separate chunk, fetched on the first pin. */
+/** Fetch the chart only when a visible workspace has a result and at least one pin. */
 const loadEcharts = () => import('./echartsSetup')
 
 function Chart({ r, pins, minute }: { r: SolverResult; pins: Pin[]; minute: number }) {
@@ -120,7 +120,14 @@ function PinForm({ r, onAdd }: { r: SolverResult | null; onAdd: (x: number, y: n
 }
 
 /** Temperature-vs-time chart of the pinned points, plus the pin list (keyboard-reachable remove buttons). */
-export function TtChart({ r, pins, minute, onAdd, onRemove }: { r: SolverResult | null; pins: Pin[]; minute: number; onAdd: (x: number, y: number) => void; onRemove: (id: number) => void }) {
+export function TtChart({ active, r, pins, minute, onAdd, onRemove }: {
+  active: boolean
+  r: SolverResult | null
+  pins: Pin[]
+  minute: number
+  onAdd: (x: number, y: number) => void
+  onRemove: (id: number) => void
+}) {
   const t = useT()
   const tpl = r && isSlab(r.input) ? t.ttPointY : t.ttPoint
   if (!r || pins.length === 0) return (
@@ -132,7 +139,7 @@ export function TtChart({ r, pins, minute, onAdd, onRemove }: { r: SolverResult 
   return (
     <div className="flex flex-col gap-2">
       <h3 className="m-0 text-[13px] font-semibold">{t.ttTitle}</h3>
-      <Chart r={r} pins={pins} minute={minute} />
+      {active && <Chart r={r} pins={pins} minute={minute} />}
       <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs text-slate-700">
         {pins.map((p) => (
           <li key={p.id} className="inline-flex items-center gap-1.5">

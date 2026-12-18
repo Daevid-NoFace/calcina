@@ -155,6 +155,7 @@ function Lab() {
     ? translateError(checked.code, { ...checked.params, path: fieldLabel(errorPath, t.editor, state.template === 'slab') }, t, state.template).message
     : null
   const available = valid && bars.length > 0
+  const mapActive = workspace === 'thermal' || (resistance && available)
   const { result, computing, error, check, trace } = useSolver(insp?.ok ? thermalJson : null, (resistance || reporting) && available ? json : null, reporting ? report.minute : null)
   const current = result?.input === thermalJson && insp?.ok ? result : null
   const tracked = useMemo(() => {
@@ -258,8 +259,8 @@ function Lab() {
             incomplete={!filled} inspection={checked} />
         : <p role="status">{wasmFailed || error ? t.errSolver : insp && !insp.ok
           ? translateError(insp.code, insp.params, t, state.template).message : t.computing}</p>)}
-      <div hidden={reporting || workspace === 'model' || (resistance && !available)}>
-        <MapPanel active={workspace === 'thermal' || resistance} key={opened} r={current} minute={report.minute} setMinute={setMinute}
+      <div hidden={!mapActive}>
+        <MapPanel active={mapActive} key={opened} r={current} minute={report.minute} setMinute={setMinute}
           tracked={tracked} setPins={pins => edit({ ...state, report: { ...report, pins } })} computing={computing} error={error}
           resistance={resistance && available} check={check} bars={valid ? bars : null} />
       </div>

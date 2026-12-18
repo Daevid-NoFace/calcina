@@ -13,6 +13,16 @@ export default defineConfig(({ command, isPreview }) => ({
   base: command === 'serve' && !isPreview ? '/' : '/calcina/',
   plugins: [react(), tailwindcss()],
   define: { __APP_VERSION__: JSON.stringify(version) },
+  // Keep the renderer cacheable separately, behind the same dynamic import as ECharts.
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'zrender', test: /node_modules[\\/]zrender[\\/]/ }],
+        },
+      },
+    },
+  },
   // The solver worker is a module worker (top-level await / ESM wasm glue).
   worker: { format: 'es' },
 }))
