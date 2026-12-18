@@ -1,0 +1,161 @@
+import { useT } from './i18n'
+import type { Bar } from './reinforcement'
+import { input, type Format, type ReportRow, type Trace } from './reportData'
+import type { SolverResult } from './types'
+import { isSlab } from './edges'
+import { gasIso834 } from './tt'
+
+export function ReportInspector({
+  rows,
+  selected,
+  select,
+  trace,
+  r,
+  bars,
+  minute,
+  fmt,
+}: {
+  rows: ReportRow[]
+  selected?: ReportRow
+  select: (key: string) => void
+  trace?: Trace | null
+  r: SolverResult
+  bars: Bar[]
+  minute: number
+  fmt: Format
+}) {
+  const t = useT(),
+    d = t.report
+  const flex =
+    selected && selected.method !== 'shear'
+      ? trace?.[selected.method].find((f) => f.bending === selected.direction)
+      : undefined
+  const value = (name: string) => flex?.steps.find((s) => s.quantity === name)?.value
+  const neutral = flex?.steps.find((s) => s.quantity === 'neutral_axis_depth')
+  const face = input(neutral, 'compression_y_m')
+  const y =
+    face != null && neutral ? face + (selected?.direction === 'sagging' ? -1 : 1) * neutral.value : undefined
+  const outline = Array.from(r.outline)
+  const width = Math.max(...outline.filter((_, i) => !(i % 2)))
+  const height = Math.max(...outline.filter((_, i) => i % 2))
+  const slab = isSlab(r.input)
+  const w = slab ? 1 : width
+  const points = Array.from(r.exposure, (_, i) => [(r.outline[i * 2] * w) / width, r.outline[i * 2 + 1]])
+  const line = Math.max(w, height) / 160
+  const mm = (v?: number) => (v == null ? '—' : fmt(v * 1000, 1) + ' mm')
+  const force = (v?: number) => (v == null ? '—' : fmt(v / 1000) + (slab ? ' kN/m' : ' kN'))
+  const item = (label: string, v: string) => (
+    <div key={label}>
+      <dt>{label}</dt>
+      <dd>{v}</dd>
+    </div>
+  )
+  return (
+    <aside className="review-detail">
+      <div className="folio">
+        {d.detail} · {minute} min
+      </div>
+      {selected && (
+        <select
+          className="lab-field"
+          aria-label={t.results.method}
+          value={selected.key}
+          onChange={(e) => select(e.target.value)}
+        >
+          {rows.map((row) => (
+            <option key={row.key} value={row.key}>
+              {t.results[row.method]} {row.direction ? t.results[row.direction] : ''}
+            </option>
+          ))}
+        </select>
+      )}
+      <figure>
+        <svg
+          viewBox={`0 0 ${w} ${height}`}
+          role="img"
+          aria-label={flex?.retained_contours_m ? t.results.layers : t.section}
+        >
+          <g transform={`translate(0 ${height}) scale(1 -1)`} strokeWidth={line}>
+            <polygon points={points.join(' ')} fill="#f1f5f9" stroke="#64748b" />
+            {points.map(
+              ([x, y], i) =>
+                r.exposure[i] === 0 && (
+                  <line
+                    key={i}
+                    x1={x}
+                    y1={y}
+                    x2={points[(i + 1) % points.length][0]}
+                    y2={points[(i + 1) % points.length][1]}
+                    stroke="#ea580c"
+                    strokeWidth={line * 1.6}
+                  />
+                ),
+            )}
+            {[flex?.retained_contours_m, flex?.compression_contours_m].map(
+              (contours, i) =>
+                contours && (
+                  <path
+                    key={i}
+                    d={contours.map((c) => 'M' + c.join(' ') + 'Z').join(' ')}
+                    fill={i ? '#4175cd' : '#dbeafe'}
+                    stroke="#1d4ed8"
+                    fillRule="evenodd"
+                  />
+                ),
+            )}
+            {y != null && <line x1={0} x2={w} y1={y} y2={y} stroke="#c2410c" strokeDasharray={line * 4} />}
+            {bars.map((bar) => (
+              <circle
+                key={bar.key}
+                cx={bar.x / 1000}
+                cy={bar.y / 1000}
+                r={bar.diameter / 2000}
+                stroke="white"
+                fill="#172e4a"
+              />
+            ))}
+          </g>
+        </svg>
+        <figcaption>
+          {flex?.retained_contours_m ? t.results.layers : t.section} · {fmt(w * 1000, 1)} ×{' '}
+          {fmt(height * 1000, 1)} mm
+        </figcaption>
+      </figure>
+      <dl className="specs">
+        {!selected && (
+          <>
+            {item(t.gas, fmt(gasIso834(minute), 1) + ' °C')}
+            {item(d.nodes, String(r.metadata.node_count))}
+          </>
+        )}
+        {flex && (
+          <>
+            {item(t.results.flexure, t.results[flex.bending])}
+            {item(d.axis, mm(neutral?.value))}
+            {item(d.block, mm(value('compression_block_depth')))}
+            {item(d.force, force(value('concrete_force')))}
+          </>
+        )}
+        {selected?.method === 'shear' &&
+          trace?.shear.directions.map(({ bending, steps }) => {
+            const strut = steps.find((s) => s.quantity === 'v_rd_max')
+            const theta = input(strut, 'theta_deg')
+            return (
+              <div key={bending}>
+                <dt>{t.results[bending]}</dt>
+                <dd>
+                  z = {mm(input(strut, 'z_m'))} · θ = {theta == null ? '—' : fmt(theta, 1) + '°'}
+                </dd>
+              </div>
+            )
+          })}
+        {selected &&
+          item(
+            selected.method === 'shear' ? 'V (Rd,fi)' : 'M (Rd,fi)',
+            selected.capacity == null ? t.results.unknown : fmt(selected.capacity) + ' ' + selected.unit,
+          )}
+      </dl>
+      {selected && !trace && <p role="status">{trace === null ? d.unavailable : t.computing}</p>}
+    </aside>
+  )
+}

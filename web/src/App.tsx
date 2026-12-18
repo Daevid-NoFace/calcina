@@ -1,3 +1,4 @@
+import { ReportPanel } from './ReportPanel'
 import { MechanicalEditor } from './MechanicalEditor'
 import { complete, fieldLabel, placedBars, rowsOf, type MechanicalFields } from './reinforcement'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
@@ -55,7 +56,8 @@ function Lab() {
   const [meshOn, setMeshOn] = useState(false)
   const [last, setLast] = useState<Inspected | null>(null)
   const json = useMemo(() => solverProject(state), [state])
-  const [workspace, setWorkspace] = useState<'model' | 'thermal' | 'resistance'>('model')
+  const [workspace, setWorkspace] = useState<'model' | 'thermal' | 'resistance' | 'report'>('model')
+  const reporting = workspace === 'report'
   const resistance = workspace === 'resistance'
   const [tab, setTab] = useState<keyof MechanicalFields>('reinforcement')
   const [selection, select] = useState('')
@@ -153,7 +155,7 @@ function Lab() {
     ? translateError(checked.code, { ...checked.params, path: fieldLabel(errorPath, t.editor) }, t, state.template).message
     : null
   const available = valid && bars.length > 0
-  const { result, computing, error, check } = useSolver(insp?.ok ? thermalJson : null, resistance && available ? json : null)
+  const { result, computing, error, check, trace } = useSolver(insp?.ok ? thermalJson : null, (resistance || reporting) && available ? json : null, reporting ? report.minute : null)
   const current = result?.input === thermalJson && insp?.ok ? result : null
   const tracked = useMemo(() => {
     if (!valid) return report.pins
@@ -228,9 +230,8 @@ function Lab() {
   return (
     <main className="mx-auto box-border max-w-[1440px] px-3 py-5 sm:px-8">
       <nav className="mb-5 flex flex-wrap gap-2">
-        {(['model', 'thermal', 'resistance'] as const).map(key =>
+        {(['model', 'thermal', 'resistance', 'report'] as const).map(key =>
           <button key={key} className="lab-button" aria-pressed={workspace === key} onClick={() => setWorkspace(key)}>{t.editor[key]}</button>)}
-        <button className="lab-button" disabled title={t.editor.later}>{t.editor.report}</button>
       </nav>
       {problem && <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-danger">
         <strong>{problem}</strong> {t.editor.draft}
@@ -251,8 +252,14 @@ function Lab() {
         <p className="mb-4">{!valid ? t.results.invalid : t.results.noBars}</p>
         <button className="lab-button lab-primary" onClick={() => setWorkspace('model')}>{t.editor.model}</button>
       </div>}
-      <div hidden={workspace === 'model' || (resistance && !available)}>
-        <MapPanel key={opened} r={current} minute={report.minute} setMinute={setMinute}
+      {reporting && (current
+        ? <ReportPanel state={state} report={report} update={next => edit({ ...state, report: next })}
+            seek={setMinute} r={current} bars={valid ? bars : []} check={check} trace={trace}
+            incomplete={!filled} inspection={checked} />
+        : <p role="status">{wasmFailed || error ? t.errSolver : insp && !insp.ok
+          ? translateError(insp.code, insp.params, t, state.template).message : t.computing}</p>)}
+      <div hidden={reporting || workspace === 'model' || (resistance && !available)}>
+        <MapPanel active={workspace === 'thermal' || resistance} key={opened} r={current} minute={report.minute} setMinute={setMinute}
           tracked={tracked} setPins={pins => edit({ ...state, report: { ...report, pins } })} computing={computing} error={error}
           resistance={resistance && available} check={check} bars={valid ? bars : null} />
       </div>

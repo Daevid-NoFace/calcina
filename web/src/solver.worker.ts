@@ -20,7 +20,7 @@ self.addEventListener('message', async (e: MessageEvent<SolverRequest | Mechanic
     }
     // Transfer only display copies. The f64 history stays in WASM.
     const { nodes, triangles, outline, exposure, frames, d500 } = sim
-    res = { id, ok: true, nodes, triangles, outline, exposure, minutes: sim.minutes, frames, d500 }
+    res = { id, ok: true, metadata: JSON.parse(sim.thermal_metadata()), nodes, triangles, outline, exposure, minutes: sim.minutes, frames, d500 }
     transfer = [nodes.buffer, triangles.buffer, outline.buffer, exposure.buffer, frames.buffer, d500.buffer]
   } catch (err) {
     res = { id, ok: false, error: err instanceof Error ? err.message : String(err) }

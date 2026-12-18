@@ -1,8 +1,7 @@
+import { resistanceCurves, type Curve } from './resistanceCurves'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLang, useT } from './i18n'
-import { comparisons, directions, governing, moment, shear, type Check, type Failure, type Selection } from './resistance'
-
-type Curve = { label: string; color: string; values: (number | null)[]; dashed?: boolean }
+import { comparisons, governing, type Check, type Failure, type Selection } from './resistance'
 
 function useFormat() {
   const { lang } = useLang()
@@ -11,7 +10,7 @@ function useFormat() {
 }
 
 /** Use fixed margins for identical time axes in both charts, even with signed moments. */
-function Plot({ title, unit, curves, minute, seek }: {
+export function Plot({ title, unit, curves, minute, seek }: {
   title: string; unit: string; curves: Curve[]; minute: number; seek: (minute: number) => void
 }) {
   const t = useT().results
@@ -34,7 +33,7 @@ function Plot({ title, unit, curves, minute, seek }: {
   const min = Math.floor(low / step), max = Math.ceil(high / step) || (min === 0 ? 1 : 0)
   const x = (m: number) => 56 + m * (width - 78) / duration
   const y = (v: number) => 155 - (v / step - min) * 142 / (max - min)
-  const ticks = Array.from({ length: 5 }, (_, i) => Math.round(i * duration / 4))
+  const ticks = [...new Set(Array.from({ length: 5 }, (_, i) => Math.round(i * duration / 4)))]
   return <div ref={box} className="min-w-0">
     <h3 className="mb-1 text-[15px] font-semibold">{title} <span className="text-xs font-normal text-slate-600">[{unit}]</span></h3>
     <svg className="block w-full cursor-crosshair" height={196} role="img" aria-label={title + ' · ' + t.time}
@@ -86,19 +85,7 @@ export function ResistancePanel({ check, minute, seek, slab }: {
     if (f.status === 'survived') return t.survived + ' ' + f.through_min + ' min'
     return t.unknown + ' ' + t.from + ' ' + f.first_unknown_min + ' min'
   }
-  const flex: Curve[] = []
-  const force: Curve[] = [{ label: t.shear, color: '#1d4ed8', values: check.shear.points.map(p => shear(p.resistance_n)) }]
-  for (const dir of directions(selection, check)) {
-    const sign = dir === 'sagging' ? ' (+)' : ' (−)'
-    flex.push({ label: '500 °C' + sign, color: '#1d4ed8', values: check.isotherm500.points.map(p => moment(p[dir])) })
-    flex.push({ label: t.zones + sign, color: '#0f766e', dashed: true, values: check.zones.points.map(p => moment(p[dir])) })
-  }
-  for (const row of rows) {
-    if (row.method === 'zones') continue
-    const plot = row.method === 'shear' ? force : flex
-    plot.push({ label: t.action, color: '#c2410c', dashed: true, values: Array(duration + 1).fill(row.action) })
-  }
-  const gaps = [...flex, ...force].some(c => c.values.includes(null)) || rows.some(r => r.failure.status === 'indeterminate')
+  const { flex, force, gaps } = resistanceCurves(check, selection, t)
   if (check.isotherm500.points[0].sagging.status === 'slab_lateral_exposure') return <p role="alert">{t.unsupported}</p>
   return <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

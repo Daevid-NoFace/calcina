@@ -1,3 +1,7 @@
+import { legSamples, reportRows, type Trace } from './reportData'
+import type { Check } from './resistance'
+import { resistanceCurves } from './resistanceCurves'
+import { es } from './i18n/es'
 import { readFileSync } from 'node:fs'
 import { beforeAll, expect, it } from 'vitest'
 import { buildProject, openProject, prettyProject, readInspection, solverProject, thermalProject } from './builder'
@@ -5,7 +9,7 @@ import { followBars } from './pins'
 import { placedBars } from './reinforcement'
 import { readReport, reportDirections, type ReportFile } from './report'
 import { decodeProject, encodeProject } from './share'
-import { initSync, inspect } from './wasm/calcina_wasm.js'
+import { initSync, inspect, simulate } from './wasm/calcina_wasm.js'
 
 beforeAll(() => { initSync({ module: readFileSync(new URL('./wasm/calcina_wasm_bg.wasm', import.meta.url)) }) })
 
@@ -88,4 +92,56 @@ it('rejects malformed report keys, types, duplicated slots and v1 extensions thr
   }
   const { section, duration_min, fire } = beam
   expect(openProject(JSON.stringify({ version: 1, section, duration_min, fire, report: {} }), inspect)).toMatchObject({ ok: false, code: 'json' })
+})
+
+it.each([60, -60, 0, undefined])('reports only applicable checks for moment %s', m => {
+  const input = JSON.stringify({ ...beam, actions: m == null ? undefined : { m_ed_fi_knm: m, v_ed_fi_kn: 35 } })
+  const sim = simulate(input)
+  try {
+    const check: Check = JSON.parse(sim.check(input))
+    const trace: Trace = JSON.parse(sim.trace(input, 45))
+    const auto = reportRows(check, 45, 'auto', false)
+    const both = reportRows(check, 45, 'both', false)
+    expect(auto).toHaveLength(m ? 3 : 5)
+    expect(both).toHaveLength(5)
+    expect(both.filter(row => row.comparison)).toEqual(auto.filter(row => row.comparison))
+    expect(both.filter(row => row.comparison)).toHaveLength(m ? 3 : m === 0 ? 1 : 0)
+    if (m) {
+      expect(auto[0].direction).toBe(m > 0 ? 'sagging' : 'hogging')
+      expect(auto[0].comparison?.ratio).toBe(Math.abs(m / auto[0].capacity!))
+    }
+    const samples = legSamples(trace)
+    expect(samples).toHaveLength(m ? 2 : 4)
+    for (const sample of samples) {
+      expect(sample.temperature).toBe(check.shear.points[45].leg_temperatures[sample.bending]?.[sample.leg! - 1])
+      expect(sample.x).toBeGreaterThan(0)
+      expect(sample.y).toBeGreaterThan(0)
+    }
+    expect(check.bar_temperatures_c[45]).toHaveLength(5)
+    expect(JSON.parse(sim.thermal_metadata())).toMatchObject({ node_count: 1581, triangle_count: 3000 })
+  } finally {
+    sim.free()
+  }
+})
+
+it('preserves gaps, zero resistance and unaffected results in slab units', () => {
+  const input = JSON.stringify({ ...beam, section: { slab: { h: 200 } }, reinforcement: { bottom: beam.reinforcement.bottom } })
+  const sim = simulate(input)
+  try {
+    const check: Check = JSON.parse(sim.check(input))
+    check.isotherm500.points[15].sagging = { status: 'indeterminate' }
+    check.zones.points[15].sagging = { status: 'no_effective_concrete' }
+    const [iso, zones, shear] = reportRows(check, 15, 'auto', true)
+    expect(iso).toMatchObject({ capacity: null, unit: 'kN·m/m', comparison: { ratio: null } })
+    expect(zones).toMatchObject({ capacity: 0, comparison: { ratio: Infinity } })
+    expect(shear.unit).toBe('kN/m')
+    expect(shear.capacity).toBeGreaterThan(0)
+    const curves = resistanceCurves(check, 'auto', es.results)
+    expect(curves.gaps).toBe(true)
+    expect(curves.flex[0].values[15]).toBeNull()
+    expect(curves.flex[1].values[15]).toBe(0)
+    expect(curves.force[0].values).toHaveLength(61)
+  } finally {
+    sim.free()
+  }
 })

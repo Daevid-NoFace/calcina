@@ -15,7 +15,8 @@ import { gasIso834 } from './tt'
 const MAP_RESERVED = 256
 const TICKS = [1200, 1000, 800, 600, 400, 200, 20]
 
-export function MapPanel({ resistance, check, bars, r, computing, error, minute, setMinute, tracked, setPins }: {
+export function MapPanel({ active, resistance, check, bars, r, computing, error, minute, setMinute, tracked, setPins }: {
+  active: boolean
   resistance: boolean
   check?: Check | null
   bars: Bar[] | null
@@ -34,7 +35,8 @@ export function MapPanel({ resistance, check, bars, r, computing, error, minute,
   const max = r?.minutes ?? 0
   const m = Math.min(minute, max)
   // Playback state derived: it ends by itself at the last minute (no effect needed).
-  const running = playing && m < max
+  if (!active && playing) setPlaying(false)
+  const running = active && playing && m < max
   const pins = useMemo(() => tracked.filter((p): p is Pin => !p.pending && (!!bars || !p.bar)), [tracked, bars])
   // The map is sized from the row it sits in: that row's width minus the colour bar, legend, gaps and side label.
   const row = useRef<HTMLDivElement>(null)

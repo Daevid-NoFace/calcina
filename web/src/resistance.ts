@@ -14,9 +14,11 @@ type Flexure = {
     | { status: 'no_demand' | 'zero_demand' | 'slab_lateral_exposure' }
 }
 export type Check = {
+  /** Bar temperatures [°C] by minute and placement index. */
+  bar_temperatures_c: number[][]
   isotherm500: Flexure
   zones: Flexure & { setbacks_m: Array<number[] | null> }
-  shear: { points: Array<{ minute: number; resistance_n: number | null }>; demand_kn: number | null; failure: Failure | null }
+  shear: { points: Array<{ minute: number; governing: Direction | null; leg_temperatures: Record<Direction, number[] | null>; resistance_n: number | null }>; demand_kn: number | null; failure: Failure | null }
 }
 
 export function directions(selection: Selection, check: Check): Direction[] {

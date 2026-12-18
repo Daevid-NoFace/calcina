@@ -1,3 +1,4 @@
+import type { Trace } from './reportData'
 import { useEffect, useRef, useState } from 'react'
 import type { Check } from './resistance'
 import type { MechanicalRequest, MechanicalResponse, SolverRequest, SolverResponse, SolverResult } from './types'
@@ -9,7 +10,10 @@ const DEBOUNCE_MS = 300
  * is ever in flight, and the latest input waits as `pending` (coalescing).
  * The last valid result is kept while computing or when `input` is null.
  */
-export function useSolver(input: string | null, requested: string | null) {
+export function useSolver(input: string | null, requested: string | null, minute: number | null = null) {
+  type TraceKey = { json: string; minute: number }
+  const [detail, setDetail] = useState<(TraceKey & { data: Trace | null }) | null>(null)
+  const requestTrace = useRef<(key: TraceKey) => void>(() => {})
   const requestCheck = useRef<(json: string) => void>(() => {})
   const [checked, setChecked] = useState<{ json: string; data: Check | null } | null>(null)
   const [result, setResult] = useState<SolverResult | null>(null)
@@ -21,6 +25,11 @@ export function useSolver(input: string | null, requested: string | null) {
   useEffect(() => {
     let worker: Worker
     let nextId = 0
+    let tracing: (TraceKey & { id: number }) | null = null
+    requestTrace.current = key => {
+      tracing = { ...key, id: ++nextId }
+      worker.postMessage({ id: tracing.id, input: key.json, minute: key.minute, kind: 'trace' } satisfies MechanicalRequest)
+    }
     let checking: { id: number; json: string } | null = null
     requestCheck.current = json => {
       if (checking?.json === json) return
@@ -44,6 +53,11 @@ export function useSolver(input: string | null, requested: string | null) {
     }
     const onMessage = (e: MessageEvent<SolverResponse | MechanicalResponse>) => {
       const r = e.data
+      if (tracing?.id === r.id) {
+        setDetail({ ...tracing, data: r.ok && 'json' in r ? JSON.parse(r.json) : null })
+        tracing = null
+        return
+      }
       if (checking?.id === r.id) {
         const { json } = checking
         checking = null
@@ -67,6 +81,8 @@ export function useSolver(input: string | null, requested: string | null) {
     }
     const onError = (e: ErrorEvent) => {
       worker.terminate()
+      if (tracing) setDetail({ ...tracing, data: null })
+      tracing = null
       if (checking) setChecked({ json: checking.json, data: null })
       checking = null
       inFlight = null
@@ -96,5 +112,12 @@ export function useSolver(input: string | null, requested: string | null) {
   useEffect(() => {
     if (current && checked?.json !== current) requestCheck.current(current)
   }, [current, checked])
-  return { result, computing, error, check: checked?.json === current ? checked?.data : undefined }
+  const check = checked?.json === current ? checked?.data : undefined
+  const trace = detail?.json === current && detail?.minute === minute ? detail?.data : undefined
+  useEffect(() => {
+    if (!current || !check || minute === null || trace !== undefined) return
+    const id = setTimeout(() => requestTrace.current({ json: current, minute }), 70)
+    return () => clearTimeout(id)
+  }, [current, check, minute, trace])
+  return { result, computing, error, check, trace }
 }

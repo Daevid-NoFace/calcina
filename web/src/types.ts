@@ -17,7 +17,26 @@ export type MechanicalResponse = SolverErr | {
   json: string
 }
 
+/** Simulation.thermal_metadata(), in SI units except temperature [°C]. */
+export interface ThermalMetadata {
+  ambient_c: number
+  initial_c: number
+  cell_x_range_m: number[]
+  cell_y_range_m: number[]
+  conductivity: string
+  density_20_kg_m3: number
+  emissivity: number
+  exposed_h_w_m2_k: number
+  unexposed_h_w_m2_k: number
+  moisture_percent: number
+  node_count: number
+  triangle_count: number
+  target_cell_m: number
+  time_step_s: number
+}
+
 export interface SolverOk {
+  metadata: ThermalMetadata
   id: number
   ok: true
   /** Node coordinates [m], flat x,y. */

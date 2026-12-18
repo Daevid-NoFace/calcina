@@ -35,3 +35,9 @@ export function useT(): typeof es {
 export function useLang() {
   return useContext(LangContext)
 }
+
+/** Local dictionary for the document without changing the app preference. */
+export function DocumentLanguage({ lang, children }: { lang: Lang; children: ReactNode }) {
+  const { setLang } = useLang()
+  return <LangContext value={{ lang, setLang }}>{children}</LangContext>
+}
