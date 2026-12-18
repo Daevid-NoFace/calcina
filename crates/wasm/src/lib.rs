@@ -5,8 +5,9 @@
 //! Lengths are in metres [m] unless a name says `_mm`, temperatures in °C.
 
 use calcina_core::contour::isotherm;
+use calcina_core::mechanics::check::Mechanics;
 use calcina_core::mesh::Mesh;
-use calcina_core::project::{Project, ProjectError};
+use calcina_core::project::{Fire, Project, ProjectError};
 use calcina_core::reinforcement::InputErrorKind;
 use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, Section, SectionError, T_INITIAL};
 use calcina_core::thermal2d::solve;
@@ -287,27 +288,87 @@ pub fn inspect(project_json: &str, with_mesh: bool) -> Inspection {
     inspect_project(project_json, with_mesh)
 }
 
-/// Result of a simulation. Field data is nodal temperatures [°C] as f32, frame-major.
+/// Thermal result retained by the worker. Only display copies use f32.
 #[wasm_bindgen]
 pub struct Simulation {
-    nodes: Vec<f64>,
-    triangles: Vec<u32>,
-    outline: Vec<f64>,
-    exposure: Vec<u8>,
+    mesh: Mesh,
+    section: Section,
+    fire: Fire,
+    /// Duration [min].
     minutes: usize,
-    frames: Vec<f32>,
+    /// Frame-major nodal temperatures [°C], including minute zero.
+    frames: Vec<f64>,
+    /// Isotherm depth [mm].
     d500: Vec<f32>,
+}
+
+impl Simulation {
+    fn thermal_match(&self, input: &str) -> Result<Option<Project>, String> {
+        let project = Project::from_json(input).map_err(|e| project_fail(e).msg)?;
+        let section = check(&project).map_err(|f| f.msg)?;
+        Ok((self.minutes == project.duration_min as usize
+            && self.fire == project.fire
+            && self.section == section)
+            .then_some(project))
+    }
+
+    fn mechanics(&self, input: &str) -> Result<Mechanics<'_>, String> {
+        let project = self
+            .thermal_match(input)?
+            .ok_or("thermal inputs differ from cached simulation")?;
+        Mechanics::new(&project, &self.mesh).map_err(|e| e.to_string())
+    }
+
+    fn check_json(&self, input: &str) -> Result<String, String> {
+        let method = self.mechanics(input)?;
+        let frames: Vec<_> = self.frames.chunks_exact(self.mesh.nodes.len()).collect();
+        let result = method.check(&frames).map_err(|e| e.to_string())?;
+        serde_json::to_string(&result).map_err(|e| e.to_string())
+    }
+
+    fn trace_json(&self, input: &str, minute: f64) -> Result<String, String> {
+        if !(0.0..=self.minutes as f64).contains(&minute) || minute.fract() != 0.0 {
+            return Err("trace minute must be an integer within the project duration".into());
+        }
+        let minute = minute as usize;
+        let n = self.mesh.nodes.len();
+        let frame = &self.frames[minute * n..(minute + 1) * n];
+        let result = self
+            .mechanics(input)?
+            .trace(minute, frame)
+            .map_err(|e| e.to_string())?;
+        serde_json::to_string(&result).map_err(|e| e.to_string())
+    }
 }
 
 #[wasm_bindgen]
 impl Simulation {
+    /// Whether this validated project can reuse the retained thermal result.
+    #[wasm_bindgen(js_name = matchesThermalInputs)]
+    pub fn matches_thermal_inputs(&self, project_json: &str) -> Result<bool, JsError> {
+        self.thermal_match(project_json)
+            .map(|p| p.is_some())
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Full mechanical curves and temperatures as JSON, without calculation steps.
+    pub fn check(&self, project_json: &str) -> Result<String, JsError> {
+        self.check_json(project_json).map_err(|e| JsError::new(&e))
+    }
+
+    /// Mechanical trace as JSON for a single integer minute [min].
+    pub fn trace(&self, project_json: &str, minute: f64) -> Result<String, JsError> {
+        self.trace_json(project_json, minute)
+            .map_err(|e| JsError::new(&e))
+    }
+
     /// Node coordinates [m], flat `x0, y0, x1, y1, …` (node `k` is `nodes[2k..2k+2]`).
     ///
     /// Each call copies the buffer into a new JS typed array: call it once from JS
     /// and keep the result.
     #[wasm_bindgen(getter)]
     pub fn nodes(&self) -> Vec<f64> {
-        self.nodes.clone()
+        self.mesh.nodes.iter().flatten().copied().collect()
     }
 
     /// Triangle connectivity, flat node ids, 3 per triangle (counter-clockwise).
@@ -316,7 +377,12 @@ impl Simulation {
     /// and keep the result.
     #[wasm_bindgen(getter)]
     pub fn triangles(&self) -> Vec<u32> {
-        self.triangles.clone()
+        self.mesh
+            .triangles
+            .iter()
+            .flatten()
+            .map(|&i| i as u32)
+            .collect()
     }
 
     /// Section vertices [m] in edge order, flat `x, y, …` (closed implicitly).
@@ -325,14 +391,18 @@ impl Simulation {
     /// and keep the result.
     #[wasm_bindgen(getter)]
     pub fn outline(&self) -> Vec<f64> {
-        self.outline.clone()
+        self.section.edges().iter().flat_map(|e| e.start).collect()
     }
 
     /// Exposure per outline edge, same order as `outline` (0 = fire, 1 = ambient,
     /// 2 = adiabatic).
     #[wasm_bindgen(getter)]
     pub fn exposure(&self) -> Vec<u8> {
-        self.exposure.clone()
+        self.section
+            .edges()
+            .iter()
+            .map(|e| exposure_code(e.exposure))
+            .collect()
     }
 
     /// Simulated minutes; there are `minutes + 1` frames (frame 0 = initial field).
@@ -347,7 +417,7 @@ impl Simulation {
     /// from JS and keep the result.
     #[wasm_bindgen(getter)]
     pub fn frames(&self) -> Vec<f32> {
-        self.frames.clone()
+        self.frames.iter().map(|&t| t as f32).collect()
     }
 
     /// Depth [mm] of the 500 °C isotherm per frame (see [`run`]).
@@ -408,11 +478,11 @@ pub fn run(project_json: &str) -> Result<Simulation, String> {
 
     let minutes = duration_min as usize;
     let n_nodes = mesh.nodes.len();
-    let mut frames: Vec<f32> = Vec::with_capacity((minutes + 1) * n_nodes);
+    let mut frames: Vec<f64> = Vec::with_capacity((minutes + 1) * n_nodes);
     let mut d500: Vec<f32> = Vec::with_capacity(minutes + 1);
 
     let mut record = |field: &[f64]| {
-        frames.extend(field.iter().map(|&t| t as f32));
+        frames.extend_from_slice(field);
         let d = if bottom_fire {
             let segs = isotherm(&mesh, field, ISO_LEVEL);
             min_y_on_axis(&segs, w / 2.0).map_or(f32::NAN, |y| (y * 1000.0) as f32)
@@ -439,10 +509,9 @@ pub fn run(project_json: &str) -> Result<Simulation, String> {
     .map_err(|e| e.to_string())?;
 
     Ok(Simulation {
-        nodes: mesh.nodes.iter().flatten().copied().collect(),
-        triangles: mesh.triangles.iter().flatten().map(|&i| i as u32).collect(),
-        outline: edges.iter().flat_map(|e| e.start).collect(),
-        exposure: edges.iter().map(|e| exposure_code(e.exposure)).collect(),
+        mesh,
+        section,
+        fire: project.fire,
         minutes,
         frames,
         d500,
@@ -482,7 +551,7 @@ mod tests {
     }
 
     fn n_nodes(s: &Simulation) -> usize {
-        s.nodes.len() / 2
+        s.mesh.nodes.len()
     }
 
     #[test]
@@ -493,7 +562,55 @@ mod tests {
         assert_eq!(s.minutes, 120);
         assert_eq!(s.frames.len(), 121 * n);
         assert!(s.frames[..n].iter().all(|&t| t == 20.0));
-        assert_eq!(s.outline, [0.0, 0.0, 0.3, 0.0, 0.3, 0.5, 0.0, 0.5]);
+        assert_eq!(s.outline(), [0.0, 0.0, 0.3, 0.0, 0.3, 0.5, 0.0, 0.5]);
+    }
+
+    #[test]
+    fn mechanical_json_matches_core_methods_on_cached_frames() {
+        use calcina_core::mechanics::{
+            Bending, isotherm500::Isotherm500, shear::Shear, zones::ZoneMethod,
+        };
+        let simulation = beam(15);
+        let input = json!({
+            "version":2,"section":{"rect":{"b":300,"h":500}},"duration_min":15,"fire":"iso834",
+            "reinforcement":{"bottom":[{"n":3,"diameter_mm":16,"a_mm":40}],
+                "stirrups":{"diameter_mm":8,"spacing_mm":150,"legs":2,"cover_mm":20}},
+            "actions":{"m_ed_fi_knm":50,"v_ed_fi_kn":25}
+        })
+        .to_string();
+        let project = Project::from_json(&input).unwrap();
+        let mesh = &simulation.mesh;
+        let frames: Vec<_> = simulation.frames.chunks_exact(mesh.nodes.len()).collect();
+        let iso = Isotherm500::new(&project, mesh).unwrap();
+        let zones = ZoneMethod::new(&project, mesh).unwrap();
+        let shear = Shear::new(&project, mesh).unwrap();
+        let curves: Value = serde_json::from_str(&simulation.check_json(&input).unwrap()).unwrap();
+        assert_eq!(curves["isotherm500"], json!(iso.series(&frames).unwrap()));
+        assert_eq!(curves["zones"], json!(zones.series(&frames).unwrap()));
+        assert_eq!(curves["shear"], json!(shear.series(&frames).unwrap()));
+        for m in [0, 7, 15] {
+            let t = frames[m];
+            let trace: Value =
+                serde_json::from_str(&simulation.trace_json(&input, m as f64).unwrap()).unwrap();
+            for (i, bending) in [Bending::Sagging, Bending::Hogging].into_iter().enumerate() {
+                assert_eq!(
+                    trace["isotherm500"][i],
+                    json!(iso.trace(m, t, bending).unwrap())
+                );
+                assert_eq!(
+                    trace["zones"][i],
+                    json!(zones.trace(m, t, bending).unwrap())
+                );
+            }
+            assert_eq!(trace["shear"], json!(shear.trace(m, t).unwrap()));
+            for (i, bar) in project.longitudinal_bars().unwrap().enumerate() {
+                let [x, y] = bar.thermal_xy;
+                assert_eq!(
+                    curves["bar_temperatures_c"][m][i],
+                    json!(mesh.interpolate(t, x, y).unwrap())
+                );
+            }
+        }
     }
 
     #[test]
@@ -506,6 +623,7 @@ mod tests {
         let n = mesh.nodes.len();
         assert_eq!(n, n_nodes(&s));
         let mut checked = 0;
+        let display = s.frames();
         solve(
             &mesh,
             &DEFAULT_CONCRETE,
@@ -517,7 +635,8 @@ mod tests {
                 if step % 2 == 0 {
                     let m = step / 2;
                     let want: Vec<f32> = field.iter().map(|&t| t as f32).collect();
-                    assert_eq!(s.frames[m * n..(m + 1) * n], want[..], "minute {m}");
+                    assert_eq!(&s.frames[m * n..(m + 1) * n], field, "minute {m}");
+                    assert_eq!(display[m * n..(m + 1) * n], want[..], "minute {m}");
                     checked += 1;
                 }
             },
@@ -536,10 +655,10 @@ mod tests {
             .mesh(CELL);
         let nodes: Vec<f64> = mesh.nodes.iter().flatten().copied().collect();
         let tris: Vec<u32> = mesh.triangles.iter().flatten().map(|&i| i as u32).collect();
-        assert_eq!(s.nodes, nodes);
-        assert_eq!(s.triangles, tris);
+        assert_eq!(s.nodes(), nodes);
+        assert_eq!(s.triangles(), tris);
         assert_eq!(s.frames.len(), 16 * mesh.nodes.len());
-        assert_eq!(s.outline.len(), 2 * 8);
+        assert_eq!(s.outline().len(), 2 * 8);
     }
 
     #[test]
@@ -647,19 +766,21 @@ mod tests {
     fn slab_runs() {
         let s = run(&proj("{\"slab\":{\"h\":200}}", "", 15)).unwrap();
         assert_exposure_from_geometry(&s);
-        assert_eq!(s.exposure, [0, 2, 1, 2]);
+        assert_eq!(s.exposure(), [0, 2, 1, 2]);
     }
 
     /// Each edge's exposure follows from where it lies: the horizontal edge at the top
     /// (y = max) is ambient, vertical edges on the bbox sides (x = 0 or max) are adiabatic
     /// (symmetry planes), everything else is fire.
     fn assert_exposure_from_geometry(s: &Simulation) {
-        let n = s.exposure.len();
-        assert_eq!(n * 2, s.outline.len());
-        let pt = |i: usize| (s.outline[2 * (i % n)], s.outline[2 * (i % n) + 1]);
+        let outline = s.outline();
+        let exposure = s.exposure();
+        let n = exposure.len();
+        assert_eq!(n * 2, outline.len());
+        let pt = |i: usize| (outline[2 * (i % n)], outline[2 * (i % n) + 1]);
         let (w, h) = (
-            s.outline.iter().step_by(2).copied().fold(0.0, f64::max),
-            s.outline
+            outline.iter().step_by(2).copied().fold(0.0, f64::max),
+            outline
                 .iter()
                 .skip(1)
                 .step_by(2)
@@ -667,7 +788,7 @@ mod tests {
                 .fold(0.0, f64::max),
         );
         let eq = |a: f64, b: f64| (a - b).abs() < 1e-9;
-        for (i, &got) in s.exposure.iter().enumerate() {
+        for (i, &got) in exposure.iter().enumerate() {
             let (a, b) = (pt(i), pt(i + 1));
             let want = if eq(a.1, h) && eq(b.1, h) {
                 1
@@ -842,9 +963,9 @@ mod tests {
             .iter()
             .map(|e| exposure_code(e.exposure))
             .collect();
-        assert_eq!(s.exposure, want);
+        assert_eq!(s.exposure(), want);
         assert_exposure_from_geometry(&s);
-        assert_eq!(s.exposure, [0, 0, 0, 2, 1, 2, 0, 0]);
+        assert_eq!(s.exposure(), [0, 0, 0, 2, 1, 2, 0, 0]);
     }
 
     fn slab_json() -> String {
@@ -858,7 +979,7 @@ mod tests {
         eprintln!(
             "{label}: {:?}, frames = {} bytes",
             t.elapsed(),
-            s.frames.len() * 4
+            size_of_val(s.frames.as_slice())
         );
     }
 

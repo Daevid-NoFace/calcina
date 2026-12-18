@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   TEMPLATES, buildProject, initialState, isSavable, openProject, prettyProject, projectToState, setDim, setDuration, switchTemplate,
   type BuilderState, type Exposure,
 } from './builder'
-import { initSync, inspect } from './wasm/calcina_wasm.js'
+import { initSync, inspect, simulate } from './wasm/calcina_wasm.js'
+import { thermalCache } from './thermalCache'
 
 beforeAll(() => {
   initSync({ module: readFileSync(new URL('./wasm/calcina_wasm_bg.wasm', import.meta.url)) })
@@ -24,6 +25,51 @@ describe('project <-> state', () => {
     expect(projectToState(buildProject(s))).toEqual(s)
     expect(projectToState(prettyProject(s))).toEqual(s)
   })
+})
+
+it('reuses one thermal solve across mechanical edits and invalidates thermal changes', () => {
+  const run = vi.fn(simulate)
+  const get = thermalCache(run)
+  const base = { ...JSON.parse(buildProject(initialState)), duration_min: 15 }
+  const bars = (n: number) => ({
+    bottom: [{ n, diameter_mm: 16, a_mm: 40 }],
+    stirrups: { diameter_mm: 8, spacing_mm: 150, legs: 2, cover_mm: 20 },
+  })
+  const original = JSON.stringify({ ...base, reinforcement: bars(3) })
+  const first = get(original)
+  const before = JSON.parse(first.check(original))
+  const display = first.frames
+  expect(display).toBeInstanceOf(Float32Array)
+  structuredClone(display, { transfer: [display.buffer] })
+  const edited = { ...base, reinforcement: bars(4) }
+  expect(get(JSON.stringify(edited))).toBe(first)
+  const input = JSON.stringify({ ...edited, actions: { m_ed_fi_knm: 50, v_ed_fi_kn: 20 } })
+  const after = JSON.parse(get(input).check(input))
+  expect(after.isotherm500.points).toHaveLength(16)
+  expect(after.zones.points).toHaveLength(16)
+  expect(after.bar_temperatures_c[15]).toHaveLength(4)
+  expect(after.shear.points[15].leg_temperatures.sagging).toHaveLength(2)
+  expect(after.isotherm500.points[15].sagging.moment).toBeGreaterThan(before.isotherm500.points[15].sagging.moment)
+  expect(JSON.stringify(after)).not.toContain('"steps"')
+  const trace = JSON.parse(get(input).trace(input, 15))
+  expect(trace.isotherm500[0].resistance).toEqual(after.isotherm500.points[15].sagging)
+  expect(trace.zones[1].resistance).toEqual(after.zones.points[15].hogging)
+  expect(trace.shear.point).toEqual(after.shear.points[15])
+  expect(trace.shear.directions[0].steps.length).toBeGreaterThan(0)
+  for (const minute of [-1, 0.5, 16, NaN]) expect(() => first.trace(input, minute)).toThrow(/minute/)
+  expect(get(JSON.stringify({ ...edited, materials: { f_ck_mpa: 35 } }))).toBe(first)
+  expect(get(JSON.stringify({ ...edited, actions: { m_ed_fi_knm: 50 } }))).toBe(first)
+  expect(first.frames[0]).toBe(20)
+  expect(run).toHaveBeenCalledTimes(1)
+  const longer = { ...edited, duration_min: 16 }
+  expect(() => first.check(JSON.stringify(longer))).toThrow(/thermal inputs/)
+  expect(() => first.trace(JSON.stringify(longer), 1)).toThrow(/thermal inputs/)
+  const wider = { ...longer, section: { rect: { b: 350, h: 500 } } }
+  get(JSON.stringify(longer))
+  get(JSON.stringify(wider))
+  const last = get(JSON.stringify({ ...wider, exposure: ['fire', 'ambient', 'ambient', 'ambient'] }))
+  expect(run).toHaveBeenCalledTimes(4)
+  last.free()
 })
 
 describe('open filter', () => {

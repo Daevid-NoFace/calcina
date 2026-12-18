@@ -107,7 +107,7 @@ minutes. The CLI and web app also read version 1 thermal projects. See
 Version 2 accepts optional `reinforcement`, `materials` and `actions` objects.
 For example, the following fields describe a bottom row of three 16 mm bars
 with a 35 mm axis distance, C30/37 concrete and a 60 kN·m sagging design moment.
-Mechanical inputs are validated on load. The CLI currently outputs temperatures.
+Mechanical inputs are validated on load.
 
 ```json
 {
@@ -116,6 +116,38 @@ Mechanical inputs are validated on load. The CLI currently outputs temperatures.
   "actions": { "m_ed_fi_knm": 60 }
 }
 ```
+
+### Mechanical results
+
+Use the [reinforced beam example](docs/examples/reinforced.json) to export
+temperatures, a separate resistance history and a single calculation trace.
+
+```sh
+cargo run --release -p calcina-cli -- --project docs/examples/reinforced.json \
+  --out thermal.csv --check mechanical.csv --trace trace.json --trace-minute 30
+```
+
+Both mechanical options require `--project` and work independently.
+`--out` still selects the thermal CSV destination (stdout by default).
+`--every` and `--points` affect only the thermal CSV. Use distinct file paths.
+
+- `--check mechanical.csv` writes one row per minute, including minute zero.
+  Columns give signed sagging and hogging moments for the 500 °C and zone
+  methods (kN·m), shear resistance (kN), and the supplied design moment and
+  shear in the same units. Empty cells indicate unavailable resistance or
+  omitted demand. A known zero is written as zero.
+- `--trace trace.json` writes the final minute by default. Select any integer
+  minute from zero through the duration with `--trace-minute N`. The JSON
+  includes both bending directions per method and the required shear
+  directions, with clause references and units.
+
+The worker retains one WASM simulation with double-precision nodal
+temperatures. Only display copies use single precision. On that simulation,
+`check(projectJson)` returns JSON with the curves, demand checks, failure
+times, applicable classification and bar and stirrup temperatures.
+`trace(projectJson, minute)` returns the same JSON format as the CLI trace.
+Moment and shear resistances in JSON use N·m and N. Mechanical edits reuse
+the thermal history. Changes to geometry, exposure, fire or duration replace it.
 
 ## Development
 

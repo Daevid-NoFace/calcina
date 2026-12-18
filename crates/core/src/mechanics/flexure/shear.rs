@@ -61,6 +61,29 @@ pub struct DirectionTrace {
     pub steps: Vec<TraceStep>,
 }
 
+/// Point P temperatures for each evaluated bending direction.
+#[derive(Debug, Default, Serialize)]
+pub struct LegTemperatures {
+    /// Bottom tension, left to right [°C]. Absent if P was not evaluated.
+    pub sagging: Option<Vec<f64>>,
+    /// Top tension, left to right [°C]. Absent if P was not evaluated.
+    pub hogging: Option<Vec<f64>>,
+}
+
+#[derive(Default)]
+struct Evidence {
+    steps: Option<Vec<TraceStep>>,
+    temperatures: Vec<f64>,
+}
+
+impl Evidence {
+    fn record(&mut self, step: impl FnOnce() -> TraceStep) {
+        if let Some(steps) = &mut self.steps {
+            steps.push(step());
+        }
+    }
+}
+
 /// Governing shear result at one minute.
 #[derive(Debug, Serialize)]
 pub struct ShearPoint {
@@ -70,6 +93,8 @@ pub struct ShearPoint {
     pub resistance_n: Option<f64>,
     /// Governing direction, with sagging first in a tie.
     pub governing: Option<Bending>,
+    /// Stirrup temperatures [°C] at this minute.
+    pub leg_temperatures: LegTemperatures,
 }
 
 /// Full trace, retaining valid directions even when the envelope is unknown.
@@ -117,7 +142,7 @@ impl<'mesh> Shear<'mesh> {
         let points = frames
             .iter()
             .enumerate()
-            .map(|(minute, t)| self.trace(minute, t.as_ref()).map(|r| r.point))
+            .map(|(minute, t)| self.point(minute, t.as_ref()))
             .collect::<Result<Vec<_>, _>>()?;
         let failure = self.demand_kn.filter(|v| *v > 0.0).map(|demand| {
             first_failure(
@@ -133,8 +158,17 @@ impl<'mesh> Shear<'mesh> {
         })
     }
 
+    /// Compute shear at one minute [min] from nodal temperatures [°C] without tracing.
+    pub fn point(&self, minute: usize, t: &[f64]) -> Result<ShearPoint, InputError> {
+        self.evaluate(minute, t, false).map(|r| r.point)
+    }
+
     /// Evaluate a single minute from nodal temperatures [°C].
     pub fn trace(&self, minute: usize, t: &[f64]) -> Result<ShearTrace, InputError> {
+        self.evaluate(minute, t, true)
+    }
+
+    fn evaluate(&self, minute: usize, t: &[f64], detailed: bool) -> Result<ShearTrace, InputError> {
         if minute > self.flexure.duration_min {
             return Err(InputError::MinuteOutsideProject);
         }
@@ -148,8 +182,12 @@ impl<'mesh> Shear<'mesh> {
             &[Bending::Sagging, Bending::Hogging]
         };
         let mut directions = Vec::new();
+        let mut leg_temperatures = LegTemperatures::default();
         for &bending in required {
-            let mut steps = Vec::new();
+            let mut steps = Evidence {
+                steps: detailed.then(Vec::new),
+                ..Evidence::default()
+            };
             let result = match &frame {
                 Some(frame) => self.calculate(frame, bending, t, &mut steps),
                 None => Err(Outcome::SlabLateralExposure),
@@ -159,11 +197,18 @@ impl<'mesh> Shear<'mesh> {
                 Ok((mechanism, v)) => (mechanism, Some(v)),
                 Err(reason) => (reason, None),
             };
+            if resistance_n.is_some() && !steps.temperatures.is_empty() {
+                let target = match bending {
+                    Bending::Sagging => &mut leg_temperatures.sagging,
+                    Bending::Hogging => &mut leg_temperatures.hogging,
+                };
+                *target = Some(steps.temperatures);
+            }
             directions.push(DirectionTrace {
                 bending,
                 outcome,
                 resistance_n,
-                steps,
+                steps: steps.steps.unwrap_or_default(),
             });
         }
         // None sorts first, so an unresolved direction always blocks the envelope.
@@ -179,6 +224,7 @@ impl<'mesh> Shear<'mesh> {
             minute,
             resistance_n: governing.resistance_n,
             governing: governing.resistance_n.map(|_| governing.bending),
+            leg_temperatures,
         };
         Ok(ShearTrace { point, directions })
     }
@@ -188,7 +234,7 @@ impl<'mesh> Shear<'mesh> {
         frame: &Frame,
         bending: Bending,
         t: &[f64],
-        steps: &mut Vec<TraceStep>,
+        steps: &mut Evidence,
     ) -> Result<(Outcome, f64), Outcome> {
         let Some([bottom, top]) = frame.section.as_ref().and_then(|s| s.y_bounds()) else {
             return Ok((Outcome::NoConcrete, 0.0));
@@ -215,20 +261,22 @@ impl<'mesh> Shear<'mesh> {
             return Err(Outcome::NoTensionSteel);
         }
         let d = first / area;
-        steps.push(
+        steps.record(|| {
             TraceStep::new(LINKS, "effective_depth", d, "m")
                 .with("height_m", h)
                 .with("h_minus_d_m", h - d)
                 .with("neutral_axis_depth_m", x)
                 .with("compression_face_y_m", eq.compression_y)
-                .with("isotherm_c", super::LEVEL),
-        );
-        steps.push(TraceStep::new(
-            CONCRETE,
-            "tension_area_anchorage_assumed_unverified",
-            area,
-            "m²",
-        ));
+                .with("isotherm_c", super::LEVEL)
+        });
+        steps.record(|| {
+            TraceStep::new(
+                CONCRETE,
+                "tension_area_anchorage_assumed_unverified",
+                area,
+                "m²",
+            )
+        });
         let width = |start, end| {
             if self.flexure.slab_profile.is_some() {
                 return 1.0;
@@ -251,18 +299,18 @@ impl<'mesh> Shear<'mesh> {
         }
         let heff = (2.5 * (h - d)).min((h - x) / 3.0).min(h / 2.0);
         let y = eq.compression_y + inward * (h - heff);
-        steps.push(
+        steps.record(|| {
             TraceStep::new("ec2_1_1.7_3_2", "effective_tension_height", heff, "m")
                 .with("h_minus_d_m", h - d)
                 .with("h_minus_x_m", h - x)
-                .with("height_m", h),
-        );
+                .with("height_m", h)
+        });
         let z = 0.9 * d;
         let cot = links.theta_deg.to_radians().tan().recip();
         let bw = width(d - z, d);
         let nu = 0.6 * (1.0 - fck / 250.0);
         let limit = bw * z * nu * fck * 1e6 / (cot + cot.recip());
-        steps.push(
+        steps.record(|| {
             TraceStep::new(TRUSS, "v_rd_max", limit, "N")
                 .with("web_width_m", bw)
                 .with("z_m", z)
@@ -271,16 +319,16 @@ impl<'mesh> Shear<'mesh> {
                 .with("alpha_cw", 1.0)
                 .with("nu_1", nu)
                 .with("f_ck_mpa", fck)
-                .with("gamma_c_fi", 1.0),
-        );
+                .with("gamma_c_fi", 1.0)
+        });
         let steel = self.leg_sum(links, y, z, cot, t, steps)?;
-        steps.push(
+        steps.record(|| {
             TraceStep::new(TRUSS, "v_rd_s", steel, "N")
                 .with("z_m", z)
                 .with("cot_theta", cot)
                 .with("spacing_mm", links.spacing_mm)
-                .with("legs", f64::from(links.legs)),
-        );
+                .with("legs", f64::from(links.legs))
+        });
         Ok(if steel <= limit {
             (Outcome::Stirrups, steel)
         } else {
@@ -295,7 +343,7 @@ impl<'mesh> Shear<'mesh> {
         z: f64,
         cot: f64,
         t: &[f64],
-        steps: &mut Vec<TraceStep>,
+        steps: &mut Evidence,
     ) -> Result<f64, Outcome> {
         let half_span = self.flexure.reference_width / 2.0
             - (links.cover_mm + links.diameter_mm / 2.0) / 1000.0;
@@ -315,9 +363,10 @@ impl<'mesh> Shear<'mesh> {
                 .mesh
                 .interpolate(t, thermal_x, y)
                 .ok_or(Outcome::PointOutsideMesh)?;
+            steps.temperatures.push(temp);
             let ks = k_s(temp, SteelStrengthCurve::ProofStress);
             let v = area * ks * fyk * z * cot / (links.spacing_mm / 1000.0);
-            steps.push(
+            steps.record(|| {
                 TraceStep::new(LINKS, "leg_contribution", v, "N")
                     .with("leg", f64::from(i + 1))
                     .with("p_x_m", x)
@@ -328,8 +377,8 @@ impl<'mesh> Shear<'mesh> {
                     .with("k_s", ks)
                     .with("area_m2", area)
                     .with("f_yk_pa", fyk)
-                    .with("gamma_s_fi", 1.0),
-            );
+                    .with("gamma_s_fi", 1.0)
+            });
             sum += v;
         }
         Ok(sum)
@@ -337,9 +386,11 @@ impl<'mesh> Shear<'mesh> {
 }
 
 /// Expressions (6.2a,b) and (6.3N), zero axial force, fire partial factor 1.
-fn concrete_resistance(bw: f64, d: f64, area: f64, fck: f64, steps: &mut Vec<TraceStep>) -> f64 {
+fn concrete_resistance(bw: f64, d: f64, area: f64, fck: f64, steps: &mut Evidence) -> f64 {
     if bw == 0.0 {
-        steps.push(TraceStep::new(CONCRETE, "v_rd_c", 0.0, "N").with("zero_tension_width_m", 0.0));
+        steps.record(|| {
+            TraceStep::new(CONCRETE, "v_rd_c", 0.0, "N").with("zero_tension_width_m", 0.0)
+        });
         return 0.0;
     }
     let rho = (area / (bw * d)).min(0.02);
@@ -347,7 +398,7 @@ fn concrete_resistance(bw: f64, d: f64, area: f64, fck: f64, steps: &mut Vec<Tra
     let v_min = 0.035 * k.powf(1.5) * fck.sqrt();
     let stress = 0.18 * k * (100.0 * rho * fck).cbrt();
     let v = stress.max(v_min) * 1e6 * bw * d;
-    steps.push(
+    steps.record(|| {
         TraceStep::new(CONCRETE, "v_rd_c", v, "N")
             .with("tension_width_m", bw)
             .with("d_m", d)
@@ -358,8 +409,8 @@ fn concrete_resistance(bw: f64, d: f64, area: f64, fck: f64, steps: &mut Vec<Tra
             .with("c_rd_c", 0.18)
             .with("sigma_cp_mpa", 0.0)
             .with("stress_mpa", stress)
-            .with("v_min_mpa", v_min),
-    );
+            .with("v_min_mpa", v_min)
+    });
     v
 }
 

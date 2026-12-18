@@ -215,6 +215,26 @@ impl<'mesh> Flexure<'mesh> {
         })
     }
 
+    pub(super) fn point(
+        &self,
+        minute: usize,
+        values: &[f64],
+    ) -> Result<ResistancePoint, InputError> {
+        if minute > self.duration_min {
+            return Err(InputError::MinuteOutsideProject);
+        }
+        let frame = self.prepare(minute, values)?;
+        let resistance = |bending| match &frame {
+            Some(frame) => self.direction(frame, bending).resistance(frame),
+            None => Resistance::SlabLateralExposure,
+        };
+        Ok(ResistancePoint {
+            minute,
+            sagging: resistance(Bending::Sagging),
+            hogging: resistance(Bending::Hogging),
+        })
+    }
+
     /// Computes both directions for every minute from zero through the project duration.
     pub(super) fn series(
         &self,
@@ -226,18 +246,7 @@ impl<'mesh> Flexure<'mesh> {
         let points: Vec<_> = frames
             .iter()
             .enumerate()
-            .map(|(minute, values)| {
-                let frame = self.prepare(minute, values.as_ref())?;
-                let resistance = |bending| match &frame {
-                    Some(frame) => self.direction(frame, bending).resistance(frame),
-                    None => Resistance::SlabLateralExposure,
-                };
-                Ok(ResistancePoint {
-                    minute,
-                    sagging: resistance(Bending::Sagging),
-                    hogging: resistance(Bending::Hogging),
-                })
-            })
+            .map(|(minute, values)| self.point(minute, values.as_ref()))
             .collect::<Result<_, InputError>>()?;
         let width_limit = (!self.zone_method).then_some(self.reference_width);
         Ok(ResistanceSeries {

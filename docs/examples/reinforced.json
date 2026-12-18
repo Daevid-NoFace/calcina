@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "section": { "rect": { "b": 300, "h": 500 } },
+  "fire": "iso834",
+  "duration_min": 60,
+  "reinforcement": {
+    "bottom": [{ "n": 3, "diameter_mm": 16, "a_mm": 40 }],
+    "top": [{ "n": 2, "diameter_mm": 12, "a_mm": 40 }],
+    "stirrups": { "diameter_mm": 8, "spacing_mm": 150, "legs": 2, "cover_mm": 20 }
+  },
+  "materials": { "f_ck_mpa": 30 },
+  "actions": { "m_ed_fi_knm": 60, "v_ed_fi_kn": 35 }
+}

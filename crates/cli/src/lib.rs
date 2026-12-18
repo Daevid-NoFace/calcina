@@ -6,6 +6,7 @@
 //! internally everything is SI. Temperatures are in °C. User input is validated
 //! here, before the core (which panics on invalid input) is called.
 
+use calcina_core::mechanics::check::Mechanics;
 use calcina_core::mesh::{Mesh, face};
 use calcina_core::project::{Project, Shape};
 use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, Section, T_INITIAL};
@@ -71,7 +72,7 @@ pub struct Args {
     /// cells, so thin parts (a T web) are refined automatically
     #[arg(long, default_value_t = 10.0, allow_negative_numbers = true)]
     pub cell: f64,
-    /// Output interval [min]
+    /// Thermal CSV output interval [min]
     #[arg(long, default_value_t = 5)]
     pub every: u32,
     /// Output only at these points: "x,y;x,y" [mm] from the bottom-left corner
@@ -79,7 +80,16 @@ pub struct Args {
     /// Default: every node
     #[arg(long)]
     pub points: Option<String>,
-    /// Output file (default: stdout)
+    /// Separate mechanical CSV, one row per minute including zero [kN·m, kN]
+    #[arg(long, requires = "project", value_name = "CSV")]
+    pub check: Option<std::path::PathBuf>,
+    /// JSON calculation trace for one minute (default: final minute)
+    #[arg(long, requires = "project", value_name = "JSON")]
+    pub trace: Option<std::path::PathBuf>,
+    /// Minute for --trace [min], including zero
+    #[arg(long, requires = "trace", value_name = "N")]
+    pub trace_minute: Option<u32>,
+    /// Thermal output file (default: stdout)
     #[arg(long)]
     pub out: Option<std::path::PathBuf>,
 }
@@ -151,6 +161,7 @@ struct OutPoint {
 
 #[derive(Debug)]
 struct Case {
+    project: Option<Project>,
     section: Section,
     /// Fire duration [min]
     minutes: u32,
@@ -233,7 +244,7 @@ fn describe(shape: &Shape) -> String {
 
 /// Validates the arguments and resolves them into a [`Case`].
 fn validate(args: &Args) -> Result<Case, String> {
-    let (section, (w, h), minutes, header) = match &args.project {
+    let (section, (w, h), minutes, header, project) = match &args.project {
         None => {
             let b = args.b.expect("clap requires --b without --project");
             let h = args.h.expect("clap requires --h without --project");
@@ -261,7 +272,7 @@ fn validate(args: &Args) -> Result<Case, String> {
                 ),
             ];
             check_numbers(args, (b, h), minutes, "--minutes")?;
-            (exposures(args, b, h)?, (b, h), minutes, header)
+            (exposures(args, b, h)?, (b, h), minutes, header, None)
         }
         Some(path) => {
             positive("--cell", args.cell)?;
@@ -293,9 +304,12 @@ fn validate(args: &Args) -> Result<Case, String> {
                 ),
             ];
             check_numbers(args, size, project.duration_min, "duration_min")?;
-            (section, size, project.duration_min, header)
+            (section, size, project.duration_min, header, Some(project))
         }
     };
+    if args.trace_minute.is_some_and(|m| m > minutes) {
+        return Err(format!("--trace-minute must be between 0 and {minutes}"));
+    }
     let mesh = section.mesh(args.cell / 1000.0);
     let points = match args.points.as_deref() {
         None => None,
@@ -320,6 +334,7 @@ fn validate(args: &Args) -> Result<Case, String> {
         }
     };
     Ok(Case {
+        project,
         section,
         mesh,
         minutes,
@@ -334,7 +349,11 @@ fn validate(args: &Args) -> Result<Case, String> {
 ///
 /// Returns the solver result and the running per-node maximum accumulated from
 /// the reported steps (equal to `Solution::t_max`).
-fn write_case<W: Write>(case: &Case, out: &mut W) -> Result<(Solution, Vec<f64>), Box<dyn Error>> {
+fn write_case<W: Write>(
+    case: &Case,
+    out: &mut W,
+    mut on_minute: impl FnMut(usize, &[f64]) -> Result<(), Box<dyn Error>>,
+) -> Result<(Solution, Vec<f64>), Box<dyn Error>> {
     let Case {
         section,
         mesh,
@@ -385,7 +404,10 @@ fn write_case<W: Write>(case: &Case, out: &mut W) -> Result<(Solution, Vec<f64>)
         io_err = res.err();
     };
 
-    emit(0, &vec![T_INITIAL; mesh.nodes.len()], &tmax);
+    on_minute(0, &tmax)?;
+    emit(0, &tmax, &tmax);
+    let steps_per_minute = (60.0 / DT) as usize;
+    let mut mechanical_result = Ok(());
     let steps_per_report = (case.every as f64 * 60.0 / DT).round() as usize;
     let steps = (case.minutes as f64 * 60.0 / DT).round() as usize;
     let solution = solve(
@@ -396,6 +418,9 @@ fn write_case<W: Write>(case: &Case, out: &mut W) -> Result<(Solution, Vec<f64>)
         DT,
         steps,
         |n, t| {
+            if n.is_multiple_of(steps_per_minute) && mechanical_result.is_ok() {
+                mechanical_result = on_minute(n / steps_per_minute, t);
+            }
             for (m, &v) in tmax.iter_mut().zip(t) {
                 *m = m.max(v);
             }
@@ -407,22 +432,131 @@ fn write_case<W: Write>(case: &Case, out: &mut W) -> Result<(Solution, Vec<f64>)
     if let Some(e) = io_err {
         return Err(e.into());
     }
+    mechanical_result?;
     out.flush()?;
     Ok((solution, tmax))
 }
 
-/// Runs the analysis described by `args` and writes the CSV to `--out` or stdout.
+/// Check aliases before truncating any output, including the project itself.
+fn distinct_paths(args: &Args) -> io::Result<()> {
+    let mut seen = Vec::new();
+    for path in [&args.project, &args.out, &args.check, &args.trace]
+        .into_iter()
+        .flatten()
+    {
+        let resolved = match path.canonicalize() {
+            Ok(p) => p,
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !path.is_symlink() => {
+                let parent = path
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or(std::path::Path::new("."));
+                parent.canonicalize()?.join(path.file_name().ok_or(e)?)
+            }
+            Err(e) => return Err(e),
+        };
+        let mut duplicate = seen.contains(&resolved);
+        #[cfg(unix)]
+        if let Ok(meta) = resolved.metadata() {
+            use std::os::unix::fs::MetadataExt;
+            duplicate |= seen
+                .iter()
+                .filter_map(|p| p.metadata().ok())
+                .any(|other| other.dev() == meta.dev() && other.ino() == meta.ino());
+        }
+        if duplicate {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "project and output paths must be distinct: {}",
+                    path.display()
+                ),
+            ));
+        }
+        seen.push(resolved);
+    }
+    Ok(())
+}
+
+/// Runs one thermal solve and writes independent thermal and mechanical outputs.
 pub fn run(args: &Args) -> Result<(), Box<dyn Error>> {
     let case = validate(args)?;
-    match &args.out {
-        Some(path) => {
-            let mut w = BufWriter::new(File::create(path)?);
-            write_case(&case, &mut w)?;
+    distinct_paths(args)?;
+    let mechanics = if args.check.is_some() || args.trace.is_some() {
+        let project = case
+            .project
+            .as_ref()
+            .ok_or("mechanical output requires --project")?;
+        Some(Mechanics::new(project, &case.mesh)?)
+    } else {
+        None
+    };
+    let actions = case
+        .project
+        .as_ref()
+        .and_then(|p| p.actions)
+        .unwrap_or_default();
+    let mut csv = args
+        .check
+        .as_ref()
+        .map(File::create)
+        .transpose()?
+        .map(BufWriter::new);
+    if let Some(out) = &mut csv {
+        writeln!(
+            out,
+            "time_min,m_rd_fi_500_sagging_knm,m_rd_fi_500_hogging_knm,m_rd_fi_zones_sagging_knm,m_rd_fi_zones_hogging_knm,v_rd_fi_kn,m_ed_fi_knm,v_ed_fi_kn"
+        )?;
+    }
+    let trace_minute = args.trace_minute.unwrap_or(case.minutes) as usize;
+    let mut trace = args
+        .trace
+        .as_ref()
+        .map(File::create)
+        .transpose()?
+        .map(BufWriter::new);
+    let mut thermal: Box<dyn Write> = match &args.out {
+        Some(path) => Box::new(File::create(path)?),
+        None => Box::new(io::stdout().lock()),
+    };
+    write_case(&case, &mut BufWriter::new(&mut thermal), |minute, t| {
+        let Some(method) = &mechanics else {
+            return Ok(());
+        };
+        if let Some(out) = &mut csv {
+            let (iso, zones, shear) = method.point(minute, t)?;
+            write!(out, "{minute}")?;
+            for value in [
+                iso.sagging.moment(),
+                iso.hogging.moment(),
+                zones.sagging.moment(),
+                zones.hogging.moment(),
+                shear.resistance_n,
+            ] {
+                write!(out, ",")?;
+                if let Some(v) = value {
+                    write!(out, "{}", v / 1000.0)?;
+                }
+            }
+            for value in [actions.m_ed_fi_knm, actions.v_ed_fi_kn] {
+                write!(out, ",")?;
+                if let Some(v) = value {
+                    write!(out, "{v}")?;
+                }
+            }
+            writeln!(out)?;
         }
-        None => {
-            let mut w = BufWriter::new(io::stdout().lock());
-            write_case(&case, &mut w)?;
+        if minute == trace_minute
+            && let Some(out) = &mut trace
+        {
+            serde_json::to_writer_pretty(&mut *out, &method.trace(minute, t)?)?;
+            writeln!(out)?;
+            out.flush()?;
         }
+        Ok(())
+    })?;
+    if let Some(out) = &mut csv {
+        out.flush()?;
     }
     Ok(())
 }
@@ -542,7 +676,7 @@ mod tests {
     fn csv_header_and_running_tmax() {
         let a = with(&["--fire", "bottom", "--every", "5", "--points", "50,0;50,50"]);
         let mut buf = Vec::new();
-        let (sol, tmax) = write_case(&validate(&a).unwrap(), &mut buf).unwrap();
+        let (sol, tmax) = write_case(&validate(&a).unwrap(), &mut buf, |_, _| Ok(())).unwrap();
         let text = String::from_utf8(buf).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         assert!(lines[0].starts_with("# calcina "));

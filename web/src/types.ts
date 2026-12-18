@@ -2,6 +2,19 @@ export interface SolverRequest {
   id: number
   /** Project JSON (see the wasm `simulate`). */
   input: string
+  kind?: 'simulate'
+}
+
+export type MechanicalRequest = Omit<SolverRequest, 'kind'> & (
+  | { kind: 'check' }
+  | { kind: 'trace', minute: number }
+)
+
+export type MechanicalResponse = SolverErr | {
+  id: number
+  ok: true
+  kind: MechanicalRequest['kind']
+  json: string
 }
 
 export interface SolverOk {

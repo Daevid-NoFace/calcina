@@ -23,6 +23,11 @@ impl<'mesh> ZoneMethod<'mesh> {
         Flexure::new(project, mesh, true).map(Self)
     }
 
+    /// Compute both bending directions at one minute [min] from nodal temperatures [°C].
+    pub fn point(&self, minute: usize, t: &[f64]) -> Result<ResistancePoint, InputError> {
+        self.0.point(minute, t)
+    }
+
     /// Computes both directions for every minute from zero through the project duration.
     pub fn series(&self, frames: &[impl AsRef<[f64]>]) -> Result<ResistanceSeries, InputError> {
         self.0.series(frames)

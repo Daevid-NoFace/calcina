@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M3 step 8, WASM and CLI (`PYRO-29`).
+**Current step:** M3 step 9, Mockups (`PYRO-30`).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -409,8 +409,11 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
   + materials → result + trace); material laws in `standards/ec2_2004.rs`.
   New wasm `check(project_json)` reuses the worker's cached thermal result:
   changing reinforcement, materials or actions does not re-run the thermal
-  solve (only section, exposure, fire or duration do). CLI: `--check` adds
-  M_Rd,fi/V_Rd,fi columns per minute, `--trace out.json` dumps the trace.
+  solve (only section, exposure, fire or duration do). The worker keeps
+  f64 frames and sends f32 display copies. Request traces separately with
+  `trace(project_json, minute)`. CLI: `--check mechanical.csv` writes a
+  separate minute history. `--trace out.json` selects the last minute
+  unless `--trace-minute N` is given.
 
 1. [x] **Material laws.** k_s (curves 1, 2, 3), k_Es, k_c (siliceous,
    calcareous) in `standards/ec2_2004.rs`; tests against Tables 3.1 and 3.2a.
@@ -486,8 +489,11 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
    Ø16 regressions retain the R60 and R90 shortfalls. The JRC mid-span
    comparison gives 45.967 vs 46 kN·m at 120 min with prescribed bar
    temperatures. See the [validation report](validation/ec2_mechanical/README.md).
-8. [ ] **WASM and CLI.** `check(project_json)` with the cached thermal result
-   in the worker; CLI `--check` and `--trace`.
+8. [x] **WASM and CLI** (`PYRO-29`). Mechanical edits reuse one thermal solve
+   in the WASM cache test. CLI checks consume each minute during the thermal
+   solve, independently of thermal CSV sampling. Integration tests compare
+   curves and selected traces against core results and verify byte-identical
+   thermal CSV output.
 9. [ ] **Mockups.** Reinforcement editor, mechanical results and report UI
    (`/design-grill`, as M2.7).
 10. [ ] **Web: reinforcement editor.** Rows, stirrups, materials, actions;

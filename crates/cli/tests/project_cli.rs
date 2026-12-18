@@ -284,3 +284,123 @@ fn project_tee_points() {
     let err = failure(&["--project", tee.s(), "--cell", "20", "--points", "159,200"]);
     assert!(err.contains("outside the section"), "{err}");
 }
+
+const REINFORCED: &str = include_str!("../../../docs/examples/reinforced.json");
+
+#[test]
+fn separate_minute_csv_and_selected_trace_match_core() {
+    use calcina_core::mechanics::check::Mechanics;
+    let input = write_project("mechanics", REINFORCED);
+    let mechanical = tmp("mechanics.csv");
+    let trace = tmp("trace.json");
+    let options = [
+        "--project",
+        input.s(),
+        "--every",
+        "7",
+        "--points",
+        "150,250",
+        "--cell",
+        "20",
+    ];
+    let mut args = options.to_vec();
+    args.extend([
+        "--check",
+        mechanical.s(),
+        "--trace",
+        trace.s(),
+        "--trace-minute",
+        "13",
+    ]);
+    let thermal = csv("thermal_with_checks", &args);
+    assert_eq!(thermal, csv("thermal_only", &options));
+
+    let project = Project::from_json(REINFORCED).unwrap();
+    let section = project.section().unwrap();
+    let mesh = section.mesh(0.02);
+    let per_minute = (60.0 / DT) as usize;
+    let mut frames = vec![vec![T_INITIAL; mesh.nodes.len()]];
+    solve(
+        &mesh,
+        &DEFAULT_CONCRETE,
+        T_INITIAL,
+        &section.boundaries(),
+        DT,
+        project.duration_min as usize * per_minute,
+        |step, t| {
+            if step.is_multiple_of(per_minute) {
+                frames.push(t.to_vec());
+            }
+        },
+    )
+    .unwrap();
+    let method = Mechanics::new(&project, &mesh).unwrap();
+    let expected = method.check(&frames).unwrap();
+    let output = std::fs::read_to_string(&mechanical.0).unwrap();
+    let mut lines = output.lines();
+    assert_eq!(
+        lines.next().unwrap(),
+        "time_min,m_rd_fi_500_sagging_knm,m_rd_fi_500_hogging_knm,m_rd_fi_zones_sagging_knm,m_rd_fi_zones_hogging_knm,v_rd_fi_kn,m_ed_fi_knm,v_ed_fi_kn"
+    );
+    for minute in 0..frames.len() {
+        let mut row = lines.next().unwrap().split(',');
+        assert_eq!(row.next().unwrap().parse::<usize>().unwrap(), minute);
+        let iso = &expected.isotherm500.points[minute];
+        let zones = &expected.zones.points[minute];
+        for value in [
+            iso.sagging.moment(),
+            iso.hogging.moment(),
+            zones.sagging.moment(),
+            zones.hogging.moment(),
+            expected.shear.points[minute].resistance_n,
+            Some(60000.0),
+            Some(35000.0),
+        ] {
+            let cell = row.next().unwrap();
+            match value {
+                Some(v) => assert!((cell.parse::<f64>().unwrap() - v / 1000.0).abs() < 1e-10),
+                None => assert!(cell.is_empty()),
+            }
+        }
+        assert!(row.next().is_none());
+    }
+    assert!(lines.next().is_none());
+    let read_trace =
+        || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&trace.0).unwrap()).unwrap();
+    assert_eq!(
+        read_trace(),
+        serde_json::json!(method.trace(13, &frames[13]).unwrap())
+    );
+    for minute in [60, 0] {
+        let mut args = options.to_vec();
+        args.extend(["--trace", trace.s()]);
+        if minute == 0 {
+            args.extend(["--trace-minute", "0"]);
+        }
+        assert!(calcina(&args).status.success());
+        assert_eq!(
+            read_trace(),
+            serde_json::json!(method.trace(minute, &frames[minute]).unwrap())
+        );
+    }
+}
+
+#[test]
+fn mechanical_output_errors_preserve_inputs_and_existing_files() {
+    let path = write_project("guard", REINFORCED);
+    let output = write_project("existing", "keep");
+    for args in [
+        vec!["--check", path.s()],
+        vec!["--trace", path.s()],
+        vec!["--out", output.s(), "--check", output.s()],
+        vec!["--trace", output.s(), "--check", output.s()],
+        vec!["--trace", output.s(), "--trace-minute", "61"],
+        vec!["--trace-minute", "0"],
+    ] {
+        let mut full = vec!["--project", path.s()];
+        full.extend(args);
+        failure(&full);
+        assert_eq!(std::fs::read_to_string(&path.0).unwrap(), REINFORCED);
+        assert_eq!(std::fs::read_to_string(&output.0).unwrap(), "keep");
+    }
+}

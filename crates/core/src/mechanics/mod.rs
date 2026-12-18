@@ -1,5 +1,6 @@
 //! Reduced concrete geometry, bending and shear resistance.
 
+pub mod check;
 mod equilibrium;
 mod flexure;
 mod geometry;
