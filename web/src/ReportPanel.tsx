@@ -1,3 +1,4 @@
+import { useReportPages } from './useReportPages'
 import { MechanicsAnnex } from './MechanicsAnnex'
 import { useTracking } from './useTracking'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
@@ -14,6 +15,7 @@ import type { Check, Failure } from './resistance'
 import { gasIso834 } from './tt'
 import type { SolverResult } from './types'
 import './report.css'
+import './reportPages.css'
 
 type Settings = { report: Report; update: (next: Report) => void }
 type Props = Settings & {
@@ -142,8 +144,10 @@ function Configure({ report, update }: Settings) {
 export function ReportPanel(props: Props) {
   const { report, update, r, seek } = props
   const t = useT()
+  const [preview, setPreview] = useState(false)
+  const [count, setCount] = useState(0)
   return (
-    <div className="review">
+    <div className={preview ? 'review preview' : 'review'}>
       <div className="review-tools">
         <strong>{t.report.review}</strong>
         <label>
@@ -156,17 +160,58 @@ export function ReportPanel(props: Props) {
             onChange={(e) => seek(e.target.valueAsNumber)}
           />
         </label>
-        <span>{report.language.toUpperCase()}</span>
+        <span aria-live="polite">
+          {count ? t.report.pages + ' ' + count : t.report.preparing} · {report.language.toUpperCase()}
+        </span>
+        <div className="review-views">
+          <button
+            type="button"
+            className="lab-button"
+            aria-pressed={!preview}
+            onClick={() => setPreview(false)}
+          >
+            {t.report.continuous}
+          </button>
+          <button
+            type="button"
+            className="lab-button"
+            aria-label={t.report.preview}
+            aria-pressed={preview}
+            onClick={() => setPreview(true)}
+          >
+            A4
+          </button>
+        </div>
         <Configure report={report} update={update} />
+        <button
+          type="button"
+          className="lab-button lab-primary"
+          disabled={!count}
+          onClick={() => window.print()}
+        >
+          {t.report.print}
+        </button>
       </div>
       <DocumentLanguage lang={report.language}>
-        <Document {...props} />
+        <Document {...props} preview={preview} onCount={setCount} />
       </DocumentLanguage>
     </div>
   )
 }
 
-function Document({ report, state, r, seek, bars, check, trace, incomplete, inspection }: Props) {
+function Document({
+  report,
+  state,
+  r,
+  seek,
+  bars,
+  check,
+  trace,
+  incomplete,
+  inspection,
+  preview,
+  onCount,
+}: Props & { preview: boolean; onCount: (count: number) => void }) {
   const t = useT(),
     d = t.report,
     labels = t.results
@@ -183,6 +228,9 @@ function Document({ report, state, r, seek, bars, check, trace, incomplete, insp
   const root = useRef<HTMLDivElement>(null)
   const unsupported = check?.isotherm500.points[minute].sagging.status === 'slab_lateral_exposure'
   const mechanics = check && !unsupported ? check : null
+  const pending = !!bars.length && (check === undefined || (!!mechanics && trace === undefined))
+  const { source, sheets, count } = useReportPages(d.notice, pending)
+  useEffect(() => onCount(count), [count, onCount])
   const sections = [
     'summary' as const,
     ...(mechanics || identity?.notes ? ['history' as const] : []),
@@ -192,18 +240,26 @@ function Document({ report, state, r, seek, bars, check, trace, incomplete, insp
   ]
   useEffect(() => {
     const update = () => {
-      const sections = root.current?.querySelectorAll('section') ?? []
+      const sections = root.current?.querySelectorAll<HTMLElement>(preview ? '.sheet-frame' : 'section') ?? []
       let current = 'summary'
-      for (const section of sections) if (section.getBoundingClientRect().top <= 145) current = section.id
+      for (const section of sections)
+        if (section.getBoundingClientRect().top <= 145) current = section.dataset.part ?? section.id
       if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2)
-        current = sections[sections.length - 1]?.id ?? current
+        current = sections[sections.length - 1]?.dataset.part ?? sections[sections.length - 1]?.id ?? current
       setActive(current)
     }
     update()
     window.addEventListener('scroll', update, { passive: true })
     return () => window.removeEventListener('scroll', update)
-  }, [check, report.annexes, identity?.notes])
-  const go = (id: string) => document.getElementById(id)?.scrollIntoView()
+  }, [check, report.annexes, identity?.notes, preview, count])
+  const go = (id: string) => {
+    const part = id.startsWith('detail-') ? document.getElementById(id)?.closest('section')?.id : id
+    const target = preview
+      ? (sheets.current?.querySelector('[data-detail="' + id + '"]') ??
+        sheets.current?.querySelector('[data-part="' + part + '"]'))
+      : document.getElementById(id)
+    target?.scrollIntoView()
+  }
   const fmt: Format = (v, digits = 2) =>
     v == null ? '—' : v.toLocaleString(lang, { minimumFractionDigits: digits, maximumFractionDigits: digits })
   const rows = mechanics ? reportRows(mechanics, minute, report.directions, slab) : []
@@ -260,230 +316,248 @@ function Document({ report, state, r, seek, bars, check, trace, incomplete, insp
           </button>
         ))}
       </nav>
-      <article>
-        <section id="summary">
-          <div className="folio masthead">
-            <span>
-              Calcina v{__APP_VERSION__} · {d.title}
-            </span>
-            <span>EN 1992-1-2:2004 · {date.toLocaleDateString(lang)}</span>
-          </div>
-          <div className="folio">
-            {d.summary} · {minute} min
-          </div>
-          <h1>
-            {mechanics ? d.resistance : t.editor.thermal}
-            {identity?.element && ' · ' + identity.element}
-          </h1>
-          <p>{[identity?.project, identity?.author].filter(Boolean).join(' · ')}</p>
-          <p>
-            {t.builder.templates[state.template]} ·{' '}
-            {DIM_KEYS[state.template].map((key) => key + ' = ' + state.dims[key] + ' mm').join(' · ')} · ISO
-            834 {slab && ' · ' + d.width}
-          </p>
-          {mechanics && (
+      <div className="report-column">
+        <article ref={source} className="continuous-report" inert={preview}>
+          <section id="summary">
+            <div className="folio masthead">
+              <span>
+                Calcina v{__APP_VERSION__} · {d.title}
+              </span>
+              <span>EN 1992-1-2:2004 · {date.toLocaleDateString(lang)}</span>
+            </div>
+            <div className="folio">
+              {d.summary} · {minute} min
+            </div>
+            <h1>
+              {mechanics ? d.resistance : t.editor.thermal}
+              {identity?.element && ' · ' + identity.element}
+            </h1>
+            <p>{[identity?.project, identity?.author].filter(Boolean).join(' · ')}</p>
             <p>
-              {rowsOf(reinforcement)
-                .map(
-                  ({ face, row }) =>
-                    t.editor[face] + ' ' + row.n + 'Ø' + row.diameter_mm + ' (a = ' + row.a_mm + ' mm)',
-                )
-                .join(' · ')}
-              {stirrups &&
-                ' · ' + t.editor.stirrups + ' Ø' + stirrups.diameter_mm + ' / ' + stirrups.spacing_mm + ' mm'}
+              {t.builder.templates[state.template]} ·{' '}
+              {DIM_KEYS[state.template].map((key) => key + ' = ' + state.dims[key] + ' mm').join(' · ')} · ISO
+              834 {slab && ' · ' + d.width}
             </p>
-          )}
-          <dl className="metrics">
-            {metrics.map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-          {problem && (
-            <p role="status" className="notice">
-              {(incomplete || (inspection && !inspection.ok) || unsupported || check === null) && (
-                <b>{d.blocked} </b>
-              )}
-              {problem}
-            </p>
-          )}
-          {!mechanics && tracking.curves.length > 1 && (
-            <dl className="specs">
-              {tracking.curves.slice(1).map((c) => (
-                <div key={c.label}>
-                  <dt>{c.label}</dt>
-                  <dd>{fmt(c.values[minute], 1)} °C</dd>
+            {mechanics && (
+              <p>
+                {rowsOf(reinforcement)
+                  .map(
+                    ({ face, row }) =>
+                      t.editor[face] + ' ' + row.n + 'Ø' + row.diameter_mm + ' (a = ' + row.a_mm + ' mm)',
+                  )
+                  .join(' · ')}
+                {stirrups &&
+                  ' · ' +
+                    t.editor.stirrups +
+                    ' Ø' +
+                    stirrups.diameter_mm +
+                    ' / ' +
+                    stirrups.spacing_mm +
+                    ' mm'}
+              </p>
+            )}
+            <dl className="metrics">
+              {metrics.map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
                 </div>
               ))}
             </dl>
-          )}
-          {mechanics && (
-            <>
-              <h2>
-                {flex || shear ? d.checks : labels.capacity} · {minute} min
-              </h2>
-              <div className="scroll-table">
-                <table>
-                  <thead>
-                    <tr>
-                      {[labels.method, labels.action, labels.capacity, 'E/R'].map((h) => (
-                        <th key={h}>{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row) => {
-                      const ratio = row.comparison?.ratio
-                      return (
-                        <tr key={row.key} className={row === selected ? 'selected' : ''}>
-                          <th>
-                            <button
-                              aria-pressed={row === selected}
-                              onClick={() => {
-                                select(row.key)
-                                if (matchMedia('(max-width:800px)').matches)
-                                  root.current?.querySelector('aside')?.scrollIntoView({ block: 'center' })
-                              }}
-                            >
-                              {labels[row.method]}{' '}
-                              {row.direction ? (row.direction === 'sagging' ? '(+)' : '(−)') : ''}
-                            </button>
-                          </th>
-                          <td>{row.comparison ? fmt(row.comparison.action) + ' ' + row.unit : '—'}</td>
-                          <td>
-                            <b>
-                              {row.capacity == null ? labels.unknown : fmt(row.capacity) + ' ' + row.unit}
-                            </b>
-                          </td>
-                          <td>
-                            {ratio == null ? (
-                              '—'
-                            ) : (
-                              <span className={ratio > 1 ? 'exceeded' : ''}>
-                                <meter min="0" max="1" value={Math.min(ratio, 1)} /> {fmt(100 * ratio)} %
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <p>
-                {!flex && !shear
-                  ? d.noActions
-                  : shear && state.mechanical?.actions?.m_ed_fi_knm === 0
-                    ? d.zeroMoment
-                    : !flex || !shear
-                      ? labels.partial
-                      : null}{' '}
-                {labels.scope}
+            {problem && (
+              <p role="status" className="notice">
+                {(incomplete || (inspection && !inspection.ok) || unsupported || check === null) && (
+                  <b>{d.blocked} </b>
+                )}
+                {problem}
               </p>
-              {rows.some(
-                (row) =>
-                  row.method !== 'shear' &&
-                  row.direction &&
-                  mechanics[row.method].points[minute][row.direction].status.startsWith('no_'),
-              ) && <p className="notice">{d.loss}</p>}
-              {rows
-                .filter((row) => (row.comparison?.ratio ?? 0) > 1)
-                .map((row) => (
-                  <p className="notice" key={row.key}>
-                    {labels[row.method]} · {d.overload}
-                  </p>
+            )}
+            {!mechanics && tracking.curves.length > 1 && (
+              <dl className="specs">
+                {tracking.curves.slice(1).map((c) => (
+                  <div key={c.label}>
+                    <dt>{c.label}</dt>
+                    <dd>{fmt(c.values[minute], 1)} °C</dd>
+                  </div>
                 ))}
-              {curves?.gaps && <p className="notice">{labels.gap}</p>}
-              {rows
-                .filter((row) => row.capacity === null)
-                .map((row) => (
-                  <p key={row.key} className="notice">
-                    {labels[row.method]} {row.direction && labels[row.direction]} ·{' '}
-                    {row.method === 'shear'
-                      ? trace?.shear.directions
-                          .map((s) => outcomeMessage(s.outcome, t))
-                          .filter(Boolean)
-                          .join(' ') || (trace === undefined ? t.computing : d.unavailable)
-                      : d.equilibrium}
-                  </p>
-                ))}
-            </>
-          )}
-          <p className="notice">
-            <b>{d.notice}</b> {t.spallingShort} {mechanics && d.limits}
-          </p>
-        </section>
-        {sections.includes('history') && (
-          <section id="history">
-            {curves && (
+              </dl>
+            )}
+            {mechanics && (
               <>
                 <h2>
-                  {d.history} · 0–{r.minutes} min
+                  {flex || shear ? d.checks : labels.capacity} · {minute} min
                 </h2>
-                <div className="history-grid">
-                  <Plot
-                    title={labels.flexure}
-                    unit={rows[0].unit}
-                    curves={curves.flex}
-                    minute={minute}
-                    seek={seek}
-                  />
-                  <Plot
-                    title={labels.shear}
-                    unit={slab ? 'kN/m' : 'kN'}
-                    curves={curves.force}
-                    minute={minute}
-                    seek={seek}
-                  />
+                <div className="scroll-table">
+                  <table>
+                    <thead>
+                      <tr>
+                        {[labels.method, labels.action, labels.capacity, 'E/R'].map((h) => (
+                          <th key={h}>{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row) => {
+                        const ratio = row.comparison?.ratio
+                        return (
+                          <tr key={row.key} className={row === selected ? 'selected' : ''}>
+                            <th>
+                              <button
+                                aria-pressed={row === selected}
+                                onClick={() => {
+                                  select(row.key)
+                                  if (matchMedia('(max-width:800px)').matches)
+                                    root.current?.querySelector('aside')?.scrollIntoView({ block: 'center' })
+                                }}
+                              >
+                                {labels[row.method]}{' '}
+                                {row.direction ? (row.direction === 'sagging' ? '(+)' : '(−)') : ''}
+                              </button>
+                            </th>
+                            <td>{row.comparison ? fmt(row.comparison.action) + ' ' + row.unit : '—'}</td>
+                            <td>
+                              <b>
+                                {row.capacity == null ? labels.unknown : fmt(row.capacity) + ' ' + row.unit}
+                              </b>
+                            </td>
+                            <td>
+                              {ratio == null ? (
+                                '—'
+                              ) : (
+                                <span className={ratio > 1 ? 'exceeded' : ''}>
+                                  <meter min="0" max="1" value={Math.min(ratio, 1)} /> {fmt(100 * ratio)} %
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
                 </div>
-                {governing && !flex && (
-                  <p>
-                    {labels.shear} · {d.governing} · {labels[governing]}
-                  </p>
-                )}
                 <p>
-                  {d.compare} · {labels.failure}{' '}
-                  {failure(rows.find((row) => row.method === 'zones' && row.comparison)?.comparison?.failure)}
+                  {!flex && !shear
+                    ? d.noActions
+                    : shear && state.mechanical?.actions?.m_ed_fi_knm === 0
+                      ? d.zeroMoment
+                      : !flex || !shear
+                        ? labels.partial
+                        : null}{' '}
+                  {labels.scope}
                 </p>
+                {rows.some(
+                  (row) =>
+                    row.method !== 'shear' &&
+                    row.direction &&
+                    mechanics[row.method].points[minute][row.direction].status.startsWith('no_'),
+                ) && <p className="notice">{d.loss}</p>}
+                {rows
+                  .filter((row) => (row.comparison?.ratio ?? 0) > 1)
+                  .map((row) => (
+                    <p className="notice" key={row.key}>
+                      {labels[row.method]} · {d.overload}
+                    </p>
+                  ))}
+                {curves?.gaps && <p className="notice">{labels.gap}</p>}
+                {rows
+                  .filter((row) => row.capacity === null)
+                  .map((row) => (
+                    <p key={row.key} className="notice">
+                      {labels[row.method]} {row.direction && labels[row.direction]} ·{' '}
+                      {row.method === 'shear'
+                        ? trace?.shear.directions
+                            .map((s) => outcomeMessage(s.outcome, t))
+                            .filter(Boolean)
+                            .join(' ') || (trace === undefined ? t.computing : d.unavailable)
+                        : d.equilibrium}
+                    </p>
+                  ))}
               </>
             )}
-            {identity?.notes && (
-              <>
-                <h3>{d.notes}</h3>
-                <p className="whitespace-pre-wrap">{identity.notes}</p>
-              </>
-            )}
+            <p className="notice">
+              <b>{d.notice}</b> {t.spallingShort} {mechanics && d.limits}
+            </p>
           </section>
-        )}
-        {annexes
-          .filter((a) => sections.includes(a))
-          .map((a) => (
-            <section key={a} id={a}>
-              <div className="folio">
-                {a} · {minute} min
-              </div>
-              <h2>{d[a]}</h2>
-              {a === 'A' && <ThermalAnnex {...{ r, report, bars, tracking, seek, fmt }} />}
-              {a === 'B' && <ValidationAnnex fmt={fmt} />}
-              {(a === 'D' || a === 'E') && mechanics && (
-                <MechanicsAnnex annex={a} {...{ trace, rows, bars, r, fmt, minute }} check={mechanics} />
+          {sections.includes('history') && (
+            <section id="history">
+              {curves && (
+                <>
+                  <h2>
+                    {d.history} · 0–{r.minutes} min
+                  </h2>
+                  <div className="history-grid">
+                    <Plot
+                      title={labels.flexure}
+                      unit={rows[0].unit}
+                      curves={curves.flex}
+                      minute={minute}
+                      seek={seek}
+                    />
+                    <Plot
+                      title={labels.shear}
+                      unit={slab ? 'kN/m' : 'kN'}
+                      curves={curves.force}
+                      minute={minute}
+                      seek={seek}
+                    />
+                  </div>
+                  {governing && !flex && (
+                    <p>
+                      {labels.shear} · {d.governing} · {labels[governing]}
+                    </p>
+                  )}
+                  <p>
+                    {d.compare} · {labels.failure}{' '}
+                    {failure(
+                      rows.find((row) => row.method === 'zones' && row.comparison)?.comparison?.failure,
+                    )}
+                  </p>
+                </>
               )}
-              {a === 'F' && mechanics && (
-                <Suspense fallback={<p role="status">{t.computing}</p>}>
-                  <DerivationAnnex {...{ report, trace, rows, fmt }} />
-                </Suspense>
-              )}
-              {a === 'C' && check && (
-                <TemperatureAnnex
-                  {...{ bars, check, minute, trace, fmt }}
-                  stirrups={!!state.mechanical?.reinforcement?.stirrups}
-                />
+              {identity?.notes && (
+                <>
+                  <h3>{d.notes}</h3>
+                  <p className="whitespace-pre-wrap">{identity.notes}</p>
+                </>
               )}
             </section>
-          ))}
-      </article>
+          )}
+          {annexes
+            .filter((a) => sections.includes(a))
+            .map((a) => (
+              <section key={a} id={a}>
+                <div className="folio">
+                  {a} · {minute} min
+                </div>
+                <h2>{d[a]}</h2>
+                {a === 'A' && <ThermalAnnex {...{ r, report, bars, tracking, seek, fmt }} />}
+                {a === 'B' && <ValidationAnnex fmt={fmt} />}
+                {(a === 'D' || a === 'E') && mechanics && (
+                  <MechanicsAnnex annex={a} {...{ trace, rows, bars, r, fmt, minute }} check={mechanics} />
+                )}
+                {a === 'F' && mechanics && (
+                  <Suspense
+                    fallback={
+                      <p data-loading="" role="status">
+                        {t.computing}
+                      </p>
+                    }
+                  >
+                    <DerivationAnnex {...{ report, trace, rows, fmt }} />
+                  </Suspense>
+                )}
+                {a === 'C' && check && (
+                  <TemperatureAnnex
+                    {...{ bars, check, minute, trace, fmt }}
+                    stirrups={!!state.mechanical?.reinforcement?.stirrups}
+                  />
+                )}
+              </section>
+            ))}
+        </article>
+        {preview && !count && <p role="status">{d.preparing}</p>}
+        <div className="report-pages" ref={sheets} />
+      </div>
       <ReportInspector
         {...{ rows, selected, select, trace, r, bars, minute, fmt }}
         governing={governing}

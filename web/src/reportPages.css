@@ -1,0 +1,245 @@
+.report-column {
+  position: relative;
+  min-width: 0;
+}
+.review-views {
+  display: flex;
+}
+.review-views button:first-child {
+  border-radius: 8px 0 0 8px;
+}
+.review-views button:last-child {
+  border-radius: 0 8px 8px 0;
+}
+.review-tools > span {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.review-tools button {
+  white-space: nowrap;
+}
+@media (max-width: 1080px) {
+  .review-tools > strong {
+    display: none;
+  }
+}
+@media (max-width: 800px) {
+  .review-tools {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .review-tools > label {
+    justify-content: center;
+  }
+  .review-tools button {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 600px) {
+  .review-tools {
+    gap: 5px;
+  }
+  .review-tools > label {
+    flex: 1 0 100%;
+  }
+  .review-tools input[type='range'] {
+    width: 45%;
+  }
+  .review-tools button {
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+  .review section,
+  .review .sheet-frame {
+    scroll-margin-top: 114px;
+  }
+}
+@media screen {
+  .review:not(.preview) .report-pages,
+  .preview .continuous-report {
+    position: absolute;
+    inset: 0 0 auto;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .review:not(.preview) .report-pages {
+    overflow: hidden;
+    height: 0;
+  }
+  .preview .continuous-report {
+    z-index: -1;
+    clip-path: inset(100%);
+  }
+  .preview .report-column {
+    overflow: clip;
+  }
+  .review .sheet-block {
+    scroll-margin-top: 114px;
+  }
+  .preview .report-pages {
+    position: relative;
+    background: #edf2f8;
+  }
+  .sheet-frame {
+    width: min(210mm, 100%);
+    aspect-ratio: 210/297;
+    margin: 0 auto 20px;
+    overflow: hidden;
+    box-shadow: 0 2px 6px #19345620;
+    scroll-margin-top: 90px;
+  }
+  .sheet-frame .a4-sheet {
+    transform-origin: top left;
+    transform: scale(var(--paper-scale, 1));
+  }
+}
+
+/* The same physical sheet is used for preview and printing. Only its outer
+ * frame scales on screen. Inside it, dimensions never depend on viewport. */
+.review article.a4-sheet {
+  width: 210mm;
+  height: 297mm;
+  box-sizing: border-box;
+  background: white;
+  padding: 13mm 15mm 11mm;
+  border: 0;
+  border-radius: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 4mm;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.a4-sheet .masthead {
+  margin: 0;
+  padding-bottom: 8px;
+  letter-spacing: 0;
+  font-size: 10px;
+}
+.sheet-body {
+  min-height: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sheet-block {
+  display: flow-root;
+  min-width: 0;
+}
+.sheet-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  padding-top: 8px;
+}
+.sheet-footer b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.review .sheet-body h1 {
+  font-size: 25px;
+}
+.review .sheet-body h2 {
+  font-size: 19px;
+  margin: 10px 0;
+}
+.review .sheet-body h3,
+.review .sheet-body h4 {
+  margin: 10px 0 6px;
+}
+.review .sheet-body p {
+  margin: 6px 0;
+  line-height: 1.42;
+}
+.review .sheet-body .notice {
+  padding: 7px 10px;
+}
+.sheet-body .metrics {
+  margin: 10px 0 14px;
+  padding: 10px 0;
+}
+.sheet-body .metrics dd {
+  font-size: 20px;
+}
+.sheet-body .specs > div {
+  padding-block: 6px;
+}
+.sheet-body .scroll-table {
+  overflow: visible;
+}
+.sheet-body [role='img'].flex {
+  overflow: visible;
+}
+.review .sheet-body .scroll-table th:first-child {
+  min-width: 0;
+}
+.sheet-body .scroll-table :is(th, td) {
+  padding: 6px;
+}
+.sheet-body.worked :is(th, td) {
+  font-size: 11px;
+}
+.sheet-body.worked .derivation {
+  margin: 6px 0;
+  padding: 7px 12px;
+}
+.sheet-body .derivation .math-line {
+  padding: 3px 0;
+  overflow: visible;
+}
+.sheet-body .derivation small {
+  margin-top: 3px;
+}
+.sheet-body .mechanics-figures {
+  padding: 14px;
+}
+.sheet-body .mechanics-figures:not(.balance-figures) svg:first-child {
+  height: 225px;
+}
+.sheet-body .history-grid {
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.sheet-body .history-grid svg {
+  height: 196px;
+}
+@page calcina-report {
+  size: A4 portrait;
+  margin: 0;
+}
+@media print {
+  body:has(.review) {
+    background: white;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  body:has(.review) :is(#root, main, .review, .review-layout, .report-column, .report-pages) {
+    display: block;
+    position: static;
+    max-width: none;
+    width: auto;
+    margin: 0;
+    padding: 0;
+  }
+  body:has(.review) #root > :not(main),
+  main:has(.review) > :not(.review),
+  .review-tools,
+  .review-index,
+  .review-detail,
+  .continuous-report,
+  .report-column > p {
+    display: none !important;
+  }
+  .sheet-frame {
+    page: calcina-report;
+    break-after: page;
+    margin: 0;
+    padding: 0;
+  }
+  .sheet-frame:last-child {
+    break-after: auto;
+  }
+}

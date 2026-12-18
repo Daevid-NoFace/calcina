@@ -82,3 +82,17 @@ it('retains the other direction when equilibrium is unavailable', () => {
   expect(html).toContain('No se pudo resolver el equilibrio')
   expect(math.filter((s) => s.includes('M_{Rd,fi}='))).toHaveLength(2)
 })
+
+it('groups long sums in the substitution and keeps all individual bar values', () => {
+  const { math, html } = render(
+    { minute: 15, methods: ['isotherm500', 'shear'] },
+    {
+      ...beam,
+      section: { rect: { b: 700, h: 500 } },
+      reinforcement: { bottom: [{ n: 12, diameter_mm: 16, a_mm: 40 }] },
+    },
+  )
+  expect(math.some((line) => line.includes('\\underbrace'))).toBe(true)
+  expect(html).toContain('<th>12</th>')
+  expect(math.some((line) => line.includes('M_{Rd,fi}='))).toBe(true)
+})

@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M3 step 12, Web calculation report.
+**Current step:** M3 step 13, Release v0.3.0.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -534,7 +534,13 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
     Missing samples break the curves and preserve only proven results.
     Without actions, only resistance curves are shown. Vitest checks both
     moment signs against real WASM results at every minute.
-12. [ ] **Web: calc report.** Report view, KaTeX, print CSS, ES/EN.
+12. [x] **Web: calc report.** PYRO-33. The progressive ES/EN report keeps
+    valid thermal results when mechanical checks are unavailable. It includes
+    an executive summary, resistance histories and six independent annexes.
+    Worked calculations use KaTeX and the selected minute's WASM trace.
+    The A4 preview and browser print output share numbered portrait sheets.
+    Tests cover both languages for solver quantities. Headless Chromium PDF
+    checks covered thermal-only, full, long-table and invalid-layout cases.
 13. [ ] **Release v0.3.0.**
 
 ## Later milestones

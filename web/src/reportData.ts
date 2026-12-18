@@ -19,7 +19,8 @@ export type Step = {
     factors: [number, number]
     value: number
   }
-  quantity: string
+  unit: string
+  quantity: keyof ReturnType<typeof useT>['trace']
   value: number
   inputs: { quantity: string; value: number }[]
 }

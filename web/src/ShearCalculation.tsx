@@ -1,6 +1,6 @@
 import { useLang, useT } from './i18n'
 import { equilibrium, step } from './mechanicsData'
-import { numberFor, tex } from './mathFormat'
+import { numberFor, steelSum, tex } from './mathFormat'
 import { input, outcomeMessage, type FlexureTrace, type Format, type Trace } from './reportData'
 import { Calculation, Interpolation } from './ReportMath'
 
@@ -53,7 +53,12 @@ export function ShearCalculation({
             source={depth}
             why={d.depthMath}
             formula={tex`d=\frac{\sum_{\varepsilon_i<0} A_i a_i}{\sum_{\varepsilon_i<0} A_i}`}
-            substitution={tex`\frac{${tension.map((b) => tex`${n(b.area * 1e6)}\cdot ${mm(b.arm)}`).join('+')}}{${n(area.value * 1e6)}}`}
+            substitution={tex`\frac{${steelSum(
+              tension,
+              n,
+              (b) => b.area * b.arm * 1e9,
+              (b) => tex`${n(b.area * 1e6)}\cdot ${mm(b.arm)}`,
+            )}}{${n(area.value * 1e6)}}`}
             result={tex`d=${mm(depth.value)}\,\mathrm{mm}`}
           />
         </>
@@ -168,7 +173,12 @@ export function ShearCalculation({
                   source={ties}
                   why={d.shearMath}
                   formula={tex`V_{Rd,fi}=\min\left(\sum_i V_i,V_{Rd,max}\right)`}
-                  substitution={tex`\min(${legs.map((l) => n(l.value / 1000, 5)).join('+')},${n(limit.value / 1000, 5)})`}
+                  substitution={tex`\min(${steelSum(
+                    legs,
+                    n,
+                    (l) => l.value / 1000,
+                    (l) => n(l.value / 1000, 5),
+                  )},${n(limit.value / 1000, 5)})`}
                   result={tex`V_{Rd,s}=${result(ties.value)},\quad V_{Rd,fi}=${result(resistance_n)}`}
                 />
               )}

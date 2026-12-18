@@ -1,6 +1,6 @@
 import { useLang, useT } from './i18n'
 import { equilibrium, step } from './mechanicsData'
-import { numberFor, tex } from './mathFormat'
+import { numberFor, reference, steelSum, tex } from './mathFormat'
 import { input, type Format, type FlexureTrace, type ReportRow, type Trace } from './reportData'
 import type { Report } from './report'
 import { Calculation, Interpolation } from './ReportMath'
@@ -310,7 +310,16 @@ function Bending({
         source={residual}
         why={d.solve}
         formula={tex`R=C+\sum_i F_i`}
-        substitution={[concrete, ...steel].map((s) => n(s.force, 6)).join('+')}
+        substitution={
+          n(concrete.force, 6) +
+          '+' +
+          steelSum(
+            steel,
+            n,
+            (s) => s.force,
+            (s) => n(s.force, 6),
+          )
+        }
         result={tex`R=${n(residual.value, 8)}\,\mathrm{${forceUnit === 'kN' ? 'N' : 'N/m'}}`}
       />
       {f.convergence &&
@@ -320,7 +329,16 @@ function Bending({
             source={residual}
             why={d.tolerance}
             formula={tex`r=\frac{|R|}{C+\sum_i |F_i|}\leq \delta`}
-            substitution={tex`\frac{${n(Math.abs(residual.value), 8)}}{${[concrete, ...steel].map((s) => n(Math.abs(s.force), 6)).join('+')}}`}
+            substitution={tex`\frac{${n(Math.abs(residual.value), 8)}}{${
+              n(Math.abs(concrete.force), 6) +
+              '+' +
+              steelSum(
+                steel,
+                n,
+                (s) => Math.abs(s.force),
+                (s) => n(Math.abs(s.force), 6),
+              )
+            }}`}
             result={tex`r=${n(input(residual, 'relative_force_residual'), 6)}\leq ${n(f.convergence.relative_tolerance)}`}
           />
         )}
@@ -328,7 +346,12 @@ function Bending({
         source={moment}
         why={d.momentSum}
         formula={tex`M_{Rd,fi}=${signs}\left(C a_C+\sum_i F_i a_i\right)`}
-        substitution={tex`${signs}\left(${[concrete, ...steel].map((s) => tex`${n(s.force / 1000, 5)}\cdot ${n(s.arm, 6)}`).join('+')}\right)`}
+        substitution={tex`${signs}\left(${n(concrete.force / 1000, 5)}\cdot ${n(concrete.arm, 6)}+${steelSum(
+          steel,
+          n,
+          (s) => (s.force * s.arm) / 1000,
+          (s) => tex`${n(s.force / 1000, 5)}\cdot ${n(s.arm, 6)}`,
+        )}\right)`}
         result={tex`M_{Rd,fi}=${n(moment.value / 1000, 2)}\,\mathrm{kN\cdot m${row.unit.endsWith('/m') ? '/m' : ''}}`}
       />
     </>
@@ -348,6 +371,41 @@ function Utilization({ row, source }: { row: ReportRow; source?: FlexureTrace['s
       substitution={tex`\left|\frac{${n(c.action)}}{${n(c.capacity, 5)}}\right|\times 100\%`}
       result={tex`\eta=${n(c.ratio * 100, 2)}\,\%`}
     />
+  )
+}
+
+function TraceDetails({ steps }: { steps: FlexureTrace['steps'] }) {
+  const t = useT(),
+    { lang } = useLang()
+  const format = new Intl.NumberFormat(lang, { maximumSignificantDigits: 8 })
+  return (
+    <details className="trace-details">
+      <summary className="cursor-pointer font-semibold text-accent">
+        {t.report.trace} · {steps.length}
+      </summary>
+      <div className="scroll-table">
+        <table>
+          <tbody>
+            {steps.map((s, i) => {
+              const key = input(s, 'bar') ?? input(s, 'edge')
+              const rating = input(s, 'class_min')
+              return (
+                <tr key={i}>
+                  <th>
+                    {t.trace[s.quantity]} {key != null && '#' + (key + 1)} {rating && 'R' + rating}{' '}
+                    {input(s, 'leg') && 'P' + input(s, 'leg')} {input(s, 'zone') && '· ' + input(s, 'zone')}
+                  </th>
+                  <td>
+                    {format.format(s.value)} {s.unit}
+                  </td>
+                  <td>{reference(s, t.report.tableRef)}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </details>
   )
 }
 
@@ -389,6 +447,7 @@ export default function DerivationAnnex({
                 {s.bending === trace.shear.point.governing && (
                   <Utilization row={row} source={step(s.steps, 'v_rd_s') ?? step(s.steps, 'v_rd_c')} />
                 )}
+                <TraceDetails steps={s.steps} />
               </div>
             ))
           const f = trace[row.method].find((f) => f.bending === row.direction)
@@ -400,6 +459,7 @@ export default function DerivationAnnex({
               {row.method === 'zones' && <p>{d.compare}</p>}
               {f ? <Bending {...{ f, row, fmt, forceUnit }} /> : <p className="notice">{d.unavailable}</p>}
               {f && <Utilization row={row} source={step(f.steps, 'bending_resistance')} />}
+              {f && <TraceDetails steps={f.steps} />}
             </div>
           )
         })}
