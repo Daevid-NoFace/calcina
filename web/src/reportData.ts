@@ -10,10 +10,23 @@ import {
 } from './resistance'
 import type { Report } from './report'
 
-export type Step = { quantity: string; value: number; inputs: { quantity: string; value: number }[] }
+export type Step = {
+  clause: string
+  interpolation?: {
+    temperature_c: number
+    evaluated_c: number
+    temperatures_c: [number, number]
+    factors: [number, number]
+    value: number
+  }
+  quantity: string
+  value: number
+  inputs: { quantity: string; value: number }[]
+}
 export type FlexureTrace = {
   bending: Direction
   steps: Step[]
+  convergence: { iterations: number; relative_tolerance: number; initial_depth_m: [number, number] } | null
   resistance: Check['isotherm500']['points'][number][Direction]
   retained_contours_m: number[][][] | null
   compression_contours_m: number[][][] | null
@@ -23,6 +36,7 @@ export type Trace = {
   isotherm500: FlexureTrace[]
   zones: FlexureTrace[]
   shear: {
+    point: Check['shear']['points'][number]
     directions: { bending: Direction; outcome: string | object; resistance_n: number | null; steps: Step[] }[]
   }
 }

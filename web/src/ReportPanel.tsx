@@ -1,6 +1,6 @@
 import { MechanicsAnnex } from './MechanicsAnnex'
 import { useTracking } from './useTracking'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { DIM_KEYS, translateError, type BuilderState, type Inspected } from './builder'
 import { DocumentLanguage, useLang, useT } from './i18n'
 import { fieldLabel, rowsOf, type Bar } from './reinforcement'
@@ -26,7 +26,9 @@ type Props = Settings & {
   incomplete: boolean
   inspection: Inspected | null
 }
-const annexes = ['A', 'B', 'C', 'D', 'E'] as const
+const DerivationAnnex = lazy(() => import('./DerivationAnnex'))
+const annexes = ['A', 'B', 'C', 'D', 'E', 'F'] as const
+const methods = ['isotherm500', 'zones', 'shear'] as const
 function Configure({ report, update }: Settings) {
   const dialog = useRef<HTMLDialogElement>(null)
   const t = useT(),
@@ -77,6 +79,7 @@ function Configure({ report, update }: Settings) {
                   onChange={(e) =>
                     update({
                       ...report,
+                      methods: key === 'F' && !report.methods.length ? [...methods] : report.methods,
                       annexes: e.target.checked
                         ? [...report.annexes, key].sort()
                         : report.annexes.filter((a) => a !== key),
@@ -86,6 +89,30 @@ function Configure({ report, update }: Settings) {
                 {key} · {d[key]}
               </label>
             ))}
+            {report.annexes.includes('F') && (
+              <fieldset className="ml-5 border-l-2 border-blue-200 pl-3">
+                <legend className="sr-only">{d.F}</legend>
+                {methods.map((method) => (
+                  <label key={method} className="flex items-center gap-2 py-1">
+                    <input
+                      type="checkbox"
+                      checked={report.methods.includes(method)}
+                      onChange={(e) => {
+                        const next = e.target.checked
+                          ? [...report.methods, method]
+                          : report.methods.filter((m) => m !== method)
+                        update({
+                          ...report,
+                          methods: next,
+                          annexes: next.length ? report.annexes : report.annexes.filter((a) => a !== 'F'),
+                        })
+                      }}
+                    />
+                    {t.results[method]}
+                  </label>
+                ))}
+              </fieldset>
+            )}
           </fieldset>
           <p className="text-xs text-slate-600">{d.privacy}</p>
           {(['project', 'element', 'author', 'notes'] as const).map((key) => {
@@ -160,7 +187,7 @@ function Document({ report, state, r, seek, bars, check, trace, incomplete, insp
     'summary' as const,
     ...(mechanics || identity?.notes ? ['history' as const] : []),
     ...annexes.filter(
-      (a) => report.annexes.includes(a) && (a === 'C' ? check : a === 'D' || a === 'E' ? mechanics : true),
+      (a) => report.annexes.includes(a) && (a === 'A' || a === 'B' || (a === 'C' ? check : mechanics)),
     ),
   ]
   useEffect(() => {
@@ -442,6 +469,11 @@ function Document({ report, state, r, seek, bars, check, trace, incomplete, insp
               {a === 'B' && <ValidationAnnex fmt={fmt} />}
               {(a === 'D' || a === 'E') && mechanics && (
                 <MechanicsAnnex annex={a} {...{ trace, rows, bars, r, fmt, minute }} check={mechanics} />
+              )}
+              {a === 'F' && mechanics && (
+                <Suspense fallback={<p role="status">{t.computing}</p>}>
+                  <DerivationAnnex {...{ report, trace, rows, fmt }} />
+                </Suspense>
               )}
               {a === 'C' && check && (
                 <TemperatureAnnex
