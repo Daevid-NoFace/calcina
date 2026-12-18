@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M3 step 9, Mockups (`PYRO-30`).
+**Current step:** M3 step 10, Web reinforcement editor.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -494,8 +494,24 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
    solve, independently of thermal CSV sampling. Integration tests compare
    curves and selected traces against core results and verify byte-identical
    thermal CSV output.
-9. [ ] **Mockups.** Reinforcement editor, mechanical results and report UI
-   (`/design-grill`, as M2.7).
+9. [x] **Mockups** (`PYRO-30`). The [interactive canvas](mockups/m3.html)
+   compares A (integrated panels), B (workspaces) and C (three-column studio).
+   Open the HTML file locally. It uses precomputed results for the
+   [reinforced beam](examples/reinforced.json). Input edits are illustrative.
+   **Chosen: B.** Four workspaces share one project and the selected minute.
+   - **Modeling:** edit reinforcement in a table and on the section drawing.
+     Selecting a bar selects its row and vice versa. Edit the axis distance
+     on the drawing and validate spacing as rows change. M3 places bars
+     automatically within each row. Include stirrups, materials and actions.
+   - **Thermal analysis:** the map sets the minute for bar temperatures,
+     both resistance charts and the report.
+   - **Resistance:** show bending and shear together on desktop and in tabs
+     on mobile. Align the time axes and keep separate units. Compare demand
+     with both bending methods and Annex D shear. Show utilization, failure
+     time and the R class for the 500 °C bending method.
+   - **Report:** start with an executive summary. Let users select technical
+     appendices for printing, including the full calculation at the selected
+     minute via `trace()`.
 10. [ ] **Web: reinforcement editor.** Rows, stirrups, materials, actions;
     bars on the builder drawing and on the map, coloured by temperature.
 11. [ ] **Web: mechanical results.** R(t) vs E chart, utilization, t_fail,
