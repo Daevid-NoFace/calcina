@@ -16,9 +16,9 @@ function Numeric({ label, value, change, compact, invalid }: {
 
 function FireActions({ actions, update }: { actions: Actions; update: (a: Actions) => void }) {
   const t = useT().editor
-  const [eta, setEta] = useState(NaN)
-  const [moment, setMoment] = useState(NaN)
-  const [shear, setShear] = useState(NaN)
+  const [eta, setEta] = useState(Number.NaN)
+  const [moment, setMoment] = useState(Number.NaN)
+  const [shear, setShear] = useState(Number.NaN)
   const preview = (v: number) => Number.isFinite(v * eta) ? Number((v * eta).toPrecision(12)) : undefined
   const m = preview(moment), v = preview(shear)
   const ready = eta > 0 && eta <= 1 && (m !== undefined || v !== undefined) && !(shear < 0)

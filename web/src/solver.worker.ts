@@ -6,7 +6,7 @@ import type { MechanicalRequest, MechanicalResponse, SolverRequest, SolverRespon
 const ready = init()
 const simulationFor = thermalCache()
 
-self.addEventListener('message', async (e: MessageEvent<SolverRequest | MechanicalRequest>) => {
+self.addEventListener('message', async (e: MessageEvent<SolverRequest | MechanicalRequest>) => { // NOSONAR: dedicated worker, messages only come from its owning page
   const { id, input } = e.data
   let res: SolverResponse
   let transfer: Transferable[] = []

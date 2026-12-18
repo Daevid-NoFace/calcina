@@ -83,7 +83,7 @@ function Configure({ report, update }: Settings) {
                       ...report,
                       methods: key === 'F' && !report.methods.length ? [...methods] : report.methods,
                       annexes: e.target.checked
-                        ? [...report.annexes, key].sort()
+                        ? [...report.annexes, key].sort((a, b) => a.localeCompare(b))
                         : report.annexes.filter((a) => a !== key),
                     })
                   }

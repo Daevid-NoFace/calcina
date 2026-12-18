@@ -31,7 +31,7 @@ export function resistanceCurves(check: Check, selection: Selection, t: ReturnTy
       label: t.action,
       color: '#c2410c',
       dashed: true,
-      values: Array(duration + 1).fill(row.action),
+      values: new Array(duration + 1).fill(row.action),
     })
   }
   const gaps =

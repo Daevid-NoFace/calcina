@@ -39,7 +39,7 @@ function BalancePlot({
   const y = (v: number) => 12 + 218 * (1 - v / height)
   const strains = [...steel, { ...concrete, y: face }].sort((a, b) => a.y - b.y)
   const forces = [concrete, ...levels]
-  const far = steel.reduce((a, b) => (a.arm > b.arm ? a : b))
+  const far = steel.reduce((a, b) => (a.arm > b.arm ? a : b), steel[0])
   const maxE = Math.max(...strains.map((b) => Math.abs(b.strain)))
   const maxS = Math.max(1, ...steel.map((b) => Math.abs(b.stress)))
   const maxF = Math.max(1, ...forces.map((b) => Math.abs(b.force)))

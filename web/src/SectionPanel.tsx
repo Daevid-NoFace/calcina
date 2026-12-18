@@ -278,7 +278,7 @@ export function SectionPanel({ bars, selected, select, state, setState, insp, wa
           </svg>
           {active && <label className="absolute left-1 flex items-center gap-1 rounded bg-slate-50 text-xs font-semibold text-accent"
             style={{ top: active.face === 'bottom' ? scene.height - 38 : 4 }}>
-            a
+            <span>a</span>
             <input aria-label={t.editor.axis + ' [mm]'} type="number" step="any"
               className="h-8 w-14 rounded-lg border border-accent bg-white px-1 text-center"
               value={Number.isFinite(active.row.a_mm) ? active.row.a_mm : ''}
