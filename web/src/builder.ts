@@ -1,3 +1,4 @@
+import { complete, identified, type MechanicalFields } from './reinforcement'
 import type { es } from './i18n/es'
 
 /** Pure logic of the section builder (no React, no wasm). Lengths in mm unless noted. */
@@ -44,7 +45,9 @@ export interface BuilderState {
   mechanical?: MechanicalFields
 }
 
-type MechanicalFields = Partial<Record<'reinforcement' | 'materials' | 'actions', unknown>>
+/** Only these inputs may enqueue a thermal calculation. */
+export const thermalProject = (state: BuilderState) => buildProject({ ...state, mechanical: undefined })
+
 const MECHANICAL_KEYS = ['reinforcement', 'materials', 'actions'] as const
 
 /** Today's default: a beam exposed on 3 faces (bottom, right, left). */
@@ -75,7 +78,9 @@ export function buildProject(s: BuilderState): string {
     fire: 'iso834',
     // Integer in u32 range; anything else goes out as 0 (invalid_duration).
     duration_min: Number.isInteger(dur) && dur > 0 ? Math.min(dur, 1e6) : 0,
-    ...s.mechanical,
+    reinforcement: s.mechanical?.reinforcement,
+    materials: s.mechanical?.materials,
+    actions: s.mechanical?.actions,
   })
 }
 
@@ -85,7 +90,7 @@ export const prettyProject = (s: BuilderState): string => JSON.stringify(JSON.pa
 /** True when every dimension and the duration are numbers (so "Save" would not write placeholder zeros). */
 export function isSavable(s: BuilderState): boolean {
   const n = (v: string) => v.trim() !== '' && Number.isFinite(Number(v))
-  return DIM_KEYS[s.template].every((k) => n(s.dims[k] ?? '')) && n(s.duration) && Number.isInteger(Number(s.duration))
+  return complete(s.mechanical) && DIM_KEYS[s.template].every((k) => n(s.dims[k] ?? '')) && n(s.duration) && Number.isInteger(Number(s.duration))
 }
 
 /** Inverse of `buildProject` for a text the Rust reader already accepted. Only `JSON.parse`: nothing is evaluated. */
@@ -97,6 +102,7 @@ export function projectToState(json: string): BuilderState {
   }
   const template = TEMPLATES.find((t) => t in p.section)
   if (!template) throw new Error('unknown section')
+  if (p.reinforcement) p.reinforcement = identified(p.reinforcement)
   const mechanical = MECHANICAL_KEYS.filter((key) => p[key] != null).map((key) => [key, p[key]])
   return {
     template,
@@ -177,6 +183,7 @@ export const fmt = (tpl: string, params: Record<string, unknown>): string =>
 
 /** Plain view of a wasm `Inspection` (so the logic here never touches wasm objects). */
 export interface Inspected {
+  barPositions?: Float64Array
   ok: boolean
   code: string
   params: Record<string, unknown>
@@ -190,6 +197,7 @@ export interface Inspected {
 
 /** Structural type of the wasm `Inspection` getters (each call copies, so read once). */
 export interface RawInspection {
+  bar_positions?: Float64Array
   ok: boolean
   error_code: string
   error_params: string
@@ -209,6 +217,7 @@ export function readInspection(raw: RawInspection): Inspected {
     // keep {}
   }
   const out: Inspected = {
+    barPositions: raw.bar_positions,
     ok: raw.ok,
     code: raw.error_code,
     params,

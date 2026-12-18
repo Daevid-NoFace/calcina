@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M3 step 10, Web reinforcement editor.
+**Current step:** M3 step 11, Web mechanical results.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -512,8 +512,18 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
    - **Report:** start with an executive summary. Let users select technical
      appendices for printing, including the full calculation at the selected
      minute via `trace()`.
-10. [ ] **Web: reinforcement editor.** Rows, stirrups, materials, actions;
-    bars on the builder drawing and on the map, coloured by temperature.
+10. [x] **Web: reinforcement editor** (`PYRO-31`). Modeling and thermal
+    analysis share a v2 project. New projects and v1 imports start without
+    reinforcement. The optional example tries layouts against the Rust
+    validator. The η_fi helper saves only the applied fire actions.
+    Incompatible layouts remain editable and can be reopened as drafts.
+    They block sharing and mechanical checks while valid thermal inputs
+    remain usable. Mechanical edits do not queue another thermal solve.
+    The drawing and heat map use bar centres from WASM. Slabs display
+    bars across 1 m and sample the thermal strip centre at each row depth.
+    Six tracking slots are shared by fixed points and bars, oldest out first.
+    Bar tracking follows the exact relative position within the same row
+    and ends when the position disappears.
 11. [ ] **Web: mechanical results.** R(t) vs E chart, utilization, t_fail,
     R class.
 12. [ ] **Web: calc report.** Report view, KaTeX, print CSS, ES/EN.

@@ -8,8 +8,9 @@ const Icon = ({ d }: { d: string }) => (
 )
 
 /** Open / save / copy-link buttons of the section panel. */
-export function ProjectBar({ disabled, saveDisabled, copied, onOpen, onSave, onCopy }: {
+export function ProjectBar({ disabled, linkDisabled, saveDisabled, copied, onOpen, onSave, onCopy }: {
   disabled: boolean
+  linkDisabled: boolean
   /** Dimensions or duration are not numbers: saving would write zeros. */
   saveDisabled: boolean
   copied: boolean
@@ -40,7 +41,7 @@ export function ProjectBar({ disabled, saveDisabled, copied, onOpen, onSave, onC
         <Icon d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" />
         {p.save}
       </button>
-      <button type="button" disabled={disabled} className={btn} onClick={onCopy}>
+      <button type="button" disabled={disabled || linkDisabled} className={btn} onClick={onCopy}>
         <Icon d={copied ? 'M5 12.5 10 17.5 19 7' : 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'} />
         {copied ? p.linkCopied : p.copyLink}
       </button>

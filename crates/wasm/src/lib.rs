@@ -159,6 +159,7 @@ fn exposure_code(e: Exposure) -> u8 {
 /// Result of [`inspect`]: validation outcome plus what the builder needs to draw.
 #[wasm_bindgen]
 pub struct Inspection {
+    bar_positions: Vec<f64>,
     ok: bool,
     error_code: String,
     error_params: String,
@@ -171,6 +172,13 @@ pub struct Inspection {
 
 #[wasm_bindgen]
 impl Inspection {
+    /// Bar centres in row order [m], as mechanical x, y and thermal sampling x.
+    /// The sampling abscissa differs on slabs, whose thermal mesh is a strip.
+    #[wasm_bindgen(getter)]
+    pub fn bar_positions(&self) -> Vec<f64> {
+        self.bar_positions.clone()
+    }
+
     /// True when [`simulate`] would accept the project.
     #[wasm_bindgen(getter)]
     pub fn ok(&self) -> bool {
@@ -230,6 +238,7 @@ impl Inspection {
 /// Validates a project JSON without solving (same rules and order as [`run`]); see [`Inspection`].
 pub fn inspect_project(project_json: &str, with_mesh: bool) -> Inspection {
     let mut out = Inspection {
+        bar_positions: vec![],
         ok: false,
         error_code: String::new(),
         error_params: "{}".into(),
@@ -263,6 +272,15 @@ pub fn inspect_project(project_json: &str, with_mesh: bool) -> Inspection {
     out.nodes_count = count(mesh.nodes.len() as u64);
     if let Err(f) = check_nodes(&mesh) {
         return failed(out, f);
+    }
+    if project.reinforcement.is_some() {
+        let bars = match project.longitudinal_bars() {
+            Ok(bars) => bars,
+            Err(e) => return failed(out, project_fail(e)),
+        };
+        out.bar_positions = bars
+            .flat_map(|bar| [bar.xy[0], bar.xy[1], bar.thermal_xy[0]])
+            .collect();
     }
     out.ok = true;
     if with_mesh {

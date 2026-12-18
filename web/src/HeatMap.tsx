@@ -1,6 +1,7 @@
+import { barLabel, type Bar } from './reinforcement'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { SLAB_BAND, edgeSegments, isSlab } from './edges'
-import { locate, rasterize, sampleAt, type Mesh } from './field'
+import { colorOf, locate, rasterize, sampleAt, type Mesh } from './field'
 import { isoLines, placeLabels } from './isotherms'
 import { PIN_COLORS, stepCursor, type Pin } from './pins'
 import { useT } from './i18n'
@@ -10,7 +11,7 @@ const MAX_W = 760
 const MAX_H = 440
 
 /** Canvas heat map + isotherm overlay + hover tooltip for one frame. */
-export function HeatMap({ r, minute, pins, onPin, maxW }: { maxW: number; r: SolverResult; minute: number; pins: Pin[]; onPin: (x: number, y: number) => void }) {
+export function HeatMap({ bars, onBar, r, minute, pins, onPin, maxW }: { bars: Bar[]; onBar: (bar: Bar) => void; maxW: number; r: SolverResult; minute: number; pins: Pin[]; onPin: (x: number, y: number) => void }) {
   const t = useT()
   const { nodes, triangles, outline, exposure } = r
   const mesh = useMemo<Mesh>(() => ({ nodes, triangles }), [nodes, triangles])
@@ -26,7 +27,7 @@ export function HeatMap({ r, minute, pins, onPin, maxW }: { maxW: number; r: Sol
   const n = nodes.length / 2
   const slab = useMemo(() => isSlab(r.input), [r.input])
   // The slab is a 1D field in y: its 10 mm strip is stretched in x to a band (exact for a 1D field).
-  const wMm = slab ? SLAB_BAND * hMm : bMm
+  const wMm = slab ? (bars.length ? 1000 : SLAB_BAND * hMm) : bMm
   const frame = useMemo(() => r.frames.subarray(minute * n, (minute + 1) * n), [r.frames, minute, n])
   const outlineD = useMemo(
     () => Array.from(outline, (v, k) => (k === 0 ? `M${v}` : k % 2 === 0 ? `L${v}` : ` ${v}`)).join('') + 'Z',
@@ -41,6 +42,15 @@ export function HeatMap({ r, minute, pins, onPin, maxW }: { maxW: number; r: Sol
   // True while the keyboard drives the cursor (marker + announcements); pointer moves and blur clear it.
   const [keyActive, setKeyActive] = useState(false)
   const helpId = useId()
+  const [hoverBar, setHoverBar] = useState<string | null>(null)
+  const samples = useMemo(() => bars.map(bar => {
+    const temp = sampleAt(mesh, frame, bar.sampleX / 1000, bar.y / 1000)
+    const rgb = colorOf(temp ?? 20)
+    const color = `rgb(${rgb & 255},${(rgb >> 8) & 255},${(rgb >> 16) & 255})`
+    return { bar, temp, color }
+  }), [mesh, frame, bars])
+  const active = samples.find(s => s.bar.key === hoverBar)
+  const barX = (bar: Bar) => bar.x / (slab ? 1000 : bMm) * 100
 
   useEffect(() => {
     const c = canvas.current
@@ -206,7 +216,21 @@ export function HeatMap({ r, minute, pins, onPin, maxW }: { maxW: number; r: Sol
               ),
             )}
           </svg>
-          {pins.map((p) => (
+          {samples.map(({ bar, color, temp }) => {
+            const size = Math.max(9, bar.diameter * H / hMm)
+            const tracked = pins.find(p => p.bar?.key === bar.key)
+            return <button type="button" key={bar.key}
+              className="absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full border-[1.5px] border-white focus-visible:outline-2 focus-visible:outline-white"
+              style={{ left: barX(bar) + '%', top: (1 - bar.y / hMm) * 100 + '%', width: size, height: size,
+                background: color, boxShadow: tracked ? `0 0 0 3px ${PIN_COLORS[tracked.color]}` : '0 0 0 1px #0f172a' }}
+              aria-label={barLabel(bar, t.editor) + ' · ' + (temp == null ? '—' : Math.round(temp)) + ' °C'}
+              aria-pressed={!!tracked} onPointerEnter={() => { setTip(null); setHoverBar(bar.key) }}
+              onPointerLeave={() => setHoverBar(null)} onPointerMove={e => e.stopPropagation()}
+              onFocus={e => { e.stopPropagation(); setHoverBar(bar.key) }}
+              onBlur={() => setHoverBar(null)} onKeyDown={e => e.stopPropagation()}
+              onClick={e => { e.stopPropagation(); onBar(bar) }} />
+          })}
+          {pins.filter(p => !p.bar).map((p) => (
             <span
               key={p.id}
               aria-hidden="true"
@@ -231,7 +255,7 @@ export function HeatMap({ r, minute, pins, onPin, maxW }: { maxW: number; r: Sol
           <span className="sr-only" aria-live="polite">
             {liveText}
           </span>
-          {tip && (
+          {tip && !active && (
             <div
               className="pointer-events-none absolute z-10 flex -translate-y-full flex-col gap-0.5 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-2 text-xs text-white shadow-lg"
               style={{ left: tip.px + 12, top: tip.py - 8 }}
@@ -244,6 +268,10 @@ export function HeatMap({ r, minute, pins, onPin, maxW }: { maxW: number; r: Sol
           )}
         </div>
       </div>
+      {bars.length > 0 && <div className="min-h-6 text-center text-xs font-medium text-slate-800" style={{ maxWidth: W }} aria-live="polite">
+        {active && <span>{barLabel(active.bar, t.editor)} · {active.temp === null ? '—' : Math.round(active.temp)} °C</span>}
+        {slab && <p>{t.editor.slab}</p>}
+      </div>}
     </div>
   )
 }

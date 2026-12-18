@@ -1,7 +1,9 @@
+import { MechanicalEditor } from './MechanicalEditor'
+import { complete, fieldLabel, placedBars, rowsOf, type MechanicalFields } from './reinforcement'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { LangProvider, useLang, useT } from './i18n'
 import { MapPanel } from './MapPanel'
-import { buildProject, failedInspection, fmt, initialState, openProject, isSavable, prettyProject, readInspection, resetIfEdgeCountChanged, translateError, type BuilderState, type Inspected, type OpenResult } from './builder'
+import { buildProject, failedInspection, fmt, initialState, openProject, isSavable, prettyProject, readInspection, resetIfEdgeCountChanged, thermalProject, translateError, type BuilderState, type Inspected, type OpenResult } from './builder'
 import { ProjectBar } from './ProjectBar'
 import { MAX_BYTES, decodeProject, encodeProject } from './share'
 import { SectionPanel } from './SectionPanel'
@@ -43,16 +45,20 @@ function Lab() {
   const [meshOn, setMeshOn] = useState(false)
   const [last, setLast] = useState<Inspected | null>(null)
   const json = useMemo(() => buildProject(state), [state])
-  // One synchronous call (< 1 ms); the mesh is only requested while the overlay is on.
+  const [thermal, setThermal] = useState(false)
+  const [tab, setTab] = useState<keyof MechanicalFields>('reinforcement')
+  const [selection, select] = useState('')
+  const thermalJson = thermalProject(state)
+  // Inspect geometry separately so reinforcement errors never invalidate the thermal mesh.
   // A throw must not unmount the tree: it becomes a generic failed inspection.
   const insp = useMemo(() => {
     if (!inspect) return null
     try {
-      return readInspection(inspect(json, meshOn))
+      return readInspection(inspect(thermalJson, meshOn))
     } catch {
       return failedInspection()
     }
-  }, [inspect, json, meshOn])
+  }, [inspect, thermalJson, meshOn])
   // Adjust state while rendering: a new edge count invalidates the painted exposure.
   const reset = insp ? resetIfEdgeCountChanged(state, insp.outline.length / 2) : state
   if (reset !== state) setState(reset)
@@ -70,6 +76,8 @@ function Lab() {
   const apply = (r: OpenResult) => {
     if (r.ok) {
       setState(r.state)
+      setTab('reinforcement')
+      setThermal(false)
       setMsg(null)
       setHeld(false)
     } else setMsg({ kind: 'open', code: r.code, params: r.params })
@@ -107,7 +115,25 @@ function Lab() {
   }, [inspect])
 
   // Live link: while the state is valid the hash follows it (replaceState: no history entries).
-  const valid = !!insp?.ok
+  const filled = complete(state.mechanical)
+  const checked = useMemo(() => {
+    if (!inspect || !insp?.ok || json === thermalJson) return insp
+    if (!filled) return null
+    try {
+      return readInspection(inspect(json, false))
+    } catch {
+      return failedInspection()
+    }
+  }, [inspect, insp, json, thermalJson, filled])
+  const valid = !!checked?.ok
+  const reinforcement = state.mechanical?.reinforcement
+  const bars = useMemo(() => placedBars(reinforcement, checked?.barPositions), [reinforcement, checked])
+  const rows = rowsOf(reinforcement)
+  const selected = rows.find(row => row.id === selection) ?? rows[0]
+  const errorPath = String(checked?.params.path ?? '')
+  const problem = !filled ? t.editor.incomplete : insp?.ok && checked && !checked.ok
+    ? translateError(checked.code, { ...checked.params, path: fieldLabel(errorPath, t.editor) }, t, state.template).message
+    : null
   useEffect(() => {
     if (!ready || !valid || held) return
     let live = true
@@ -165,13 +191,34 @@ function Lab() {
     : msg.kind === 'open' ? fmt(p.openFailed, { message: translateError(msg.code, msg.params, t, state.template).message })
     : p[msg.kind]
 
-  const { result, computing, error } = useSolver(insp?.ok ? json : null)
+  const { result, computing, error } = useSolver(insp?.ok ? thermalJson : null)
   return (
-    <main className="mx-auto box-border flex max-w-[1440px] flex-wrap gap-6 px-8 py-6">
-      <SectionPanel state={state} setState={edit} insp={insp} wasmFailed={wasmFailed} last={last} meshOn={meshOn} setMeshOn={setMeshOn}
-        projectBar={<ProjectBar disabled={!inspect} saveDisabled={!isSavable(state)} copied={copied} onOpen={(f) => void onOpen(f)} onSave={onSave} onCopy={() => void onCopy()} />}
+    <main className="mx-auto box-border max-w-[1440px] px-3 py-5 sm:px-8">
+      <nav className="mb-5 flex flex-wrap gap-2">
+        <button className="lab-button" aria-pressed={!thermal} onClick={() => setThermal(false)}>{t.editor.model}</button>
+        <button className="lab-button" aria-pressed={thermal} onClick={() => setThermal(true)}>{t.editor.thermal}</button>
+        {[t.editor.resistance, t.editor.report].map(label =>
+          <button key={label} className="lab-button" disabled title={t.editor.later}>{label}</button>)}
+      </nav>
+      {problem && <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-danger">
+        <strong>{problem}</strong> {t.editor.draft}
+      </div>}
+      <div className={thermal ? 'hidden' : 'grid items-start gap-5 lg:grid-cols-[420px_minmax(0,1fr)]'}>
+      <SectionPanel bars={bars} selected={selected?.id} select={id => { select(id); setTab('reinforcement') }} state={state} setState={edit} insp={insp} wasmFailed={wasmFailed} last={last} meshOn={meshOn} setMeshOn={setMeshOn}
+        projectBar={<ProjectBar disabled={!inspect} linkDisabled={!valid} saveDisabled={!isSavable(state)} copied={copied} onOpen={(f) => void onOpen(f)} onSave={onSave} onCopy={() => void onCopy()} />}
         message={message} onDismiss={() => setMsg(null)} />
-      <MapPanel r={result} computing={computing} error={error} />
+      <MechanicalEditor state={state} selected={selected?.id} select={select} tab={tab} setTab={setTab}
+        errorPath={errorPath} update={mechanical => edit({ ...state, mechanical })}
+        accepts={candidate => {
+          if (!inspect || !insp?.ok) return false
+          const next = { ...state, mechanical: { ...state.mechanical, reinforcement: candidate } }
+          return readInspection(inspect(buildProject(next), false)).ok
+        }} />
+      </div>
+      <div hidden={!thermal}>
+        <MapPanel r={result?.input === thermalJson && insp?.ok ? result : null} computing={computing} error={error}
+          bars={valid ? bars : null} />
+      </div>
     </main>
   )
 }

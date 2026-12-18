@@ -25,3 +25,18 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .animate-indeterminate { animation: none; }
 }
+
+@layer components {
+  .lab-button {
+    @apply min-h-10 cursor-pointer rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .lab-button[aria-pressed=true], .lab-primary {
+    @apply border-accent bg-accent text-white hover:bg-accent-dark;
+  }
+  .lab-field {
+    @apply h-10 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-accent aria-invalid:border-danger;
+  }
+  .lab-label {
+    @apply flex min-w-0 flex-col gap-1 text-[13px] font-medium text-slate-700;
+  }
+}

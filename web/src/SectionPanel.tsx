@@ -1,4 +1,5 @@
-import { useMemo, useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { barLabel, rowsOf, type Bar } from './reinforcement'
+import { useEffect, useMemo, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import {
   DIM_KEYS, EXPOSURES, TEMPLATES, dimLines, drawOutline, fmt, isLocked, paint, paintAll, setDim, setDuration, switchTemplate, translateError,
   type BuilderState, type DimLine, type Exposure, type Inspected, type Template,
@@ -22,13 +23,13 @@ const MAX_H = 360
 const M = { l: 64, r: 64, t: 40, b: 44 }
 
 /** Scale and screen mapping of an outline [mm] inside the drawing frame. */
-function fit(o: number[]) {
+function fit(o: number[], panelWidth: number) {
   let W = 0, H = 0
   for (let i = 0; i < o.length; i += 2) {
     W = Math.max(W, o[i])
     H = Math.max(H, o[i + 1])
   }
-  const aw = PANEL_W - M.l - M.r
+  const aw = panelWidth - M.l - M.r
   const s = Math.min(aw / W, (MAX_H - M.t - M.b) / H)
   const height = Math.min(MAX_H, Math.max(200, Math.round(H * s + M.t + M.b)))
   const ox = M.l + (aw - W * s) / 2
@@ -96,7 +97,10 @@ function dimPath(l: DimLine, s: Scene): string {
 const dimCenter = (l: DimLine, s: Scene): [number, number] =>
   l.orient === 'h' ? [(s.X(l.from) + s.X(l.to)) / 2, s.Y(l.at) + l.offset] : [s.X(l.at) + l.offset, (s.Y(l.from) + s.Y(l.to)) / 2]
 
-export function SectionPanel({ state, setState, insp, wasmFailed, last, meshOn, setMeshOn, projectBar, message, onDismiss }: {
+export function SectionPanel({ bars, selected, select, state, setState, insp, wasmFailed, last, meshOn, setMeshOn, projectBar, message, onDismiss }: {
+  bars: Bar[]
+  selected?: string
+  select: (id: string) => void
   state: BuilderState
   setState: (s: BuilderState) => void
   /** Inspection of the current state; null until the wasm module has loaded. */
@@ -127,9 +131,26 @@ export function SectionPanel({ state, setState, insp, wasmFailed, last, meshOn, 
   const defaults = geom?.defaults ?? []
   const exposure = state.exposure ?? defaults
   const outline = useMemo(() => (geom ? drawOutline(template, geom.outline) : []), [geom, template])
-  const scene = useMemo(() => (outline.length ? fit(outline) : null), [outline])
+  const frame = useRef<HTMLDivElement>(null)
+  const [panelWidth, setPanelWidth] = useState(PANEL_W)
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const w = entry.contentRect.width
+      if (w) setPanelWidth(Math.min(PANEL_W, Math.max(288, Math.floor(w) - 2)))
+    })
+    observer.observe(frame.current!)
+    return () => observer.disconnect()
+  }, [])
+  const scene = useMemo(() => (outline.length ? fit(outline, panelWidth) : null), [outline, panelWidth])
   const lines = useMemo(() => (outline.length ? dimLines(template, outline) : []), [outline, template])
   const n = outline.length / 2
+  const steel = state.mechanical?.reinforcement
+  const active = rowsOf(steel).find(x => x.id === selected)
+  const width = Math.max(...outline.filter((_, i) => i % 2 === 0))
+  const sx = template === 'slab' ? width / 1000 : 1
+  const stirrup = steel?.stirrups
+  const web = template === 'slab' ? 1000 : Number(state.dims.bw ?? state.dims.b)
+  const height = Number(state.dims.h)
   const names = (template === 'i_beam' ? (n === 12 ? b.edgeNames.i12 : b.edgeNames.i8) : b.edgeNames[template]).split('|')
   const err = insp && !insp.ok ? translateError(insp.code, insp.params, t, template) : null
   // A blank field is "incomplete": the calculation stays blocked, but no error shows while it has focus.
@@ -162,7 +183,7 @@ export function SectionPanel({ state, setState, insp, wasmFailed, last, meshOn, 
   const hit = 'cursor-pointer'
 
   return (
-    <section aria-labelledby="sec-title" className="box-border flex w-[420px] max-w-full flex-none flex-col gap-4 rounded-xl border border-slate-200 bg-white p-6">
+    <section aria-labelledby="sec-title" className="box-border flex w-full min-w-0 flex-none flex-col gap-4 rounded-xl border border-slate-200 bg-white p-3 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="sec-title" className="m-0 text-[15px] font-semibold">{t.section}</h2>
         {projectBar}
@@ -202,9 +223,10 @@ export function SectionPanel({ state, setState, insp, wasmFailed, last, meshOn, 
           className="min-h-11 cursor-pointer rounded-lg border border-slate-900 bg-slate-900 px-3.5 text-[13px] font-medium text-white disabled:opacity-50">{b.applyAll}</button>
       </div>
 
+      <div ref={frame} className="overflow-x-auto">
       {scene && geom ? (
-        <div className="relative mx-auto box-border max-w-full flex-none rounded-lg border border-slate-200 bg-slate-50" style={{ width: PANEL_W, height: scene.height }}>
-          <svg role="group" aria-label={b.drawing} width={PANEL_W} height={scene.height} className="block overflow-visible">
+        <div className="relative mx-auto box-border max-w-full flex-none rounded-lg border border-slate-200 bg-slate-50" style={{ width: panelWidth, minWidth: panelWidth, height: scene.height + 2 }}>
+          <svg role="group" aria-label={b.drawing} width={panelWidth} height={scene.height} className="block overflow-visible">
             <defs>
               <clipPath id="clip-sec"><path d={pathOf(outline, scene)} /></clipPath>
             </defs>
@@ -225,11 +247,47 @@ export function SectionPanel({ state, setState, insp, wasmFailed, last, meshOn, 
                   </g>
                 )
               })}
+              {stirrup && !faded && insp?.ok && Number.isFinite(stirrup.legs) && (() => {
+                const a = stirrup.cover_mm + stirrup.diameter_mm / 2
+                const span = (web - 2 * a) * sx
+                if (!(span > 0 && height > 2 * a && a > 0 && stirrup.legs >= 2 && stirrup.legs * stirrup.diameter_mm < web)) return null
+                const x = scene.X((width - span) / 2), y = scene.Y(height - a)
+                const w = scene.X((width + span) / 2) - x, h = scene.Y(a) - y
+                // Once the pitch falls below a pixel, draw at pixel resolution.
+                const legs = Math.min(stirrup.legs, Math.max(2, Math.ceil(w) + 1))
+                return <g stroke="#64748b" fill="none" strokeWidth={2} pointerEvents="none">
+                  <rect x={x} y={y} width={w} height={h} rx={5} />
+                  {Array.from({ length: legs - 2 }, (_, k) => {
+                    const xx = x + w * (k + 1) / (legs - 1)
+                    return <line key={k} x1={xx} x2={xx} y1={y} y2={y+h} />
+                  })}
+                </g>
+              })()}
+              {bars.map(bar => <circle key={bar.key} cx={scene.X(bar.x * sx)} cy={scene.Y(bar.y)}
+                r={Math.max(4, (scene.X(bar.diameter) - scene.X(0)) / 2)}
+                fill={bar.row === selected ? '#1d4ed8' : '#334155'} stroke="white" strokeWidth={1}
+                role="button" tabIndex={0} aria-label={barLabel(bar, t.editor)} aria-pressed={bar.row === selected}
+                className="cursor-pointer" onClick={() => select(bar.row)}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(bar.row) } }}>
+                <title>{barLabel(bar, t.editor)}</title>
+              </circle>)}
             </g>
             <g style={{ opacity: faded ? 0.35 : 1 }} fill="none" stroke="#475569" strokeWidth={1}>
               {lines.filter((l) => !l.noLine).map((l) => <path key={l.key} d={dimPath(l, scene)} />)}
             </g>
           </svg>
+          {active && <label className="absolute left-1 flex items-center gap-1 rounded bg-slate-50 text-xs font-semibold text-accent"
+            style={{ top: active.face === 'bottom' ? scene.height - 38 : 4 }}>
+            a
+            <input aria-label={t.editor.axis + ' [mm]'} type="number" step="any"
+              className="h-8 w-14 rounded-lg border border-accent bg-white px-1 text-center"
+              value={Number.isFinite(active.row.a_mm) ? active.row.a_mm : ''}
+              onChange={e => {
+                const a_mm = e.currentTarget.valueAsNumber
+                const rows = steel![active.face]!.map(r => r === active.row ? { ...r, a_mm } : r)
+                setState({ ...state, mechanical: { ...state.mechanical, reinforcement: { ...steel, [active.face]: rows } } })
+              }} />mm
+          </label>}
           {lines.map((l) => {
             const [cx, cy] = dimCenter(l, scene)
             return (
@@ -255,11 +313,12 @@ export function SectionPanel({ state, setState, insp, wasmFailed, last, meshOn, 
       ) : (
         <div role={wasmFailed ? 'alert' : 'status'} className={`flex h-[200px] items-center justify-center rounded-lg border bg-slate-50 px-4 text-center text-[13px] ${wasmFailed ? 'border-red-200 text-red-800' : 'border-slate-200 text-slate-600'}`}>{wasmFailed ? b.loadError : b.loading}</div>
       )}
+      </div>
 
       <p aria-live="polite" className="m-0 -mt-2 min-h-5 text-[13px] text-slate-700">{hv >= 0 ? edgeText(hv) : ''}</p>
       {banner && <div id="builder-banner" role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-[13px] font-medium text-red-800">{banner}</div>}
       {state.notice && <div role="status" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-[13px] text-blue-900">{b.notice}</div>}
-      {template === 'slab' && <p className="m-0 text-[13px] text-slate-700">{b.slabNote}</p>}
+      {template === 'slab' && <p className="m-0 text-[13px] text-slate-700">{bars.length ? t.editor.slab : b.slabNote}</p>}
 
       <div className="flex items-center gap-3">
         <button type="button" aria-pressed={meshOn} onClick={() => setMeshOn(!meshOn)} className={chip(meshOn)}>{b.meshToggle}</button>

@@ -1,3 +1,4 @@
+import { barLabel } from './reinforcement'
 import type { FormEvent } from 'react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { EChartsType } from 'echarts/core'
@@ -58,7 +59,7 @@ function Chart({ r, pins, minute }: { r: SolverResult; pins: Pin[]; minute: numb
         },
         ...pins.flatMap((p) => {
           const s = series(frames, r, minutes, p.x / 1000, p.y / 1000)
-          return s ? [{ ...line, id: `pin${p.id}`, name: pinLabel(tpl, p), color: PIN_COLORS[p.color], lineStyle: { width: 2 }, data: s.map((v, m) => [m, v]) }] : []
+          return s ? [{ ...line, id: `pin${p.id}`, name: p.bar ? barLabel(p.bar, t.editor) : pinLabel(tpl, p), color: PIN_COLORS[p.color], lineStyle: { width: 2 }, data: s.map((v, m) => [m, v]) }] : []
         }),
         { ...line, id: 'now', data: [], markLine: { silent: true, symbol: 'none', label: { show: false }, lineStyle: { color: '#0f172a', width: 1 }, data: [] } },
       ],
@@ -79,7 +80,7 @@ function Chart({ r, pins, minute }: { r: SolverResult; pins: Pin[]; minute: numb
     <div
       ref={box}
       role="img"
-      aria-label={`${t.ttTitle}: ${pins.map((p) => pinLabel(tpl, p)).join('; ')}`}
+      aria-label={`${t.ttTitle}: ${pins.map((p) => p.bar ? barLabel(p.bar, t.editor) : pinLabel(tpl, p)).join('; ')}`}
       className="h-[260px] w-full"
     />
   )
@@ -136,10 +137,10 @@ export function TtChart({ r, pins, minute, onAdd, onRemove }: { r: SolverResult 
         {pins.map((p) => (
           <li key={p.id} className="inline-flex items-center gap-1.5">
             <span className="size-3 rounded-full" style={{ background: PIN_COLORS[p.color] }} aria-hidden="true" />
-            {pinLabel(tpl, p)}
+            {p.bar ? barLabel(p.bar, t.editor) : pinLabel(tpl, p)}
             <button
               type="button"
-              aria-label={pinLabel(t.ttRemove, p)}
+              aria-label={pinLabel(t.ttRemove, p) + (p.bar ? " · " + barLabel(p.bar, t.editor) : "")}
               onClick={() => onRemove(p.id)}
               className="flex size-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-accent"
             ><span aria-hidden="true">✕</span></button>

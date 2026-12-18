@@ -1,10 +1,11 @@
+import type { Bar } from './reinforcement'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { COLORBAR_GRADIENT } from './field'
 import { bottomExposed } from './edges'
 import { HeatMap } from './HeatMap'
 import { useT } from './i18n'
 import type { SolverResult } from './types'
-import { addPin, dropOutside, removePin, type Pin } from './pins'
+import { addPin, followBars, dropOutside, removePin, type Pin } from './pins'
 import { TtChart } from './TtChart'
 import { gasIso834 } from './tt'
 
@@ -17,7 +18,7 @@ const resultId = (r: object) => ids.get(r) ?? (ids.set(r, ++lastId), lastId)
 const MAP_RESERVED = 256
 const TICKS = [1200, 1000, 800, 600, 400, 200, 20]
 
-export function MapPanel({ r, computing, error }: { r: SolverResult | null; computing: boolean; error: string | null }) {
+export function MapPanel({ bars, r, computing, error }: { bars: Bar[] | null; r: SolverResult | null; computing: boolean; error: string | null }) {
   const t = useT()
   const [minute, setMinute] = useState(60)
   const [playing, setPlaying] = useState(false)
@@ -25,7 +26,10 @@ export function MapPanel({ r, computing, error }: { r: SolverResult | null; comp
   const m = Math.min(minute, max)
   // Playback state derived: it ends by itself at the last minute (no effect needed).
   const running = playing && m < max
-  const [pins, setPins] = useState<Pin[]>([])
+  const [tracked, setPins] = useState<Pin[]>([])
+  // Preserve associations through incomplete fields, but never plot stale positions.
+  const [previousBars, setPreviousBars] = useState(bars)
+  const pins = bars ? tracked : tracked.filter(p => !p.bar)
   // The map is sized from the row it sits in: that row's width minus the colour bar, legend, gaps and side label.
   const row = useRef<HTMLDivElement>(null)
   const [maxW, setMaxW] = useState(MAP_RESERVED + 200)
@@ -45,9 +49,11 @@ export function MapPanel({ r, computing, error }: { r: SolverResult | null; comp
   // re-filtered on every new result, which is harmless when the section did not change.
   const [seen, setSeen] = useState(0)
   const rid = r ? resultId(r) : 0
-  if (rid !== seen) {
+  if (rid !== seen || previousBars !== bars) {
+    setPreviousBars(bars)
     setSeen(rid)
-    if (r) setPins(dropOutside(pins, r))
+    const next = bars ? followBars(tracked, bars) : tracked
+    setPins(r && bars ? dropOutside(next, r) : next)
   }
 
   useEffect(() => {
@@ -100,8 +106,8 @@ export function MapPanel({ r, computing, error }: { r: SolverResult | null; comp
         {error && !computing && <span role="alert" className="text-xs text-danger">{t.errSolver}: {error}</span>}
       </div>
 
-      <div ref={row} className="box-border flex min-h-[520px] flex-auto items-start justify-center gap-6 p-6">
-        {r && <HeatMap maxW={maxW} r={r} minute={m} pins={pins} onPin={(x, y) => setPins(addPin(pins, x, y))} />}
+      <div ref={row} className="box-border flex min-h-[420px] flex-auto flex-wrap items-start justify-center gap-4 p-3 sm:p-6">
+        {r && <HeatMap bars={bars ?? []} onBar={bar => setPins(addPin(tracked, bar.sampleX, bar.y, bar))} maxW={maxW} r={r} minute={m} pins={pins} onPin={(x, y) => setPins(addPin(tracked, x, y))} />}
         <div className="flex h-[360px] items-stretch gap-2" aria-hidden="true">
           <div className="w-4 rounded" style={{ background: COLORBAR_GRADIENT }} />
           <div className="flex flex-col justify-between text-xs text-slate-700">
@@ -121,6 +127,7 @@ export function MapPanel({ r, computing, error }: { r: SolverResult | null; comp
         </div>
       </div>
 
+      {!!bars?.length && <p className="px-6 pb-3 text-xs text-slate-600">{t.editor.tracking}</p>}
       <div className="flex flex-col gap-3.5 border-t border-slate-200 px-6 pb-5 pt-4">
         <div className="flex items-center gap-4">
           <button type="button" onClick={toggle} disabled={!r} aria-label={running ? t.pause : t.play}
@@ -152,7 +159,7 @@ export function MapPanel({ r, computing, error }: { r: SolverResult | null; comp
       </div>
 
       <div className="border-t border-slate-200 px-6 pb-5 pt-4">
-        <TtChart r={r} pins={pins} minute={m} onAdd={(x, y) => setPins(addPin(pins, x, y))} onRemove={(id) => setPins(removePin(pins, id))} />
+        <TtChart r={r} pins={pins} minute={m} onAdd={(x, y) => setPins(addPin(tracked, x, y))} onRemove={(id) => setPins(removePin(tracked, id))} />
       </div>
     </section>
   )
