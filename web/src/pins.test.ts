@@ -13,14 +13,13 @@ describe('pins', () => {
     expect(p.map((q) => q.num)).toEqual([1, 2, 3])
   })
 
-  it('a 4th pin replaces the oldest and reuses its colour', () => {
-    const p = three()
-    const q = addPin(p, 40, 40)
-    expect(q).toHaveLength(3)
-    expect(q.map((r) => [r.x, r.y])).toEqual([[20, 20], [30, 30], [40, 40]])
-    expect(q[2].color).toBe(p[0].color)
-    expect(q[2].num).toBe(4)
-    expect(new Set(q.map((r) => r.id)).size).toBe(3)
+  it('a seventh point replaces the oldest and reuses its colour', () => {
+    let p = three()
+    for (let i = 4; i <= 6; i++) p = addPin(p, i, i)
+    expect(new Set(p.map(q => q.color)).size).toBe(6)
+    const q = addPin(p, 70, 70)
+    expect(q.map(r => r.num)).toEqual([2, 3, 4, 5, 6, 7])
+    expect(q[5].color).toBe(p[0].color)
   })
 
   it('removes by id and frees the colour', () => {

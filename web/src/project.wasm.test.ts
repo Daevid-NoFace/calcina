@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   TEMPLATES, buildProject, initialState, isSavable, openProject, prettyProject, projectToState, setDim, setDuration, switchTemplate,
   type BuilderState, type Exposure,
 } from './builder'
-import { initSync, inspect } from './wasm/calcina_wasm.js'
+import { initSync, inspect, simulate } from './wasm/calcina_wasm.js'
+import { thermalCache } from './thermalCache'
 
 beforeAll(() => {
   initSync({ module: readFileSync(new URL('./wasm/calcina_wasm_bg.wasm', import.meta.url)) })
@@ -26,13 +27,58 @@ describe('project <-> state', () => {
   })
 })
 
+it('reuses one thermal solve across mechanical edits and invalidates thermal changes', () => {
+  const run = vi.fn(simulate)
+  const get = thermalCache(run)
+  const base = { ...JSON.parse(buildProject(initialState)), duration_min: 15 }
+  const bars = (n: number) => ({
+    bottom: [{ n, diameter_mm: 16, a_mm: 40 }],
+    stirrups: { diameter_mm: 8, spacing_mm: 150, legs: 2, cover_mm: 20 },
+  })
+  const original = JSON.stringify({ ...base, reinforcement: bars(3) })
+  const first = get(original)
+  const before = JSON.parse(first.check(original))
+  const display = first.frames
+  expect(display).toBeInstanceOf(Float32Array)
+  structuredClone(display, { transfer: [display.buffer] })
+  const edited = { ...base, reinforcement: bars(4) }
+  expect(get(JSON.stringify(edited))).toBe(first)
+  const input = JSON.stringify({ ...edited, actions: { m_ed_fi_knm: 50, v_ed_fi_kn: 20 } })
+  const after = JSON.parse(get(input).check(input))
+  expect(after.isotherm500.points).toHaveLength(16)
+  expect(after.zones.points).toHaveLength(16)
+  expect(after.bar_temperatures_c[15]).toHaveLength(4)
+  expect(after.shear.points[15].leg_temperatures.sagging).toHaveLength(2)
+  expect(after.isotherm500.points[15].sagging.moment).toBeGreaterThan(before.isotherm500.points[15].sagging.moment)
+  expect(JSON.stringify(after)).not.toContain('"steps"')
+  const trace = JSON.parse(get(input).trace(input, 15))
+  expect(trace.isotherm500[0].resistance).toEqual(after.isotherm500.points[15].sagging)
+  expect(trace.zones[1].resistance).toEqual(after.zones.points[15].hogging)
+  expect(trace.shear.point).toEqual(after.shear.points[15])
+  expect(trace.shear.directions[0].steps.length).toBeGreaterThan(0)
+  for (const minute of [-1, 0.5, 16, NaN]) expect(() => first.trace(input, minute)).toThrow(/minute/)
+  expect(get(JSON.stringify({ ...edited, materials: { f_ck_mpa: 35 } }))).toBe(first)
+  expect(get(JSON.stringify({ ...edited, actions: { m_ed_fi_knm: 50 } }))).toBe(first)
+  expect(first.frames[0]).toBe(20)
+  expect(run).toHaveBeenCalledTimes(1)
+  const longer = { ...edited, duration_min: 16 }
+  expect(() => first.check(JSON.stringify(longer))).toThrow(/thermal inputs/)
+  expect(() => first.trace(JSON.stringify(longer), 1)).toThrow(/thermal inputs/)
+  const wider = { ...longer, section: { rect: { b: 350, h: 500 } } }
+  get(JSON.stringify(longer))
+  get(JSON.stringify(wider))
+  const last = get(JSON.stringify({ ...wider, exposure: ['fire', 'ambient', 'ambient', 'ambient'] }))
+  expect(run).toHaveBeenCalledTimes(4)
+  last.free()
+})
+
 describe('open filter', () => {
   const ok = JSON.parse(buildProject(initialState))
   const open = (o: unknown) => openProject(typeof o === 'string' ? o : JSON.stringify(o), inspect)
   it('rejects schema errors', () => {
     const codes = [
       ['{', 'json'],
-      [{ ...ok, version: 2 }, 'unsupported_version'],
+      [{ ...ok, version: 3 }, 'unsupported_version'],
       [{ ...ok, exposure: ['fire'] }, 'exposure_count'],
       [{ ...ok, duration_min: 0 }, 'invalid_duration'],
       [{ ...ok, extra: 1 }, 'json'],
@@ -58,6 +104,27 @@ describe('open filter', () => {
     expect(wide.ok && wide.state.dims).toEqual({ bf: '100', hf: '50', bw: '200', h: '300' })
     const good = open(prettyProject(painted(switchTemplate(initialState, 'tee'))))
     expect(good.ok && good.state.exposure).toHaveLength(8)
+  })
+  it('upgrades v1 and preserves v2 mechanical inputs through edits', () => {
+    const legacy = open({ ...ok, version: 1 })
+    expect(legacy.ok && JSON.parse(buildProject(legacy.state))).toEqual(ok)
+    const mechanical = {
+      reinforcement: {
+        bottom: [{ n: 3, diameter_mm: 16, a_mm: 35 }],
+        stirrups: { diameter_mm: 8, spacing_mm: 150, legs: 2, cover_mm: 18, theta_deg: 30 },
+      },
+      materials: { steel: 'cold_worked', f_yk_mpa: 500 },
+      actions: { m_ed_fi_knm: -40 },
+    }
+    const current = open({ ...ok, ...mechanical })
+    expect(current.ok && JSON.parse(prettyProject(setDuration(current.state, '90'))))
+      .toEqual({ ...ok, ...mechanical, duration_min: 90 })
+
+    const narrow = { ...ok, ...mechanical, section: { rect: { b: 140, h: 500 } } }
+    const result = inspect(JSON.stringify(narrow), false)
+    expect(result.error_code).toBe('reinforcement_spacing')
+    expect(JSON.parse(result.error_params)).toEqual({ path: 'reinforcement.bottom[0]' })
+    result.free()
   })
 })
 

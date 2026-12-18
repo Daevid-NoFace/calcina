@@ -27,7 +27,17 @@ async function pipe(bytes: Uint8Array<ArrayBuffer>, stream: CompressionStream | 
   return out
 }
 
+/** File-only data must never reach the live hash or the clipboard. */
+export function publicProject(json: string): string {
+  const project = JSON.parse(json)
+  if (project?.report == null) return json
+  const { language, minute, directions, annexes, methods, pins } = project.report
+  project.report = { language, minute, directions, annexes, methods, pins }
+  return JSON.stringify(project)
+}
+
 export async function encodeProject(json: string): Promise<string> {
+  if (json.trimStart().startsWith('{')) json = publicProject(json)
   const bytes = await pipe(new TextEncoder().encode(json), new CompressionStream('deflate-raw'))
   return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/={1,2}$/, '')
 }

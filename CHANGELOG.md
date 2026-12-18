@@ -5,12 +5,44 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-18
+
 ### Added
 
+- Steel-reinforced beams and slabs under ISO 834 fire. Calcina evaluates
+  sagging and hogging bending with the 500 °C isotherm method (EN
+  1992-1-2:2004 Annex B.1) and the zone method (B.2), plus shear with
+  and without stirrups (Annex D).
+- Modeling tools for longitudinal bar rows, stirrups, concrete and steel
+  properties, fire design actions and an optional load reduction helper.
+- Resistance charts with reduced-section overlays, minute-by-minute
+  utilization and interpolated failure times. The R class applies to B.1
+  bending only. B.2 provides a numerical comparison.
+- Calculation reports in English and Spanish with an executive summary,
+  resistance histories, six selectable annexes, section diagrams and
+  worked equations rendered with KaTeX. The A4 preview and browser print
+  output share the same numbered pages.
+- CLI exports for mechanical histories (`--check`) and calculation steps
+  (`--trace`, `--trace-minute`). The web app uses the corresponding WASM
+  methods `check()` and `trace()`.
+- [Mechanical validation](docs/validation/ec2_mechanical/README.md)
+  against the JRC mid-span example, EC2 Table 5.5 consistency checks and
+  a study of bar distribution.
+- [120-minute beam example](docs/examples/reinforced-120.json) with four
+  temperature histories and a complete English report at minute 105.
+  A WASM regression checks that shear fails before bending.
 - Web: keyboard access to the temperature map. Tab focuses it; arrows move a cursor (Shift for a 10× step) that shows the temperature and is announced to screen readers, also outside the section; Enter or Space adds a point. Mouse hover and click are unchanged.
 
 ### Changed
 
+- Project JSON v2 stores optional reinforcement, materials, actions and
+  report settings. Version 1 thermal files still open. Shared URLs omit
+  the project name, element, author and notes.
+- Modeling, thermal analysis, resistance and report views share the same
+  project. Mechanical edits reuse the thermal solution. Invalid reinforcement
+  layouts leave valid thermal results available for review.
+- The temperature map now tracks up to six points or bars, up from three
+  fixed points. Tracked bars follow compatible layout edits.
 - CI: third-party actions are pinned to commit SHAs and cargo runs with `--locked`; the shareable-link base64 padding regex is bounded (SonarQube findings).
 
 ## [0.2.1] - 2026-12-11
@@ -59,7 +91,8 @@ All notable changes to this project are documented here, following
   pinned points, ES/EN interface, spalling note.
 - Deploy of the web app to GitHub Pages from CI on pushes to `main`.
 
-[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Daevid-NoFace/calcina/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Daevid-NoFace/calcina/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Daevid-NoFace/calcina/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Daevid-NoFace/calcina/releases/tag/v0.1.0

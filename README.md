@@ -5,36 +5,117 @@
 
 # Calcina
 
-Calcina (formerly Pyrosec) is a fire resistance analysis tool for reinforced concrete sections (steel and FRP),
-with a transient thermal solver written in Rust.
+Calcina calculates how fire changes the temperature, bending resistance and
+shear resistance of steel-reinforced concrete beams and slabs. The web app
+runs the Rust solver locally in WebAssembly. The native CLI uses the same
+solver for batch calculations.
 
-## Try it
+[Open Calcina](https://daevid-noface.github.io/calcina/) · [What's new in v0.3.0](CHANGELOG.md) · [Validation](#validation)
 
-<https://daevid-noface.github.io/calcina/>
+## Worked example — which check fails first?
 
-<p>
-  <img alt="Section builder: T beam with fire, ambient and adiabatic edges and its mesh" src="docs/screenshots/builder.png" width="280">
-  <img alt="Temperature map of the T beam at 60 min with isotherms, two points and their temperature-time curves" src="docs/screenshots/results.png" width="420">
-</p>
+[Open the interactive beam][beam] · [Download the project JSON](https://raw.githubusercontent.com/Daevid-NoFace/calcina/v0.3.0/docs/examples/reinforced-120.json) · [Read the calculation report (PDF)](https://github.com/Daevid-NoFace/calcina/releases/download/v0.3.0/reinforced-120.pdf)
 
-## What v0.2.0 does
+A 300 × 500 mm beam faces an ISO 834 fire on both sides and the soffit for
+120 minutes. Open **Resistance** at the saved **105 min** mark. The beam
+still carries the applied bending moment, but its shear resistance has
+already dropped below 35 kN.
 
-- Section builder with rectangle, slab, T and I templates: dimensions are
-  edited on the drawing, and each edge is painted with a brush as exposed to
-  the ISO 834 fire, at ambient temperature, or adiabatic. Invalid sections are
-  explained (translated) and not run; the mesh and its node count can be shown.
-- Projects are versioned JSON files: save and open them in the web app, run
-  them with the CLI, or share a section as a link (`#p=…` in the URL).
-- 2D transient FEM: linear triangles (T3), lumped mass, backward Euler, and
-  Picard iterations for radiation and for the temperature-dependent
-  properties of EN 1992-1-2:2004 §3.3 (including the moisture peak and the
-  lower-limit conductivity).
-- Web app (Spanish/English): heat map on any section mesh with isotherms from
-  100 to 1000 °C, temperature-time chart at up to 3 points, maximum
-  temperature per node.
-- Native CLI that writes the same results as CSV.
+| Check | Demand | Resistance at 105 min | Failure time |
+| --- | ---: | ---: | ---: |
+| Shear (Annex D) | 35 kN | 32.05 kN | **100.28 min** |
+| Sagging bending, 500 °C isotherm (B.1) | 60 kN·m | 66.81 kN·m | 112.42 min |
+| Sagging bending, zones (B.2) | 60 kN·m | 66.34 kN·m | 111.87 min |
+
+**Shear governs.** The R90 label applies only to B.1 bending. Calcina
+shows B.2 for comparison and interpolates failure times between minute samples.
+
+![Resistance at 105 minutes with shear utilization at 109.2% and both bending curves above demand](docs/screenshots/resistance.png)
+
+The interactive link omits project identification. Open the
+[complete file](docs/examples/reinforced-120.json) to reproduce the PDF
+with the example title, element, author and notes.
+
+[beam]: https://daevid-noface.github.io/calcina/#p=lZLNbsMgEITfZc57wHYcVdz6-xJRZFF7naAEsACnaSPevYKkrlqph55YLbMfzMAFJ_ZBOwtZEwL3sdQXeO5jXl8hGyEIe8hWiJQIo_YMCR3cXbMCYZi9ylOd0RayqgXBs7aj8z0btleKi9EZyM0FFrIhDFoZjuw7YyCrNUGVaiXSlhDd9CWtf0vrn9IQtffzFPIhP4R3hDCpXtvdda4VhCPvQkH27nST1cWSUZG9VseCGbv-0JlJZeOJoEokZcd0PHSj7g7WQK4F4bQ0IJs2ZeOT88XxUdndrHY5KbYgGG3nyJCVaLMlz19YqDk6EJS1fOYAucE9CA8gPILwBMIzCC_YEgzHvRuKRgcX9-xNKwQIH85yACHsWfmsnHRmby44aDtAYnLaRhDO32m8XwPIpZ1zM-dydB5SJFoGX5UHYVR9dnJ7RoJ3b5CCoO3A51IVRL0gqv8iqhuiWRD1X4j8Pf68wmqZb9I2pU8
+
+## From section to calculation report
+
+The English and Spanish workspaces share one project and one selected minute.
+Expand each view below to see the same beam.
+
+<details>
+<summary><strong>Modeling</strong> — section, reinforcement and fire exposure</summary>
+
+Choose a rectangle, slab, T or I section. Edit dimensions on the drawing
+and assign fire, ambient or adiabatic conditions to each edge. Define bar
+rows, stirrups, materials and fire design actions. Leave actions blank to
+explore resistance curves without demand checks.
+
+![Modeling the beam with three bottom bars, two top bars and two-legged stirrups](docs/screenshots/builder.png)
+
+</details>
+
+<details>
+<summary><strong>Thermal analysis</strong> — temperature map and history</summary>
+
+Track up to six points or bars. Compare the lower corner bar with the
+central bar in the same row to see the effect of exposure on two adjacent
+faces. The other traces follow the section centre and an upper corner bar.
+
+![Temperature map, 500 °C contour and histories for the fire, section centre and three bars](docs/screenshots/results.png)
+
+</details>
+
+<details>
+<summary><strong>Report</strong> — executive summary and A4 printing</summary>
+
+Review critical warnings, resistance histories and the reduced section.
+The report retains valid thermal results if the reinforcement layout blocks
+mechanical checks. Select any of six annexes, preview numbered A4 pages and
+use **Print / PDF** to save a copy.
+
+![English executive summary with bending class, failure times and the shear warning](docs/screenshots/report.png)
+
+</details>
+
+<details>
+<summary><strong>Worked calculations</strong> — equations and numerical substitutions</summary>
+
+In **Report → Configure**, enable Annex F and choose which methods to
+include. The example enables all three. Each calculation uses the solver
+trace at the selected minute. KaTeX displays the equations, substitutions,
+units and results alongside references to the relevant clauses.
+
+![Annex F showing retained area, concrete stress and block depth at 105 minutes](docs/screenshots/worked.png)
+
+</details>
 
 ## Validation
+
+### Mechanical checks
+
+| Case | Reference | Calcina | Deviation |
+| --- | --- | --- | --- |
+| Mid-span bending at 120 min | [JRC90239, ch. 4](docs/validation/ec2_mechanical/README.md#published-mid-span-bending-example), 46 kN·m | 45.967 kN·m | 0.0714% absolute relative error |
+| 5Ø12, 7Ø12, 9Ø12 | EN 1992-1-2:2004 Table 5.5, column 5, R60 / R90 / R120 | 62.31 / 102.74 / 171.98 min | +2.31 / +12.74 / +51.98 min |
+| Original 3Ø16, 4Ø16, 5Ø16 | Same three targets | 51.01 / 88.44 / 155.55 min | −8.99 / −1.56 / +35.55 min |
+| Twice as many bars at equal steel area | Original Ø16 layouts and loads | 64.83 / 104.64 / 173.32 min | +13.82 / +16.20 / +17.77 min |
+
+The JRC check uses published steel temperatures and reduced geometry to
+isolate bending equilibrium. Table 5.5 supplies duration targets for a
+consistency check. The margins compare refined B.1 results with those
+targets at 70% of each layout's cold design resistance. The Ø12 cases
+were selected after the first two Ø16 layouts fell short. These comparisons
+cover bending only.
+
+[Full mechanical validation report](docs/validation/ec2_mechanical/README.md)
+with sources, loads, mesh sensitivity and regression tolerances.
+
+### Thermal solver
+
+The transient 2D model uses linear triangles, lumped mass, backward Euler
+and Picard iterations for radiation and temperature-dependent concrete
+properties (EN 1992-1-2:2004 §3.3, lower-limit conductivity, 1.5% moisture).
 
 | Case | Result |
 | --- | --- |
@@ -46,25 +127,28 @@ with a transient thermal solver written in Rust.
 | T beam 480×480 mm, mesh convergence (cells 40/20/10 mm, dt ∝ cell²) away from the re-entrant corners | error ratio 3.76 (3.87 at 20/10/5 mm), expected ≈ 4 |
 | T beam, EC2 concrete, 60 min: boundary heat in vs stored enthalpy | relative imbalance 3.3e-6 |
 
-Annex A acceptance rule: |ΔT| ≤ max(5 % of T_ref, 25 °C) at every point; all
-points pass. The web heat map equals the core solve at every node and minute
+Every Annex A point satisfies `|ΔT| ≤ max(5% of T_ref, 25 °C)`.
+The web heat map agrees with the core solver at every node and minute
 (< 1e-3 °C), and the web point interpolation equals the CLI output
 (< 2e-3 °C). A project saved by the web app gives the same result in the CLI
 ([docs/examples/tee-web.json](docs/examples/tee-web.json): T max 942 °C at 60 min).
-Sources, digitization and refinement sensitivity:
-[docs/validation/ec2_annex_a/README.md](docs/validation/ec2_annex_a/README.md).
-No published temperature benchmark for T or I sections was found; the search
-is recorded in [docs/validation/tee_search.md](docs/validation/tee_search.md).
+The [thermal validation report](docs/validation/ec2_annex_a/README.md)
+documents sources, digitization and refinement sensitivity.
+The [literature search](docs/validation/tee_search.md) found no published
+temperature benchmark for T or I sections.
 
 ## Limitations
 
-- Orthogonal templates only (rectangle, slab, T, I); free polygons come in M6.
+- Educational use only. Calcina does not certify fire resistance.
+- Steel reinforcement, concrete grades C20/25 to C50/60 and orthogonal
+  section templates only. FRP, columns and torsion are outside v0.3.0.
+- The zone method samples one profile per exposed edge. Review results
+  near re-entrant corners where temperatures vary along the edge.
 - Web app: at most 40 401 mesh nodes (a 2 × 2 m rectangle at 10 mm cells).
 - ISO 834 fire only, no cooling phase.
-- Reinforcement is ignored thermally.
+- Bars take the interpolated concrete temperature at their centres.
+  The thermal mesh does not model heat conduction through steel.
 - Spalling is not modelled (the UI shows a warning only).
-- Not a certified design tool: it is didactic, and its results are traceable
-  to standard clauses.
 
 ## Run the web app
 
@@ -95,9 +179,89 @@ Any section from a project file (the same JSON the web app saves):
 cargo run --release -p calcina-cli -- --project docs/examples/tee.json --out tee.csv
 ```
 
-The project file (`"version": 1`) holds the template and its dimensions in mm,
+The project file (`"version": 2`) holds the template and its dimensions in mm,
 an optional exposure per edge, the fire (`"iso834"`) and the duration in
-minutes; see [docs/examples/](docs/examples/).
+minutes. The CLI and web app also read version 1 thermal projects. See
+[docs/examples/](docs/examples/).
+
+Version 2 accepts optional `reinforcement`, `materials` and `actions` objects.
+For example, the following fields describe a bottom row of three 16 mm bars
+with a 35 mm axis distance, C30/37 concrete and a 60 kN·m sagging design moment.
+Mechanical inputs are validated on load.
+
+```json
+{
+  "reinforcement": { "bottom": [{ "n": 3, "diameter_mm": 16, "a_mm": 35 }] },
+  "materials": { "f_ck_mpa": 30 },
+  "actions": { "m_ed_fi_knm": 60 }
+}
+```
+
+### Report settings and sharing
+
+Version 2 also accepts an optional `report` object. Files keep the identification
+fields in plain text. Both the live URL and **Copy link** omit the entire
+`identity` object. Save the JSON file to retain these fields across reloads.
+Links still include the section, mechanical inputs and public report settings.
+No computed results are saved.
+
+```json
+{
+  "report": {
+    "identity": { "project": "Example", "element": "B1", "author": "A", "notes": "" },
+    "language": "es",
+    "minute": 30,
+    "directions": "auto",
+    "annexes": ["A", "B", "C", "D", "E"],
+    "methods": ["isotherm500", "zones", "shear"],
+    "pins": [
+      { "kind": "point", "x_mm": 80, "y_mm": 100, "num": 1, "color": 0 },
+      { "kind": "bar", "face": "bottom", "row": 0, "index": 1, "num": 2, "color": 1 }
+    ]
+  }
+}
+```
+
+The report language defaults to the interface language at creation or import.
+The selected minute defaults to 60, capped at the simulation duration.
+`auto` follows the applied moment sign and includes both directions for zero
+or missing moment. Use `both` to always include both. The summary is mandatory.
+Annexes A–E default on. Annex F defaults off with all methods selected.
+Up to six pins share the map's order, increasing label numbers and unique
+colour slots (0–5). Bar rows and indices start at zero on each face.
+Older readers that reject unknown fields cannot read files containing `report`.
+
+### Mechanical results
+
+Use the [120-minute beam](docs/examples/reinforced-120.json) to export
+temperatures, a separate resistance history and a single calculation trace.
+
+```sh
+cargo run --release -p calcina-cli -- --project docs/examples/reinforced-120.json \
+  --out thermal.csv --check mechanical.csv --trace trace.json --trace-minute 105
+```
+
+Both mechanical options require `--project` and work independently.
+`--out` still selects the thermal CSV destination (stdout by default).
+`--every` and `--points` affect only the thermal CSV. Use distinct file paths.
+
+- `--check mechanical.csv` writes one row per minute, including minute zero.
+  Columns give signed sagging and hogging moments for the 500 °C and zone
+  methods (kN·m), shear resistance (kN), and the supplied design moment and
+  shear in the same units. Empty cells indicate unavailable resistance or
+  omitted demand. A known zero is written as zero.
+- `--trace trace.json` writes the final minute by default. Select any integer
+  minute from zero through the duration with `--trace-minute N`. The JSON
+  includes both bending directions per method and the required shear
+  directions, with clause references and units.
+
+The worker retains one WASM simulation with double-precision nodal
+temperatures. Only display copies use single precision. On that simulation,
+`check(projectJson)` returns JSON with the curves, demand checks, failure
+times, applicable classification and bar and stirrup temperatures.
+`trace(projectJson, minute)` returns the same JSON format as the CLI trace.
+Moment and shear resistances in JSON use N·m and N. Mechanical edits reuse
+the thermal history. Changes to geometry, exposure, fire or duration replace it.
 
 ## Development
 

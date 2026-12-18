@@ -1,3 +1,4 @@
+import { barLabel } from './reinforcement'
 import type { FormEvent } from 'react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { EChartsType } from 'echarts/core'
@@ -8,7 +9,7 @@ import { PIN_COLORS, pinLabel, type Pin } from './pins'
 import { gasIso834, series } from './tt'
 import type { SolverResult } from './types'
 
-/** ECharts (tree-shaken in echartsSetup) is a separate chunk, fetched on the first pin. */
+/** Fetch the chart only when a visible workspace has a result and at least one pin. */
 const loadEcharts = () => import('./echartsSetup')
 
 function Chart({ r, pins, minute }: { r: SolverResult; pins: Pin[]; minute: number }) {
@@ -58,7 +59,7 @@ function Chart({ r, pins, minute }: { r: SolverResult; pins: Pin[]; minute: numb
         },
         ...pins.flatMap((p) => {
           const s = series(frames, r, minutes, p.x / 1000, p.y / 1000)
-          return s ? [{ ...line, id: `pin${p.id}`, name: pinLabel(tpl, p), color: PIN_COLORS[p.color], lineStyle: { width: 2 }, data: s.map((v, m) => [m, v]) }] : []
+          return s ? [{ ...line, id: `pin${p.id}`, name: p.bar ? barLabel(p.bar, t.editor) : pinLabel(tpl, p), color: PIN_COLORS[p.color], lineStyle: { width: 2 }, data: s.map((v, m) => [m, v]) }] : []
         }),
         { ...line, id: 'now', data: [], markLine: { silent: true, symbol: 'none', label: { show: false }, lineStyle: { color: '#0f172a', width: 1 }, data: [] } },
       ],
@@ -79,7 +80,7 @@ function Chart({ r, pins, minute }: { r: SolverResult; pins: Pin[]; minute: numb
     <div
       ref={box}
       role="img"
-      aria-label={`${t.ttTitle}: ${pins.map((p) => pinLabel(tpl, p)).join('; ')}`}
+      aria-label={`${t.ttTitle}: ${pins.map((p) => p.bar ? barLabel(p.bar, t.editor) : pinLabel(tpl, p)).join('; ')}`}
       className="h-[260px] w-full"
     />
   )
@@ -119,7 +120,14 @@ function PinForm({ r, onAdd }: { r: SolverResult | null; onAdd: (x: number, y: n
 }
 
 /** Temperature-vs-time chart of the pinned points, plus the pin list (keyboard-reachable remove buttons). */
-export function TtChart({ r, pins, minute, onAdd, onRemove }: { r: SolverResult | null; pins: Pin[]; minute: number; onAdd: (x: number, y: number) => void; onRemove: (id: number) => void }) {
+export function TtChart({ active, r, pins, minute, onAdd, onRemove }: {
+  active: boolean
+  r: SolverResult | null
+  pins: Pin[]
+  minute: number
+  onAdd: (x: number, y: number) => void
+  onRemove: (id: number) => void
+}) {
   const t = useT()
   const tpl = r && isSlab(r.input) ? t.ttPointY : t.ttPoint
   if (!r || pins.length === 0) return (
@@ -131,15 +139,15 @@ export function TtChart({ r, pins, minute, onAdd, onRemove }: { r: SolverResult 
   return (
     <div className="flex flex-col gap-2">
       <h3 className="m-0 text-[13px] font-semibold">{t.ttTitle}</h3>
-      <Chart r={r} pins={pins} minute={minute} />
+      {active && <Chart r={r} pins={pins} minute={minute} />}
       <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs text-slate-700">
         {pins.map((p) => (
           <li key={p.id} className="inline-flex items-center gap-1.5">
             <span className="size-3 rounded-full" style={{ background: PIN_COLORS[p.color] }} aria-hidden="true" />
-            {pinLabel(tpl, p)}
+            {p.bar ? barLabel(p.bar, t.editor) : pinLabel(tpl, p)}
             <button
               type="button"
-              aria-label={pinLabel(t.ttRemove, p)}
+              aria-label={pinLabel(t.ttRemove, p) + (p.bar ? " · " + barLabel(p.bar, t.editor) : "")}
               onClick={() => onRemove(p.id)}
               className="flex size-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-accent"
             ><span aria-hidden="true">✕</span></button>

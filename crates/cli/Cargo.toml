@@ -1,6 +1,6 @@
 [package]
 name = "calcina-cli"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 
@@ -16,3 +16,5 @@ path = "src/main.rs"
 calcina-core = { path = "../core" }
 # Argument parsing with --help and typed validation.
 clap = { version = "4", features = ["derive"] }
+# Serialize the same per-minute mechanical trace as the WASM API.
+serde_json = "1"

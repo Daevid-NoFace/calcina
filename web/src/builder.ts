@@ -1,3 +1,6 @@
+import { complete, identified, type MechanicalFields } from './reinforcement'
+import { readReport, writeReport, type Report, type ReportFile } from './report'
+import type { Lang } from './i18n'
 import type { es } from './i18n/es'
 
 /** Pure logic of the section builder (no React, no wasm). Lengths in mm unless noted. */
@@ -40,7 +43,18 @@ export interface BuilderState {
   duration: string
   /** True right after the exposure was reset because the edge count changed. */
   notice: boolean
+  /** Mechanical inputs validated by Rust and carried through file and link saves. */
+  mechanical?: MechanicalFields
+  report?: Report
 }
+
+/** Only these inputs may enqueue a thermal calculation. */
+export const thermalProject = (state: BuilderState) => solverProject({ ...state, mechanical: undefined })
+
+/** Report edits cannot invalidate a mechanical check or reach the worker. */
+export const solverProject = (state: BuilderState) => buildProject({ ...state, report: undefined })
+
+const MECHANICAL_KEYS = ['reinforcement', 'materials', 'actions'] as const
 
 /** Today's default: a beam exposed on 3 faces (bottom, right, left). */
 export const initialState: BuilderState = {
@@ -57,19 +71,23 @@ const num = (s: string): number => {
   return Number.isFinite(n) ? n : 0
 }
 
-/** Project JSON (version 1) of the state. Non-numeric dimensions go out as 0, so `inspect` reports them. */
+/** Project JSON (version 2) of the state. Non-numeric dimensions go out as 0, so `inspect` reports them. */
 export function buildProject(s: BuilderState): string {
   const d = Object.fromEntries(DIM_KEYS[s.template].map((k) => [k, num(s.dims[k] ?? '')]))
   const section =
     s.template === 'rect' ? { rect: d } : s.template === 'slab' ? { slab: d } : s.template === 'tee' ? { tee: d } : { i_beam: d }
   const dur = num(s.duration)
   return JSON.stringify({
-    version: 1,
+    version: 2,
     section,
     ...(s.exposure ? { exposure: s.exposure } : {}),
     fire: 'iso834',
     // Integer in u32 range; anything else goes out as 0 (invalid_duration).
     duration_min: Number.isInteger(dur) && dur > 0 ? Math.min(dur, 1e6) : 0,
+    reinforcement: s.mechanical?.reinforcement,
+    materials: s.mechanical?.materials,
+    actions: s.mechanical?.actions,
+    report: s.report && writeReport(s.report, s.mechanical?.reinforcement),
   })
 }
 
@@ -79,20 +97,29 @@ export const prettyProject = (s: BuilderState): string => JSON.stringify(JSON.pa
 /** True when every dimension and the duration are numbers (so "Save" would not write placeholder zeros). */
 export function isSavable(s: BuilderState): boolean {
   const n = (v: string) => v.trim() !== '' && Number.isFinite(Number(v))
-  return DIM_KEYS[s.template].every((k) => n(s.dims[k] ?? '')) && n(s.duration) && Number.isInteger(Number(s.duration))
+  return complete(s.mechanical) && DIM_KEYS[s.template].every((k) => n(s.dims[k] ?? '')) && n(s.duration) && Number.isInteger(Number(s.duration))
 }
 
 /** Inverse of `buildProject` for a text the Rust reader already accepted. Only `JSON.parse`: nothing is evaluated. */
-export function projectToState(json: string): BuilderState {
-  const p = JSON.parse(json) as { section: Record<string, Record<string, number>>; exposure?: Exposure[]; duration_min: number }
+export function projectToState(json: string, language: Lang = 'es'): BuilderState {
+  const p = JSON.parse(json) as MechanicalFields & {
+    section: Record<string, Record<string, number>>
+    exposure?: Exposure[]
+    duration_min: number
+    report?: ReportFile
+  }
   const template = TEMPLATES.find((t) => t in p.section)
   if (!template) throw new Error('unknown section')
+  if (p.reinforcement) p.reinforcement = identified(p.reinforcement)
+  const mechanical = MECHANICAL_KEYS.filter((key) => p[key] != null).map((key) => [key, p[key]])
   return {
     template,
     dims: Object.fromEntries(DIM_KEYS[template].map((k) => [k, String(p.section[template][k])])),
     exposure: p.exposure ?? null,
     duration: String(p.duration_min),
     notice: false,
+    ...(p.report ? { report: readReport(p.report, p.duration_min, language, p.reinforcement) } : {}),
+    ...(mechanical.length ? { mechanical: Object.fromEntries(mechanical) } : {}),
   }
 }
 
@@ -102,7 +129,7 @@ const SCHEMA_CODES = ['json', 'unsupported_version', 'exposure_count', 'invalid_
 export type OpenResult = { ok: true; state: BuilderState } | { ok: false; code: string; params: Record<string, unknown> }
 
 /** The open filter: the Rust reader (via `inspect`) decides; schema errors are rejected, the rest is loaded. */
-export function openProject(text: string, inspect: (json: string, withMesh: boolean) => RawInspection): OpenResult {
+export function openProject(text: string, inspect: (json: string, withMesh: boolean) => RawInspection, language?: Lang): OpenResult {
   let i: Inspected
   try {
     i = readInspection(inspect(text, false))
@@ -111,7 +138,7 @@ export function openProject(text: string, inspect: (json: string, withMesh: bool
   }
   if (SCHEMA_CODES.includes(i.code)) return { ok: false, code: i.code, params: i.params }
   try {
-    return { ok: true, state: projectToState(text) }
+    return { ok: true, state: projectToState(text, language) }
   } catch {
     return { ok: false, code: 'internal', params: {} }
   }
@@ -165,6 +192,7 @@ export const fmt = (tpl: string, params: Record<string, unknown>): string =>
 
 /** Plain view of a wasm `Inspection` (so the logic here never touches wasm objects). */
 export interface Inspected {
+  barPositions?: Float64Array
   ok: boolean
   code: string
   params: Record<string, unknown>
@@ -178,6 +206,7 @@ export interface Inspected {
 
 /** Structural type of the wasm `Inspection` getters (each call copies, so read once). */
 export interface RawInspection {
+  bar_positions?: Float64Array
   ok: boolean
   error_code: string
   error_params: string
@@ -197,6 +226,7 @@ export function readInspection(raw: RawInspection): Inspected {
     // keep {}
   }
   const out: Inspected = {
+    barPositions: raw.bar_positions,
     ok: raw.ok,
     code: raw.error_code,
     params,

@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M3 step 1, material laws (`PYRO-22`).
+**Current step:** M3 step 13, Release v0.3.0.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -341,22 +341,55 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
     (EN 1992-1-1 §3.1.7), f_cd,fi = f_ck; strain compatibility with
     ε_cu = 3.5 ‰, elastic-perfectly plastic steel (k_s·f_yk, k_Es·E_s);
     neutral axis depth by bisection on ΣF = 0.
-  - Zone method generalized: per exposed edge, temperature profile along the
-    normal from the edge midpoint to half the thickness in that direction (or
-    the adiabatic plane), n = 10 zones (≥ 3), k_c,m, θ_M, a_z by (B.11/B.12);
-    each exposed edge is set back by a_z (band clipping on orthogonal
-    polygons); remaining concrete at k_c(θ_M)·f_ck; same equilibrium.
-    Documented limitation: at re-entrant corners an edge's profile does not
-    see the other edge's heat.
-  - Shear (Annex D): stirrup temperature at mid-height of each leg, curve 3;
-    500 °C reduced section with EN 1992-1-1 §6.2 (V_Rd,c, V_Rd,s, θ = 45° by
-    default).
+  - Zone method generalized: sample ten equal zones along the normal from
+    each exposed edge's midpoint. Use the first continuous thickness or half
+    of it if the opposite face is exposed. Apply each edge's own setback
+    from (B.11/B.12) and use the smallest reference k_c(θ_M) for the retained
+    concrete. At re-entrant corners, one midpoint profile does not represent
+    thermal variation along the edge.
+  - Shear (Annex D): evaluate curve 3 at the temperature of point P on each
+    stirrup leg, where it crosses the boundary of the effective tension area
+    facing the neutral axis (EN 1992-1-2:2004 D.3(4)–(5), Figure D.2;
+    EN 1992-1-1:2004 §7.3.2). Apply EN 1992-1-1 §6.2 to the 500 °C reduced
+    section. Set the compression strut angle in `reinforcement.stirrups.theta_deg`
+    (default 45°), with the recommended limits 1 ≤ cot θ ≤ 2.5 (6.7N).
+    Without stirrups, use V_Rd,c. With stirrups, use min(V_Rd,s, V_Rd,max)
+    and report all three values in the trace. Use z = 0.9d for both V_Rd,s
+    and V_Rd,max, with d measured from the reduced compression face at each
+    minute to the area centroid of bars with tensile strain in the bending
+    equilibrium (EN 1992-1-1:2004 §6.2.3(1), no axial force).
+    V_Rd,c neither adds to nor sets a lower bound on the reinforced resistance.
+    Space vertical legs uniformly across the original web, with outer axes
+    at clear cover + half the stirrup diameter from each side. Sum the leg
+    contributions to V_Rd,s = (z cot θ / s) Σᵢ A_sw,i k_s(T_P,i) f_yk.
+    Trace each leg's P coordinates, temperature, curve 3 factor and contribution.
+    Positive M_Ed,fi puts the bottom in tension and negative M_Ed,fi puts
+    the top in tension. For zero or missing M_Ed,fi, evaluate both directions
+    at each minute. If both are valid, use the lower shear resistance and
+    trace the governing direction.
+    If either is indeterminate, the overall resistance is indeterminate.
+    Keep both directional results in the trace, including any valid value.
+    For each direction and minute with stirrups, locate P using the reduced
+    section depth h, effective depth d and corresponding neutral axis depth x.
+    Measure h_c,eff = min(2.5(h − d), (h − x)/3, h/2) from the reduced tension
+    face. If h − d < 0, report that direction as indeterminate in the trace.
+    For rectangular, T and I sections, use the minimum residual width in the
+    tension zone for V_Rd,c and the minimum residual web width between the
+    compression and tension chords for V_Rd,max. For slabs with adiabatic
+    sides, use a 1 m reference width for both checks.
+    Include the extreme tension fibre even when it tapers to a point. A zero
+    tension-zone width gives a known V_Rd,c of zero. Trace the reason and
+    skip the reinforcement ratio to avoid dividing by zero.
+    For A_sl, assume that longitudinal tension bars extend at least l_bd + d
+    beyond the section (EN 1992-1-1:2004 §6.2.2, Figure 6.3). State in the
+    trace that sufficient anchorage is assumed and has not been verified.
 - **Validation:** (1) analytical: a uniform 20 °C field gives the cold
   EN 1992-1-1 result (1e-6), an imposed field gives a hand-calculated reduced
   section; (2) bounded search for a published worked example (Designers'
   Guide to EN 1992-1-2, The Concrete Centre, fib Bulletin 46), digitized in
   `docs/validation/` if found, recorded otherwise; (3) Table 5.5 coherence:
-  simply supported beams at (b_min, a) for R60/R90/R120 loaded at
+  simply supported beams with 5Ø12, 7Ø12 and 9Ø12 respectively at the
+  column 5 (b_min, a) pairs for R60/R90/R120 loaded at
   η_fi = 0.7 of the cold M_Rd give t_fail ≥ R (margin recorded); (4) zone vs
   500 °C method on the Annex A rectangle, difference bounded at ~1.25× the
   measured value. Legacy SCBEAM bugs are FRP and go to M4.
@@ -376,33 +409,138 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
   + materials → result + trace); material laws in `standards/ec2_2004.rs`.
   New wasm `check(project_json)` reuses the worker's cached thermal result:
   changing reinforcement, materials or actions does not re-run the thermal
-  solve (only section, exposure, fire or duration do). CLI: `--check` adds
-  M_Rd,fi/V_Rd,fi columns per minute, `--trace out.json` dumps the trace.
+  solve (only section, exposure, fire or duration do). The worker keeps
+  f64 frames and sends f32 display copies. Request traces separately with
+  `trace(project_json, minute)`. CLI: `--check mechanical.csv` writes a
+  separate minute history. `--trace out.json` selects the last minute
+  unless `--trace-minute N` is given.
 
-1. [ ] **Material laws.** k_s (curves 1, 2, 3), k_Es, k_c (siliceous,
+1. [x] **Material laws.** k_s (curves 1, 2, 3), k_Es, k_c (siliceous,
    calcareous) in `standards/ec2_2004.rs`; tests against Tables 3.1 and 3.2a.
-2. [ ] **Project v2.** `reinforcement`, `materials`, `actions`; bar placement
+   The modulus factors use Table 3.2a columns 6 and 7 in the edition
+   incorporating the July 2008 corrigendum. Curve 3 follows §4.2.4.3(1)
+   and Figure 4.2a. Tests cover every tabulated point for the implemented
+   factors, intermediate values, and the 20–1200 °C endpoint policy.
+2. [x] **Project v2.** `reinforcement`, `materials`, `actions`; bar placement
    from rows; validation (bars inside the section, minimum spacing); v1 and v2
    read; CLI reads v2.
-3. [ ] **Equilibrium engine.** Mesh clipping by isoline or set-back, area and
+   The web saves v2 and preserves mechanical fields when editing a project's
+   thermal inputs. Longitudinal spacing follows EN 1992-1-1:2004 §8.2 with
+   configurable maximum aggregate size (20 mm by default). Slab bar placement
+   uses a 1 m mechanical width and samples the centre of the thermal strip.
+   CLI regression tests compare v1 and reinforced v2 thermal CSV data and
+   confirm rejection of insufficient clear spacing.
+3. [x] **Equilibrium engine.** Mesh clipping by isoline or set-back, area and
    moment integrals; neutral axis by bisection with strain compatibility;
    analytical tests (20 °C = cold, imposed field = hand calculation).
-4. [ ] **Bending, 500 °C method.** Sagging and hogging, trace,
+   The gross compression block integrates every retained fragment within its
+   depth. Setback bands stop at edge endpoints and overlaps are removed once.
+   The solver keeps all bars at their original coordinates, with fixed steel
+   properties during each search. It returns signed bending moment, concrete
+   and bar results, or distinct errors for empty concrete and a missing
+   equilibrium bracket. Maximum relative errors against hand calculations
+   were 1.24e-9 in neutral axis depth and 1.63e-9 in moment (limit 1e-6).
+   Maximum normalized force residual was 6.99e-10 (limit 1e-9). The doubly
+   reinforced benchmark also checks that the compression bar remains elastic.
+4. [x] **Bending, 500 °C method.** Sagging and hogging, trace,
    M_Rd,fi(t), t_fail, R class.
-5. [ ] **Bending, zone method (generalized).** Trace; cross-check against the
+   The core evaluates both directions per minute and builds a clause-linked
+   trace for a requested frame. The concrete cut retains T ≤ 500 °C. Steel
+   curve selection starts at curve 3, allows one round of promotions and
+   rechecks the tensile strain after every recalculation. The concrete block
+   stress is reduced by 10% when the compression zone narrows at its extreme
+   fibre. Once triggered, the factor stays fixed for that frame and direction.
+   Adiabatic slab sides are required for per-metre resistance and the concrete
+   cut projects the slab strip's centreline temperatures across that width.
+   Empty concrete contributes zero resistance. Unresolved points interrupt
+   failure interpolation and preserve only the class demonstrated before
+   the gap. Table B.1 caps the reported flexural class (R60–R240) using the
+   original rectangle width, the web width for T/I or 1 m for slabs. The
+   30-minute threshold is a separate numerical check. A zero moment demand
+   leaves both curves available without a failure time or class.
+   Imposed thermal fields match hand moments within 7.46e-11 relative error
+   (limit 1e-6). End-to-end tests use simulated thermal fields for the Annex A
+   beam geometry, a T section and an adiabatic slab. See step 7 for the
+   published resistance comparison.
+5. [x] **Bending, zone method (generalized).** Trace; cross-check against the
    500 °C method.
-6. [ ] **Shear, Annex D.** V_Rd,fi(t) and trace.
-7. [ ] **Validation.** Table 5.5 coherence; bounded search for a published
-   worked example (digitized if found); report in `docs/validation/`.
-8. [ ] **WASM and CLI.** `check(project_json)` with the cached thermal result
-   in the worker; CLI `--check` and `--trace`.
-9. [ ] **Mockups.** Reinforcement editor, mechanical results and report UI
-   (`/design-grill`, as M2.7).
-10. [ ] **Web: reinforcement editor.** Rows, stirrups, materials, actions;
-    bars on the builder drawing and on the map, coloured by temperature.
-11. [ ] **Web: mechanical results.** R(t) vs E chart, utilization, t_fail,
-    R class.
-12. [ ] **Web: calc report.** Report view, KaTeX, print CSS, ES/EN.
+   The trace distinguishes the one-sided equivalent-wall calculation from
+   independent edge profiles, reports the governing edge and records vertex
+   ties, undefined setbacks and setbacks clamped to zero. A uniform 20 °C
+   field retains the full section. Zero reference strength gives a known zero
+   resistance. Steel and the narrowing correction use the shared bending
+   calculation. Both directions, first failure and numerical flexural duration
+   thresholds are available per project. The Table B.1 class cap stays with
+   the isotherm method.
+   One-sided slab hand comparison: 9.89e-11 relative moment error (limit 1e-6).
+   Annex A beam, all minutes from 0 to 120 and both directions: maximum
+   difference was 17.014607% of the cold resistance in that direction, at
+   minute 120 in hogging. Regression limit: 21.27% (about 1.25 times measured).
+6. [x] **Shear, Annex D.** V_Rd,fi(t) and trace (`PYRO-27`).
+   `mechanics::shear::Shear` evaluates minute frames, interpolates the first
+   failure against positive V_Ed,fi and stops the check at unresolved samples.
+   The hand check for a 300 × 500 mm beam with d = 460 mm and two Ø8 legs
+   at 150 mm gives 138.733 kN at 20 °C and 117.923 kN with P temperatures
+   of 100 and 400 °C. Peak relative error including interpolation was
+   2.67e-15 (limit 3.4e-15). Thermal integration tests cover 60 minutes
+   for the Annex A beam geometry and a T section.
+7. [x] **Validation** (`PYRO-28`). The Ø12 cases meet R60/R90/R120 on both
+   meshes, with refined margins of +2.31, +12.74 and +51.98 min. The original
+   Ø16 regressions retain the R60 and R90 shortfalls. The JRC mid-span
+   comparison gives 45.967 vs 46 kN·m at 120 min with prescribed bar
+   temperatures. See the [validation report](validation/ec2_mechanical/README.md).
+8. [x] **WASM and CLI** (`PYRO-29`). Mechanical edits reuse one thermal solve
+   in the WASM cache test. CLI checks consume each minute during the thermal
+   solve, independently of thermal CSV sampling. Integration tests compare
+   curves and selected traces against core results and verify byte-identical
+   thermal CSV output.
+9. [x] **Mockups** (`PYRO-30`). The [interactive canvas](mockups/m3.html)
+   compares A (integrated panels), B (workspaces) and C (three-column studio).
+   Open the HTML file locally. It uses precomputed results for the
+   [reinforced beam](examples/reinforced.json). Input edits are illustrative.
+   **Chosen: B.** Four workspaces share one project and the selected minute.
+   - **Modeling:** edit reinforcement in a table and on the section drawing.
+     Selecting a bar selects its row and vice versa. Edit the axis distance
+     on the drawing and validate spacing as rows change. M3 places bars
+     automatically within each row. Include stirrups, materials and actions.
+   - **Thermal analysis:** the map sets the minute for bar temperatures,
+     both resistance charts and the report.
+   - **Resistance:** show bending and shear together on desktop and in tabs
+     on mobile. Align the time axes and keep separate units. Compare demand
+     with both bending methods and Annex D shear. Show utilization, failure
+     time and the R class for the 500 °C bending method.
+   - **Report:** start with an executive summary. Let users select technical
+     appendices for printing, including the full calculation at the selected
+     minute via `trace()`.
+10. [x] **Web: reinforcement editor** (`PYRO-31`). Modeling and thermal
+    analysis share a v2 project. New projects and v1 imports start without
+    reinforcement. The optional example tries layouts against the Rust
+    validator. The η_fi helper saves only the applied fire actions.
+    Incompatible layouts remain editable and can be reopened as drafts.
+    They block sharing and mechanical checks while valid thermal inputs
+    remain usable. Mechanical edits do not queue another thermal solve.
+    The drawing and heat map use bar centres from WASM. Slabs display
+    bars across 1 m and sample the thermal strip centre at each row depth.
+    Six tracking slots are shared by fixed points and bars, oldest out first.
+    Bar tracking follows the exact relative position within the same row
+    and ends when the position disappears.
+11. [x] **Web: mechanical results** (`PYRO-32`). Resistance requests
+    `check()` on entry and reuses the result for an unchanged project.
+    Charts share the map minute. The bending direction selector affects
+    only the curves. Independent overlays show the 500 °C isotherm by
+    default and the zone boundary from the core's per-edge setbacks.
+    The summary compares first failure and current utilization separately
+    across B.1 bending and shear. B.2 remains a numerical comparison.
+    Missing samples break the curves and preserve only proven results.
+    Without actions, only resistance curves are shown. Vitest checks both
+    moment signs against real WASM results at every minute.
+12. [x] **Web: calc report.** PYRO-33. The progressive ES/EN report keeps
+    valid thermal results when mechanical checks are unavailable. It includes
+    an executive summary, resistance histories and six independent annexes.
+    Worked calculations use KaTeX and the selected minute's WASM trace.
+    The A4 preview and browser print output share numbered portrait sheets.
+    Tests cover both languages for solver quantities. Headless Chromium PDF
+    checks covered thermal-only, full, long-table and invalid-layout cases.
 13. [ ] **Release v0.3.0.**
 
 ## Later milestones

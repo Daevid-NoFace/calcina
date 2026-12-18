@@ -1,0 +1,32 @@
+{
+  "version": 2,
+  "section": { "rect": { "b": 300, "h": 500 } },
+  "fire": "iso834",
+  "duration_min": 120,
+  "reinforcement": {
+    "bottom": [{ "n": 3, "diameter_mm": 16, "a_mm": 40 }],
+    "top": [{ "n": 2, "diameter_mm": 12, "a_mm": 40 }],
+    "stirrups": { "diameter_mm": 8, "spacing_mm": 150, "legs": 2, "cover_mm": 20 }
+  },
+  "materials": { "f_ck_mpa": 30 },
+  "actions": { "m_ed_fi_knm": 60, "v_ed_fi_kn": 35 },
+  "report": {
+    "identity": {
+      "project": "Calcina · Worked Example",
+      "element": "Reinforced concrete beam B-01",
+      "author": "Calcina",
+      "notes": "Three-sided ISO 834 fire exposure. Educational example illustrating bending and shear resistance over 120 minutes."
+    },
+    "language": "en",
+    "minute": 105,
+    "directions": "auto",
+    "annexes": ["A", "B", "C", "D", "E", "F"],
+    "methods": ["isotherm500", "zones", "shear"],
+    "pins": [
+      { "kind": "point", "num": 1, "color": 0, "x_mm": 150, "y_mm": 250 },
+      { "kind": "bar", "num": 2, "color": 1, "face": "bottom", "row": 0, "index": 0 },
+      { "kind": "bar", "num": 3, "color": 2, "face": "bottom", "row": 0, "index": 1 },
+      { "kind": "bar", "num": 4, "color": 3, "face": "top", "row": 0, "index": 0 }
+    ]
+  }
+}

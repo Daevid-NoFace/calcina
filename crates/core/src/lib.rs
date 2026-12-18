@@ -1,8 +1,10 @@
 pub mod contour;
 pub mod fire;
 pub mod material;
+pub mod mechanics;
 pub mod mesh;
 pub mod project;
+pub mod reinforcement;
 pub mod section;
 pub mod standards;
 pub mod thermal1d;
