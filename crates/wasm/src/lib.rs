@@ -9,7 +9,10 @@ use calcina_core::mechanics::check::Mechanics;
 use calcina_core::mesh::Mesh;
 use calcina_core::project::{Fire, Project, ProjectError};
 use calcina_core::reinforcement::InputErrorKind;
-use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, Section, SectionError, T_INITIAL};
+use calcina_core::section::{
+    DEFAULT_CONCRETE, DT, EMISSIVITY, Exposure, H_EXPOSED, H_UNEXPOSED, Section, SectionError,
+    T_AMBIENT, T_INITIAL,
+};
 use calcina_core::thermal2d::solve;
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
@@ -380,6 +383,40 @@ impl Simulation {
             .map_err(|e| JsError::new(&e))
     }
 
+    /// Thermal report inputs as JSON, available even without reinforcement.
+    /// Each T3 spans one grid cell. Report actual [min, max] spans [m] on
+    /// each axis because flange and web intervals are discretized separately.
+    pub fn thermal_metadata(&self) -> String {
+        let spans = |axis: usize| {
+            let mut range = [f64::INFINITY, 0.0_f64];
+            for triangle in &self.mesh.triangles {
+                let [a, b, c] = triangle.map(|i| self.mesh.nodes[i][axis]);
+                let span = a.max(b).max(c) - a.min(b).min(c);
+                range[0] = range[0].min(span);
+                range[1] = range[1].max(span);
+            }
+            range
+        };
+        json!({
+            "fire": self.fire,
+            "initial_c": T_INITIAL,
+            "ambient_c": T_AMBIENT,
+            "exposed_h_w_m2_k": H_EXPOSED,
+            "unexposed_h_w_m2_k": H_UNEXPOSED,
+            "emissivity": EMISSIVITY,
+            "moisture_percent": DEFAULT_CONCRETE.moisture,
+            "density_20_kg_m3": DEFAULT_CONCRETE.rho_20,
+            "conductivity": "ec2_lower_limit",
+            "time_step_s": DT,
+            "target_cell_m": CELL,
+            "cell_x_range_m": spans(0),
+            "cell_y_range_m": spans(1),
+            "node_count": self.mesh.nodes.len(),
+            "triangle_count": self.mesh.triangles.len(),
+        })
+        .to_string()
+    }
+
     /// Node coordinates [m], flat `x0, y0, x1, y1, …` (node `k` is `nodes[2k..2k+2]`).
     ///
     /// Each call copies the buffer into a new JS typed array: call it once from JS
@@ -573,6 +610,21 @@ mod tests {
     }
 
     #[test]
+    fn thermal_metadata_uses_actual_mesh_without_reinforcement() {
+        let s = run(&rect_json(303.0, 500.0, BEAM, 15)).unwrap();
+        let data: Value = serde_json::from_str(&s.thermal_metadata()).unwrap();
+        assert_eq!(data["fire"], "iso834");
+        assert_eq!(data["node_count"], 31 * 51);
+        assert_eq!(data["triangle_count"], 2 * 30 * 50);
+        assert_eq!(data["time_step_s"], DT);
+        assert_eq!(data["target_cell_m"], CELL);
+        for i in 0..2 {
+            assert!((data["cell_x_range_m"][i].as_f64().unwrap() - 0.0101).abs() < 1e-12);
+            assert!((data["cell_y_range_m"][i].as_f64().unwrap() - 0.0100).abs() < 1e-12);
+        }
+    }
+
+    #[test]
     fn frame_count_and_initial_frame() {
         let s = beam(120);
         let n = n_nodes(&s);
@@ -581,6 +633,72 @@ mod tests {
         assert_eq!(s.frames.len(), 121 * n);
         assert!(s.frames[..n].iter().all(|&t| t == 20.0));
         assert_eq!(s.outline(), [0.0, 0.0, 0.3, 0.0, 0.3, 0.5, 0.0, 0.5]);
+    }
+
+    fn contour_area(rings: &Value) -> f64 {
+        let rings: Vec<Vec<[f64; 2]>> = serde_json::from_value(rings.clone()).unwrap();
+        rings
+            .iter()
+            .flat_map(|ring| ring.iter().zip(ring.iter().cycle().skip(1)))
+            .map(|(p, q)| (p[0] * q[1] - p[1] * q[0]) / 2.0)
+            .sum()
+    }
+
+    #[test]
+    fn report_evidence_explains_the_selected_result() {
+        let input = include_str!("../../../docs/examples/reinforced.json");
+        let s = run(input).unwrap();
+        let trace: Value = serde_json::from_str(&s.trace_json(input, 60.0).unwrap()).unwrap();
+        for method in ["isotherm500", "zones"] {
+            for direction in trace[method].as_array().unwrap() {
+                let steps = direction["steps"].as_array().unwrap();
+                let step = |key: &str| steps.iter().find(|s| s["quantity"] == key).unwrap();
+                for (rings, area) in [
+                    ("retained_contours_m", "retained_concrete_area"),
+                    ("compression_contours_m", "compression_block_area"),
+                ] {
+                    assert!(
+                        (contour_area(&direction[rings]) - step(area)["value"].as_f64().unwrap())
+                            .abs()
+                            < 1e-12
+                    );
+                }
+                let c = &direction["convergence"];
+                let iterations = c["iterations"].as_u64().unwrap();
+                assert!((1..=c["max_iterations"].as_u64().unwrap()).contains(&iterations));
+                let depth = step("neutral_axis_depth")["value"].as_f64().unwrap();
+                let [lo, hi]: [f64; 2] =
+                    serde_json::from_value(c["initial_depth_m"].clone()).unwrap();
+                assert!(lo < depth && depth <= hi);
+                let residual = step("force_residual")["inputs"][0]["value"]
+                    .as_f64()
+                    .unwrap();
+                assert!(residual <= c["relative_tolerance"].as_f64().unwrap());
+                for key in [
+                    "steel_strength_factor",
+                    "steel_modulus_factor",
+                    "zone_concrete_factor",
+                    "zone_reference_concrete_factor",
+                ] {
+                    if method == "zones" || key.starts_with("steel") {
+                        assert_eq!(step(key)["interpolation"]["value"], step(key)["value"]);
+                    }
+                }
+            }
+        }
+        let leg = trace["shear"]["directions"][0]["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["quantity"] == "leg_contribution")
+            .unwrap();
+        let ks = leg["inputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["quantity"] == "k_s")
+            .unwrap();
+        assert_eq!(leg["interpolation"]["value"], ks["value"]);
     }
 
     #[test]

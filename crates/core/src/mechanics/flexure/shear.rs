@@ -3,10 +3,11 @@
 
 use super::{
     Bending, EquilibriumError, Flexure, Frame, Mesh, Project, SLAB_STRIP, SteelStrengthCurve,
-    TraceStep, k_s, resistance::first_failure,
+    TraceStep, resistance::first_failure,
 };
 pub use super::{FailureTime, InputError};
 use crate::reinforcement::Stirrups;
+use crate::standards::ec2_2004::k_s_interpolation;
 use serde::Serialize;
 use std::f64::consts::PI;
 
@@ -364,10 +365,12 @@ impl<'mesh> Shear<'mesh> {
                 .interpolate(t, thermal_x, y)
                 .ok_or(Outcome::PointOutsideMesh)?;
             steps.temperatures.push(temp);
-            let ks = k_s(temp, SteelStrengthCurve::ProofStress);
+            let interpolation = k_s_interpolation(temp, SteelStrengthCurve::ProofStress);
+            let ks = interpolation.value;
             let v = area * ks * fyk * z * cot / (links.spacing_mm / 1000.0);
             steps.record(|| {
                 TraceStep::new(LINKS, "leg_contribution", v, "N")
+                    .interpolated(interpolation)
                     .with("leg", f64::from(i + 1))
                     .with("p_x_m", x)
                     .with("p_y_m", y)

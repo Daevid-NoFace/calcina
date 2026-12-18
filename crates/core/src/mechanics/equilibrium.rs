@@ -60,9 +60,24 @@ pub struct ConcreteResult {
     pub force: f64,
 }
 
+/// Bisection evidence for the final material and section configuration.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Convergence {
+    /// Initial neutral axis depth bracket [m].
+    pub initial_depth_m: [f64; 2],
+    /// Bisections performed [–], zero for an exact upper endpoint.
+    pub iterations: usize,
+    /// Maximum number of bisections [–].
+    pub max_iterations: usize,
+    /// Acceptance bound on the relative force residual [–].
+    pub relative_tolerance: f64,
+}
+
 /// Internal forces and moment at equilibrium.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Equilibrium {
+    /// Search that produced the accepted neutral axis.
+    pub convergence: Convergence,
     /// Vertical coordinate of the extreme compression fibre of the reduced concrete [m].
     pub compression_y: f64,
     /// Neutral axis depth measured inward from the extreme compression fibre [m].
@@ -150,9 +165,15 @@ pub fn solve(
         ForceState::at_depth(moments, block_stress, &bars, depth)
     };
 
+    let convergence = Convergence {
+        initial_depth_m: [lower, upper],
+        iterations: 0,
+        max_iterations: MAX_ITERATIONS,
+        relative_tolerance: FORCE_TOLERANCE,
+    };
     let upper_state = evaluate(upper);
     if upper_state.relative_residual() <= FORCE_TOLERANCE {
-        return upper_state.finish(face_y, inward, upper, &bars, block_stress);
+        return upper_state.finish(face_y, inward, upper, &bars, block_stress, convergence);
     }
     if upper_state.residual < 0.0 {
         return Err(EquilibriumError::NoBracket);
@@ -160,14 +181,24 @@ pub fn solve(
 
     // Keep a sign bracket. A bar beyond the compression face stays compressed
     // but its stress can decrease with depth, so strict monotonicity is not assumed.
-    for _ in 0..MAX_ITERATIONS {
+    for iterations in 1..=MAX_ITERATIONS {
         let mid = lower.midpoint(upper);
         if mid == lower || mid == upper {
             break;
         }
         let state = evaluate(mid);
         if state.relative_residual() <= FORCE_TOLERANCE {
-            return state.finish(face_y, inward, mid, &bars, block_stress);
+            return state.finish(
+                face_y,
+                inward,
+                mid,
+                &bars,
+                block_stress,
+                Convergence {
+                    iterations,
+                    ..convergence
+                },
+            );
         }
         if state.residual < 0.0 {
             lower = mid;
@@ -281,6 +312,7 @@ impl ForceState {
         depth: f64,
         bars: &[BarAtDepth],
         block_stress: f64,
+        convergence: Convergence,
     ) -> Result<Equilibrium, EquilibriumError> {
         let Some(mut centroid) = self.moments.centroid() else {
             return Err(EquilibriumError::DidNotConverge);
@@ -295,6 +327,7 @@ impl ForceState {
             moment += result.force * inward * bar.depth;
         }
         Ok(Equilibrium {
+            convergence,
             compression_y: face_y,
             neutral_axis_depth: depth,
             moment,

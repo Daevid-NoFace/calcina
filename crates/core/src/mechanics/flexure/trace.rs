@@ -2,6 +2,10 @@
 
 use std::f64::consts::PI;
 
+use super::super::Convergence;
+use crate::standards::ec2_2004::{
+    Interpolation, SteelStrengthCurve, k_es_interpolation, k_s_interpolation,
+};
 use serde::Serialize;
 
 use super::super::equilibrium::{LAMBDA, ULTIMATE_STRAIN};
@@ -40,6 +44,9 @@ pub struct TraceStep {
     pub unit: &'static str,
     /// Inputs or context that explain the result.
     pub inputs: Vec<TraceInput>,
+    /// Material lookup contributing to this step, if applicable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interpolation: Option<Interpolation>,
 }
 
 impl TraceStep {
@@ -55,7 +62,13 @@ impl TraceStep {
             value,
             unit,
             inputs: Vec::new(),
+            interpolation: None,
         }
+    }
+
+    pub(super) fn interpolated(mut self, evidence: Interpolation) -> Self {
+        self.interpolation = Some(evidence);
+        self
     }
 
     pub(super) fn with(mut self, quantity: &'static str, value: f64) -> Self {
@@ -75,6 +88,13 @@ pub struct BendingTrace {
     pub resistance: Resistance,
     /// Numeric calculation steps.
     pub steps: Vec<TraceStep>,
+    /// Final neutral axis search, only for a solved equilibrium.
+    pub convergence: Option<Convergence>,
+    /// Retained concrete rings [m], implicitly closed in mechanical coordinates.
+    /// Empty for a fully removed section, absent for an undefined reduction.
+    pub retained_contours_m: Option<Vec<Vec<[f64; 2]>>>,
+    /// Compression block rings [m], absent without an equilibrium.
+    pub compression_contours_m: Option<Vec<Vec<[f64; 2]>>>,
 }
 
 impl BendingTrace {
@@ -83,6 +103,9 @@ impl BendingTrace {
             minute,
             bending,
             resistance: Resistance::SlabLateralExposure,
+            convergence: None,
+            retained_contours_m: None,
+            compression_contours_m: None,
             steps: vec![TraceStep::new(
                 if zones { "ec2_1_2.b_2" } else { REDUCTION },
                 "slab_adiabatic_laterals",
@@ -183,6 +206,11 @@ pub(super) fn build(
         let bar_index = i as f64;
         let bar_area = PI * (bar.geometry.diameter / 2.0).powi(2);
         let k_s = thermal.strength_factor(curve);
+        let steel = method.materials.steel;
+        let strength_curve = match curve {
+            CurveSelection::Tension => SteelStrengthCurve::Tension(steel),
+            CurveSelection::Proof | CurveSelection::Reverted => SteelStrengthCurve::ProofStress,
+        };
         steps.extend([
             S::new(procedure, "bar_temperature", thermal.temperature, "°C")
                 .with("bar", bar_index)
@@ -194,6 +222,7 @@ pub(super) fn build(
                 .with("y_m", bar.geometry.xy[1])
                 .with("diameter_m", bar.geometry.diameter),
             S::new(STEEL_CURVE, "steel_strength_factor", k_s, "")
+                .interpolated(k_s_interpolation(thermal.temperature, strength_curve))
                 .with("bar", bar_index)
                 .with("curve", curve.number(method.materials.steel))
                 .with("promoted", f64::from(curve != CurveSelection::Proof))
@@ -207,6 +236,7 @@ pub(super) fn build(
                 thermal.modulus_factor,
                 "",
             )
+            .interpolated(k_es_interpolation(thermal.temperature, steel))
             .with("bar", bar_index),
             S::new(
                 STEEL_MODULUS,
@@ -261,7 +291,17 @@ pub(super) fn build(
     if let Some(moment) = resistance.moment() {
         steps.push(S::new(procedure, "bending_resistance", moment, "N·m"));
     }
+    let eq = calculation.result.as_ref().ok();
     BendingTrace {
+        convergence: eq.map(|eq| eq.convergence),
+        retained_contours_m: frame.section.as_ref().map(|section| section.contours()),
+        compression_contours_m: frame.section.as_ref().zip(eq).map(|(section, eq)| {
+            section.compression_contours(
+                eq.compression_y,
+                LAMBDA * eq.neutral_axis_depth,
+                bending == Bending::Sagging,
+            )
+        }),
         minute,
         bending,
         resistance,

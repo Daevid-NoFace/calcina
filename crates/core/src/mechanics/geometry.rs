@@ -1,5 +1,7 @@
 //! Geometric clipping and integration over a reduced section.
 
+use std::collections::BTreeMap;
+
 use crate::contour::edge_crossing;
 use crate::mesh::Mesh;
 use crate::section::Section;
@@ -200,6 +202,46 @@ impl ReducedSection {
         from_top: bool,
         scratch: &mut Polygon,
     ) -> AreaMoments {
+        let mut total = AreaMoments::default();
+        self.visit_compression(face_y, depth, from_top, scratch, |polygon| {
+            total.add_polygon(polygon, face_y);
+        });
+        total
+    }
+
+    /// Closed boundaries in mechanical coordinates [m], only built for a trace.
+    pub(super) fn contours(&self) -> Vec<Polygon> {
+        let mut boundary = Boundary::default();
+        for polygon in &self.polygons {
+            boundary.add(polygon);
+        }
+        boundary.rings()
+    }
+
+    /// Use exactly the clipping plane and fragments integrated by the solver.
+    pub(super) fn compression_contours(
+        &self,
+        face_y: f64,
+        depth: f64,
+        from_top: bool,
+    ) -> Vec<Polygon> {
+        let mut boundary = Boundary::default();
+        self.visit_compression(face_y, depth, from_top, &mut Vec::new(), |polygon| {
+            if has_area(polygon) {
+                boundary.add(polygon);
+            }
+        });
+        boundary.rings()
+    }
+
+    fn visit_compression(
+        &self,
+        face_y: f64,
+        depth: f64,
+        from_top: bool,
+        scratch: &mut Polygon,
+        mut visit: impl FnMut(&[Point]),
+    ) {
         let cut = AxisCut {
             axis: 1,
             limit: if from_top {
@@ -209,16 +251,76 @@ impl ReducedSection {
             },
             above: from_top,
         };
-        let mut total = AreaMoments::default();
         for polygon in &self.polygons {
             if polygon.iter().all(|&point| cut.contains(point)) {
-                total.add_polygon(polygon, face_y);
+                visit(polygon);
             } else if polygon.iter().any(|&point| cut.contains(point)) {
                 cut.clip(polygon, scratch);
-                total.add_polygon(scratch, face_y);
+                visit(scratch);
             }
         }
-        total
+    }
+}
+
+// Adjacent T3s can interpolate the same crossing in opposite directions.
+// Match vertices at 1 pm resolution, retaining the original f64 coordinates.
+type Vertex = [i64; 2];
+
+fn vertex(point: Point) -> Vertex {
+    point.map(|x| (x * 1e12).round() as i64)
+}
+
+/// Directed edges of the union. Opposite fragment edges cancel. Keeping the
+/// winding of each fragment also preserves holes and disconnected components.
+#[derive(Default)]
+struct Boundary {
+    edges: BTreeMap<Vertex, Vec<(Vertex, Point)>>,
+}
+
+impl Boundary {
+    fn add(&mut self, polygon: &[Point]) {
+        for (&p, &q) in polygon.iter().zip(polygon.iter().cycle().skip(1)) {
+            let (a, b) = (vertex(p), vertex(q));
+            if a == b {
+                continue;
+            }
+            if let Some(reverse) = self.edges.get_mut(&b)
+                && let Some(i) = reverse.iter().position(|&(end, _)| end == a)
+            {
+                reverse.swap_remove(i);
+                if reverse.is_empty() {
+                    self.edges.remove(&b);
+                }
+            } else {
+                self.edges.entry(a).or_default().push((b, p));
+            }
+        }
+    }
+
+    fn rings(mut self) -> Vec<Polygon> {
+        let mut rings = Vec::new();
+        while let Some(&start) = self.edges.keys().next() {
+            let mut ring = Vec::new();
+            let mut current = start;
+            loop {
+                // Inserting closed polygons and removing opposite pairs keeps
+                // the in-degree equal to the out-degree at every vertex.
+                let edges = self.edges.get_mut(&current).expect("balanced boundary");
+                let (next, point) = edges.pop().expect("nonempty edge list");
+                if edges.is_empty() {
+                    self.edges.remove(&current);
+                }
+                ring.push(point);
+                current = next;
+                if current == start {
+                    break;
+                }
+            }
+            if ring.len() >= 3 {
+                rings.push(ring);
+            }
+        }
+        rings
     }
 }
 
@@ -513,6 +615,46 @@ mod tests {
             (moments.first_moment[1] - area * y).abs() < 1e-12,
             "{moments:?}"
         );
+    }
+
+    fn ring_area(ring: &[Point]) -> f64 {
+        ring.iter()
+            .zip(ring.iter().cycle().skip(1))
+            .map(|(&p, &q)| twice_area([0.0, 0.0], p, q) / 2.0)
+            .sum()
+    }
+
+    #[test]
+    fn contours_preserve_holes_and_disconnected_compression_blocks() {
+        let mesh = Mesh::rectangle(1.0, 1.0, 4, 4);
+        let field: Vec<_> = mesh
+            .nodes
+            .iter()
+            .map(|&[x, y]| if x == 0.5 && y == 0.5 { 800.0 } else { 200.0 })
+            .collect();
+        let reduced = ReducedSection::from_isotherm(&mesh, &field, 500.0);
+        let contours = reduced.contours();
+        assert_eq!(contours.len(), 2);
+        assert!(ring_area(&contours[1]) < 0.0);
+        assert!(
+            (ring_area(&contours[0]) + ring_area(&contours[1]) - reduced.area_moments().area).abs()
+                < 1e-12
+        );
+
+        let field: Vec<_> = mesh
+            .nodes
+            .iter()
+            .map(|p| if p[0] == 0.5 { 800.0 } else { 200.0 })
+            .collect();
+        let split = ReducedSection::from_isotherm(&mesh, &field, 500.0);
+        for (face, top) in [(0.0, false), (1.0, true)] {
+            let blocks = split.compression_contours(face, 0.33, top);
+            assert_eq!(blocks.len(), 2);
+            for block in blocks {
+                assert!((ring_area(&block) - 0.375 * 0.33).abs() < 1e-12);
+                assert!(block.iter().all(|p| (p[1] - face).abs() <= 0.33 + 1e-12));
+            }
+        }
     }
 
     #[test]

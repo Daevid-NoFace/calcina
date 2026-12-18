@@ -2,7 +2,7 @@
 
 use crate::mesh::Mesh;
 use crate::section::{Edge, Exposure, Section, T_INITIAL};
-use crate::standards::ec2_2004::{Aggregate, k_c};
+use crate::standards::ec2_2004::{Aggregate, k_c, k_c_interpolation};
 
 use super::super::ReducedSection;
 use super::InputError;
@@ -339,6 +339,7 @@ impl ZoneFrame {
                     "",
                 )
                 .with("edge", i)
+                .interpolated(k_c_interpolation(edge.theta_m, self.aggregate))
                 .with("temperature_c", edge.theta_m),
                 S::new(B11, "zone_mean_concrete_factor", edge.mean, "").with("edge", i),
             ]);
@@ -348,6 +349,7 @@ impl ZoneFrame {
                 steps.push(
                     S::new("ec2_1_2.table_3_1", "zone_concrete_factor", factor, "")
                         .with("edge", i)
+                        .interpolated(k_c_interpolation(temperature, self.aggregate))
                         .with("zone", j as f64 + 1.0)
                         .with("temperature_c", temperature)
                         .with("depth_m", edge.width * (j as f64 + 0.5) / N as f64),
