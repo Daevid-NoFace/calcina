@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M3 step 13, Release v0.3.0.
+**Current step:** M3 complete. Next milestone is M4, FRP and comparison.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -306,7 +306,7 @@ automatic cell size; SVG + form builder (no Konva until M6).
     Patch v0.2.1 (2026-12-11): the map card no longer stretches to the builder
     height (blank gap under the map); README screenshot retaken.
 
-## M3: Steel and calc report (planned, v0.3.0)
+## M3: Steel and calc report (done, v0.3.0)
 
 Fire resistance of steel-reinforced beams and slabs on the M2 sections, with a
 traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
@@ -541,7 +541,9 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
     The A4 preview and browser print output share numbered portrait sheets.
     Tests cover both languages for solver quantities. Headless Chromium PDF
     checks covered thermal-only, full, long-table and invalid-layout cases.
-13. [ ] **Release v0.3.0.**
+13. [x] **[Release v0.3.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.3.0).**
+    Published the [120-minute beam](examples/reinforced-120.json) and its
+    [English calculation report](https://github.com/Daevid-NoFace/calcina/releases/download/v0.3.0/reinforced-120.pdf).
 
 ## Later milestones
 
