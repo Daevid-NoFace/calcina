@@ -1,0 +1,22 @@
+{
+  "version": 3,
+  "section": { "rect": { "b": 300, "h": 500 } },
+  "fire": "astm_e119",
+  "duration_min": 60,
+  "reinforcement": {
+    "bottom": [
+      {
+        "n": 3, "diameter_mm": 16, "a_mm": 40,
+        "material": { "type": "gfrp", "f_fu_mpa": 1000, "e_f_mpa": 50000, "t_g_c": 110, "model": "saafi" }
+      }
+    ],
+    "top": [
+      { "n": 2, "diameter_mm": 12, "a_mm": 40, "material": { "type": "steel" } }
+    ],
+    "stirrups": {
+      "diameter_mm": 8, "spacing_mm": 150, "legs": 2, "cover_mm": 20,
+      "material": { "type": "gfrp", "f_fu_mpa": 900, "e_f_mpa": 48000 }
+    }
+  },
+  "materials": { "f_ck_mpa": 30 }
+}

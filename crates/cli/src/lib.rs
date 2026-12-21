@@ -1,4 +1,4 @@
-//! Native command line for Calcina: runs a section under ISO 834 and writes
+//! Native command line for Calcina: runs a section under ISO 834 or ASTM E119 and writes
 //! temperatures over time as CSV. The section is either a rectangle given by flags
 //! (`--b`, `--h`, `--fire`, ...) or any template of a project file (`--project`).
 //!
@@ -8,7 +8,7 @@
 
 use calcina_core::mechanics::check::Mechanics;
 use calcina_core::mesh::{Mesh, face};
-use calcina_core::project::{Project, Shape};
+use calcina_core::project::{Fire, Project, Shape};
 use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, Section, T_INITIAL};
 use calcina_core::thermal2d::{Solution, solve};
 use clap::{Parser, ValueEnum};
@@ -33,10 +33,10 @@ pub enum FaceArg {
 #[derive(Debug, Clone, Parser)]
 #[command(
     version,
-    about = "Fire resistance of reinforced-concrete sections: ISO 834 transient thermal analysis (EN 1992-1-2:2004 concrete), CSV output."
+    about = "Fire resistance of reinforced-concrete sections: ISO 834 or ASTM E119 transient thermal analysis (EN 1992-1-2:2004 concrete), CSV output."
 )]
 pub struct Args {
-    /// Project file (JSON) with the section, exposures and duration, instead of
+    /// Project file (JSON v1–v3) with the section, exposures, fire and duration, instead of
     /// --b/--h/--fire/--adiabatic/--minutes. Lengths in the file are in mm; see
     /// docs/examples/tee.json
     #[arg(
@@ -80,10 +80,10 @@ pub struct Args {
     /// Default: every node
     #[arg(long)]
     pub points: Option<String>,
-    /// Separate mechanical CSV, one row per minute including zero [kN·m, kN]
+    /// Separate mechanical CSV for steel, one row per minute including zero [kN·m, kN]
     #[arg(long, requires = "project", value_name = "CSV")]
     pub check: Option<std::path::PathBuf>,
-    /// JSON calculation trace for one minute (default: final minute)
+    /// JSON calculation trace for steel at one minute (default: final minute)
     #[arg(long, requires = "project", value_name = "JSON")]
     pub trace: Option<std::path::PathBuf>,
     /// Minute for --trace [min], including zero
@@ -360,7 +360,12 @@ fn write_case<W: Write>(
         points,
         ..
     } = case;
-    let bcs = section.boundaries();
+    let fire = case.project.as_ref().map_or(Fire::Iso834, |p| p.fire);
+    let bcs = section.boundaries_for(fire.gas());
+    let fire_name = match fire {
+        Fire::Iso834 => "ISO 834",
+        Fire::AstmE119 => "ASTM E119",
+    };
 
     writeln!(out, "# calcina {}", env!("CARGO_PKG_VERSION"))?;
     for line in &case.header {
@@ -368,7 +373,7 @@ fn write_case<W: Write>(
     }
     writeln!(
         out,
-        "# fire: ISO 834; concrete: EN 1992-1-2:2004 u=1.5 % lower lambda"
+        "# fire: {fire_name}; concrete: EN 1992-1-2:2004 u=1.5 % lower lambda"
     )?;
     writeln!(out, "# cell = {} mm, dt = {} s", case.cell_mm, DT)?;
     writeln!(out, "time_min,x_mm,y_mm,temp_c,tmax_c")?;

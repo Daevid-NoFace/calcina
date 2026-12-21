@@ -9,6 +9,7 @@ use std::process::{Command, Output};
 
 const TEE: &str = include_str!("../../../docs/examples/tee.json");
 const TEE_WEB: &str = include_str!("../../../docs/examples/tee-web.json");
+const HYBRID: &str = include_str!("../../../docs/examples/hybrid-astm.json");
 
 fn calcina(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_calcina"))
@@ -110,7 +111,7 @@ fn core_final_rows(json: &str, cell_m: f64, minutes: u32) -> Vec<String> {
         &mesh,
         &DEFAULT_CONCRETE,
         T_INITIAL,
-        &section.boundaries(),
+        &section.boundaries_for(project.fire.gas()),
         DT,
         steps,
         |n, t| {
@@ -212,9 +213,9 @@ fn project_errors() {
     let err = failure(&["--project", bad.s()]);
     assert!(err.contains("invalid project file"), "{err}");
 
-    let future = write_project("err_future", r#"{"version":3}"#);
+    let future = write_project("err_future", r#"{"version":4}"#);
     let err = failure(&["--project", future.s()]);
-    assert!(err.contains("unsupported project version 3"), "{err}");
+    assert!(err.contains("unsupported project version 4"), "{err}");
 
     let missing = tmp("missing.json");
     let err = failure(&["--project", missing.s()]);
@@ -286,6 +287,89 @@ fn project_tee_points() {
 }
 
 const REINFORCED: &str = include_str!("../../../docs/examples/reinforced.json");
+
+#[test]
+fn v3_hybrid_uses_the_selected_fire_in_csv_and_solver() {
+    let run = |name, json| {
+        let path = write_project(name, json);
+        csv(
+            name,
+            &["--project", path.s(), "--cell", "40", "--every", "60"],
+        )
+    };
+    let astm = run("hybrid_astm", HYBRID);
+    assert!(astm.contains("# fire: ASTM E119;"));
+    assert_tail_equals(&astm, &core_final_rows(HYBRID, 0.04, 60));
+    let iso = run("hybrid_iso", &HYBRID.replace("astm_e119", "iso834"));
+    assert!(iso.contains("# fire: ISO 834;"));
+    assert_ne!(data_lines(&astm), data_lines(&iso));
+}
+
+#[test]
+fn v3_gfrp_in_any_position_blocks_mechanics_before_writing_files() {
+    let steel = Project::from_json(REINFORCED).unwrap();
+    let gfrp = serde_json::json!({"type":"gfrp","f_fu_mpa":900,"e_f_mpa":48000});
+    let thermal = write_project("keep_thermal", "existing thermal");
+    let output = write_project("keep_mechanical", "existing mechanical");
+    for path in [
+        "/reinforcement/bottom/0",
+        "/reinforcement/top/0",
+        "/reinforcement/stirrups",
+    ] {
+        let mut file = serde_json::json!(steel);
+        file.pointer_mut(path).unwrap()["material"] = gfrp.clone();
+        let project = write_project("single_gfrp", &file.to_string());
+        for flag in ["--check", "--trace"] {
+            let err = failure(&[
+                "--project",
+                project.s(),
+                "--out",
+                thermal.s(),
+                flag,
+                output.s(),
+            ]);
+            assert!(err.contains("GFRP mechanical checks"), "{path}: {err}");
+            assert_eq!(
+                std::fs::read_to_string(&thermal.0).unwrap(),
+                "existing thermal"
+            );
+            assert_eq!(
+                std::fs::read_to_string(&output.0).unwrap(),
+                "existing mechanical"
+            );
+        }
+    }
+}
+
+#[test]
+fn upgrading_v2_steel_keeps_mechanical_csv_and_trace_identical() {
+    let run = |name, json| {
+        let input = write_project(name, json);
+        let csv = tmp("steel.csv");
+        let trace = tmp("steel.trace");
+        let result = calcina(&[
+            "--project",
+            input.s(),
+            "--cell",
+            "40",
+            "--check",
+            csv.s(),
+            "--trace",
+            trace.s(),
+        ]);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        (
+            std::fs::read(&csv.0).unwrap(),
+            std::fs::read(&trace.0).unwrap(),
+        )
+    };
+    let v3 = Project::from_json(REINFORCED).unwrap().to_json();
+    assert_eq!(run("steel_v2", REINFORCED), run("steel_v3", &v3));
+}
 
 #[test]
 fn separate_minute_csv_and_selected_trace_match_core() {

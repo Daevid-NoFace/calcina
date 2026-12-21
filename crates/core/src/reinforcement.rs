@@ -1,9 +1,11 @@
-//! Project v2 input and layout for conventional steel reinforcement.
+//! Project input and layout for steel and GFRP reinforcement.
 
 use crate::project::Shape;
 use crate::section::{Edge, SLAB_STRIP, Section, Template};
 use crate::standards::ec2_2004::{Aggregate, SteelType};
-use serde::{Deserialize, Serialize};
+use crate::standards::frp::FrpModel;
+use serde::de::{IntoDeserializer, MapAccess, Visitor, value::MapAccessDeserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::fmt;
 
 const MM: f64 = 0.001;
@@ -79,10 +81,85 @@ impl Actions {
     }
 }
 
+/// Material of one longitudinal row or a set of stirrups.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ReinforcementMaterial {
+    /// Steel uses the project's [`Materials`]. The empty struct rejects extra properties.
+    Steel {},
+    /// Glass fibre reinforced polymer with properties at 20 °C.
+    Gfrp {
+        /// Tensile strength [MPa].
+        f_fu_mpa: f64,
+        /// Tensile elastic modulus [MPa].
+        e_f_mpa: f64,
+        /// Glass transition temperature [°C], when known.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        t_g_c: Option<f64>,
+        /// Temperature reduction law. Defaults to Bisby.
+        #[serde(default, deserialize_with = "model_name")]
+        model: FrpModel,
+    },
+}
+
+// Serde also accepts enum values as positional arrays, e.g. ["steel"].
+// Require a JSON object and pass its entries through without losing duplicate keys.
+fn material_object<'de, D: Deserializer<'de>>(d: D) -> Result<ReinforcementMaterial, D::Error> {
+    struct Object;
+
+    impl<'de> Visitor<'de> for Object {
+        type Value = ReinforcementMaterial;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a material object with a type field")
+        }
+
+        fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
+            ReinforcementMaterial::deserialize(MapAccessDeserializer::new(map))
+        }
+    }
+
+    d.deserialize_map(Object)
+}
+
+// Only string names are valid in project files, including for unit variants.
+fn model_name<'de, D: Deserializer<'de>>(d: D) -> Result<FrpModel, D::Error> {
+    FrpModel::deserialize(String::deserialize(d)?.into_deserializer())
+}
+
+impl ReinforcementMaterial {
+    fn validate(self, path: impl Fn() -> String) -> Result<(), MechanicalInputError> {
+        if let Self::Gfrp {
+            f_fu_mpa,
+            e_f_mpa,
+            t_g_c,
+            ..
+        } = self
+        {
+            for (field, valid) in [
+                ("f_fu_mpa", positive(f_fu_mpa)),
+                ("e_f_mpa", positive(e_f_mpa)),
+                ("t_g_c", t_g_c.is_none_or(f64::is_finite)),
+            ] {
+                if !valid {
+                    return Err(MechanicalInputError::new(
+                        format!("{}.material.{field}", path()),
+                        InputErrorKind::InvalidValue,
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// One row of longitudinal bars.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BarRow {
+    /// Material shared by all bars in this row.
+    #[serde(deserialize_with = "material_object")]
+    pub material: ReinforcementMaterial,
     /// Number of bars.
     pub n: u32,
     /// Bar diameter [mm].
@@ -95,6 +172,9 @@ pub struct BarRow {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stirrups {
+    /// Material shared by the stirrups.
+    #[serde(deserialize_with = "material_object")]
+    pub material: ReinforcementMaterial,
     /// Stirrup diameter [mm].
     pub diameter_mm: f64,
     /// Longitudinal spacing [mm].
@@ -108,11 +188,11 @@ pub struct Stirrups {
     pub theta_deg: f64,
 }
 
-fn default_theta_deg() -> f64 {
+pub(crate) fn default_theta_deg() -> f64 {
     45.0
 }
 
-/// Longitudinal and transverse steel as stored in the project file.
+/// Longitudinal and transverse reinforcement as stored in the project file.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Reinforcement {
@@ -130,6 +210,8 @@ pub struct Reinforcement {
 /// A longitudinal bar in the mechanical section coordinate system.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bar {
+    /// Material inherited from the parent row.
+    pub material: ReinforcementMaterial,
     /// Cross-section centre coordinates [m].
     pub xy: [f64; 2],
     /// Diameter [m].
@@ -203,6 +285,7 @@ fn check(path: impl Into<String>, valid: bool) -> Result<(), MechanicalInputErro
 
 /// Validated row geometry [m], kept compact so validation does not allocate per bar.
 pub(crate) struct PlacedRow {
+    material: ReinforcementMaterial,
     first: f64,
     last: f64,
     y: f64,
@@ -217,6 +300,7 @@ impl PlacedRow {
             let k = f64::from(i) / f64::from((self.n - 1).max(1));
             let x = self.first + k * (self.last - self.first);
             Bar {
+                material: self.material,
                 xy: [x, self.y],
                 diameter: self.diameter,
                 thermal_xy: [if self.slab { SLAB_STRIP / 2.0 } else { x }, self.y],
@@ -231,6 +315,16 @@ fn clear_spacing(diameter: f64, aggregate_mm: f64) -> f64 {
 }
 
 impl Reinforcement {
+    /// Whether a row or the stirrups require GFRP mechanics.
+    pub(crate) fn has_gfrp(&self) -> bool {
+        self.bottom
+            .iter()
+            .chain(&self.top)
+            .map(|row| row.material)
+            .chain(self.stirrups.map(|s| s.material))
+            .any(|m| matches!(m, ReinforcementMaterial::Gfrp { .. }))
+    }
+
     pub(crate) fn layout(
         &self,
         shape: Shape,
@@ -264,6 +358,7 @@ impl Reinforcement {
             _ => (width, width, width),
         };
         if let Some(s) = self.stirrups {
+            s.material.validate(|| "reinforcement.stirrups".into())?;
             check(
                 "reinforcement.stirrups.diameter_mm",
                 positive(s.diameter_mm),
@@ -295,6 +390,7 @@ impl Reinforcement {
         {
             for (i, spec) in specs.iter().enumerate() {
                 let path = || format!("reinforcement.{face}[{i}]");
+                spec.material.validate(path)?;
                 // Format the field path only when reporting an error.
                 for (field, valid) in [
                     ("n", spec.n > 0),
@@ -315,6 +411,7 @@ impl Reinforcement {
                     useful_width / 2.0 - a
                 };
                 let row = PlacedRow {
+                    material: spec.material,
                     first: width / 2.0 - half_span,
                     last: width / 2.0 + half_span,
                     y: if face == "bottom" { a } else { height - a },
@@ -392,6 +489,7 @@ mod tests {
 
     fn row(n: u32, a_mm: f64) -> BarRow {
         BarRow {
+            material: ReinforcementMaterial::Steel {},
             n,
             a_mm,
             diameter_mm: 16.0,

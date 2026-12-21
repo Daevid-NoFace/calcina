@@ -28,6 +28,12 @@ const MAX_NODES: usize = 40_401;
 /// Allowed fire duration [min].
 const DURATION_RANGE: std::ops::RangeInclusive<u32> = 15..=240;
 
+// The web editor writes v2 and always uses ISO 834. Reject newer files before
+// migration so reopening and saving cannot discard the fire or bar materials.
+fn web_project(input: &str) -> Result<Project, ProjectError> {
+    Project::from_json_up_to(input, 2)
+}
+
 /// A validation failure: a stable code and params for the UI, plus the English text.
 struct Fail {
     code: &'static str,
@@ -251,7 +257,7 @@ pub fn inspect_project(project_json: &str, with_mesh: bool) -> Inspection {
         mesh_nodes: vec![],
         mesh_triangles: vec![],
     };
-    let project = match Project::from_json(project_json) {
+    let project = match web_project(project_json) {
         Ok(p) => p,
         Err(e) => return failed(out, project_fail(e)),
     };
@@ -325,7 +331,7 @@ pub struct Simulation {
 
 impl Simulation {
     fn thermal_match(&self, input: &str) -> Result<Option<Project>, String> {
-        let project = Project::from_json(input).map_err(|e| project_fail(e).msg)?;
+        let project = web_project(input).map_err(|e| project_fail(e).msg)?;
         let section = check(&project).map_err(|f| f.msg)?;
         Ok((self.minutes == project.duration_min as usize
             && self.fire == project.fire
@@ -505,7 +511,7 @@ fn min_y_on_axis(segs: &[[[f64; 2]; 2]], xm: f64) -> Option<f64> {
 
 /// Runs the simulation of a project JSON (plain Rust; [`simulate`] wraps it for JS).
 ///
-/// The project is parsed with `Project::from_json` and meshed with cells of ≈10 mm
+/// The web editor accepts v1 and v2 projects, meshed with cells of ≈10 mm
 /// ([`CELL`]); EN 1992-1-2 concrete (u = 1.5 %, 2300 kg/m³ at 20 °C, lower-limit
 /// conductivity), initial 20 °C. Fire edges: ISO 834 with h = 25 W/(m²·K) and ε = 0.7;
 /// ambient edges: 20 °C with h = 4 W/(m²·K) and ε = 0.7 (convection plus radiation,
@@ -517,14 +523,14 @@ fn min_y_on_axis(segs: &[[[f64; 2]; 2]], xm: f64) -> Option<f64> {
 /// the crossings of the axis). It is NaN when no fire edge lies on y = 0 or the
 /// isotherm does not cross the axis.
 pub fn run(project_json: &str) -> Result<Simulation, String> {
-    let project = Project::from_json(project_json).map_err(|e| project_fail(e).msg)?;
+    let project = web_project(project_json).map_err(|e| project_fail(e).msg)?;
     let section = check(&project).map_err(|f| f.msg)?;
     let duration_min = project.duration_min;
     let mesh = mesh_checked(&section).map_err(|f| f.msg)?;
     check_nodes(&mesh).map_err(|f| f.msg)?;
     let edges = section.edges();
     let (w, _) = bbox(&section);
-    let bcs = section.boundaries();
+    let bcs = section.boundaries_for(project.fire.gas());
     // Fire on the y = 0 face: the only case where "depth from y = 0" means anything.
     let bottom_fire = (0..edges.len()).any(|i| {
         let (a, b) = (edges[i], edges[(i + 1) % edges.len()]);
@@ -607,6 +613,20 @@ mod tests {
 
     fn n_nodes(s: &Simulation) -> usize {
         s.mesh.nodes.len()
+    }
+
+    #[test]
+    fn editor_rejects_v3_before_opening_solving_or_reusing_results() {
+        let hybrid = include_str!("../../../docs/examples/hybrid-astm.json");
+        assert_eq!(
+            inspect_project(hybrid, false).error_code,
+            "unsupported_version"
+        );
+        assert!(matches!(run(hybrid), Err(e) if e.contains("unsupported project version 3")));
+        let legacy = rect_json(300.0, 500.0, BEAM, 15);
+        let simulation = run(&legacy).unwrap();
+        let upgraded = Project::from_json(&legacy).unwrap().to_json();
+        assert!(simulation.thermal_match(&upgraded).is_err());
     }
 
     #[test]

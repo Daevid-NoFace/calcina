@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M4.4 (`PYRO-38`), project JSON v3.
+**Current step:** M4.5 (`PYRO-39`), elastic-brittle bars in the equilibrium engine.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -561,7 +561,7 @@ planning session of 2026-12-18:
   and modulus separately at 20 °C (default). Use Saafi (2002) with the
   thesis Tables 4–5 cold endpoint for comparisons and legacy tests.
 - **Reinforcement:** material per bar row (`steel` or `gfrp`), so hybrid
-  sections are allowed. GFRP rows carry f_fu, E_f, T_g and the model. GFRP
+  sections are allowed. GFRP rows carry f_fu, E_f, optional T_g and the model. GFRP
   stirrups with the bend-strength reduction of ACI 440.11-22. Bar and stirrup
   temperatures as in M3 (interpolated at the centre or at point P).
 - **Anchorage / T_g:** warn independently when either GFRP end reaches
@@ -588,9 +588,12 @@ planning session of 2026-12-18:
 3. [x] **ASTM E119 fire** (`PYRO-37`). Checked all 61 tabulated points,
    linear interpolation and the 8 h plateau. ISO 834 stayed byte-identical
    on the Annex A beam (all 240 steps, nodal maxima and minute CSV).
-   ASTM is available in memory. Files v1 and v2 remain ISO-only until v3.
-4. [ ] **Project v3** (`PYRO-38`). Material per row, GFRP properties, GFRP
-   stirrups, ASTM E119; v1/v2 read; CLI reads v3.
+   Files v1 and v2 remain ISO-only.
+4. [x] **[Project v3](examples/hybrid-astm.json)** (`PYRO-38`). Explicit steel
+   or GFRP per row and stirrup. The CLI reads v1–v3 and solves ISO 834 or
+   ASTM E119. V2 steel CSV and trace survive migration byte for byte.
+   GFRP projects are thermal-only until the mechanical methods land.
+   The editor stays on v1/v2 until it can preserve v3 inputs.
 5. [ ] **Elastic-brittle bars in the equilibrium engine** (`PYRO-39`).
    Generalize `SteelBar` to a bar law; handle FRP-rupture-controlled
    sections (concrete strain below ε_cu). Check: hand calculations for

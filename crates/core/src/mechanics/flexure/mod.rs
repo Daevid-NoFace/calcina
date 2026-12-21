@@ -35,6 +35,8 @@ const NARROWING_FACTOR: f64 = 0.9;
 pub enum InputError {
     /// The project is invalid.
     Project(ProjectError),
+    /// The current resistance methods apply to steel reinforcement only.
+    UnsupportedGfrp,
     /// A valid project bar could not be located on the supplied thermal mesh.
     BarOutsideMesh {
         /// Zero-based index in the project's bar order.
@@ -64,6 +66,9 @@ impl fmt::Display for InputError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Project(e) => write!(f, "{e}"),
+            Self::UnsupportedGfrp => f.write_str(
+                "GFRP mechanical checks are not yet supported. Thermal analysis remains available.",
+            ),
             Self::BarOutsideMesh { bar } => write!(f, "bar {bar} is outside the thermal mesh"),
             Self::SlabCentreOutsideMesh => {
                 f.write_str("slab centreline is outside the thermal mesh")
@@ -160,6 +165,9 @@ impl<'mesh> Flexure<'mesh> {
             return Err(InputError::Project(ProjectError::InvalidDuration));
         }
         let section = project.section().map_err(InputError::Project)?;
+        if project.reinforcement.as_ref().is_some_and(|r| r.has_gfrp()) {
+            return Err(InputError::UnsupportedGfrp);
+        }
         let is_slab = matches!(project.section, Shape::Slab { .. });
         let slab_lateral_exposure = is_slab
             && section

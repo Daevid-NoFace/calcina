@@ -140,14 +140,16 @@ temperature benchmark for T or I sections.
 ## Limitations
 
 - Educational use only. Calcina does not certify fire resistance.
-- Steel reinforcement, concrete grades C20/25 to C50/60 and orthogonal
-  section templates only. FRP, columns and torsion are outside v0.3.0.
+- Mechanical checks support steel reinforcement, concrete grades C20/25
+  to C50/60 and orthogonal section templates. The CLI accepts GFRP and
+  hybrid projects for thermal analysis only. Columns and torsion are outside scope.
 - The zone method samples one profile per exposed edge. Review results
   near re-entrant corners where temperatures vary along the edge.
 - Web app: at most 40 401 mesh nodes (a 2 × 2 m rectangle at 10 mm cells).
-- ISO 834 fire only, no cooling phase.
+- The web app uses ISO 834. CLI project files can also select ASTM E119.
+  Neither curve has a cooling phase.
 - Bars take the interpolated concrete temperature at their centres.
-  The thermal mesh does not model heat conduction through steel.
+  The thermal mesh does not model heat conduction through reinforcement.
 - Spalling is not modelled (the UI shows a warning only).
 
 ## Run the web app
@@ -173,33 +175,60 @@ Lengths in mm, ISO 834 fire on the listed faces, unlisted faces at 20 °C
 (`--adiabatic` for symmetry planes). Output: CSV of temperature and running
 maximum per node (or per `--points "x,y;x,y"`) every `--every` minutes. See `--help`.
 
-Any section from a project file (the same JSON the web app saves):
+Run a section from a project file, including files saved by the web app.
 
 ```sh
 cargo run --release -p calcina-cli -- --project docs/examples/tee.json --out tee.csv
 ```
 
-The project file (`"version": 2`) holds the template and its dimensions in mm,
-an optional exposure per edge, the fire (`"iso834"`) and the duration in
-minutes. The CLI and web app also read version 1 thermal projects. See
-[docs/examples/](docs/examples/).
+### Project files
 
-Version 2 accepts optional `reinforcement`, `materials` and `actions` objects.
+Every file specifies a template with dimensions in mm, a fire curve and
+duration in minutes. Edge exposures are optional. The CLI reads all three
+versions. The web editor opens v1 and v2 and saves v2. It rejects v3 to
+preserve the original curve and reinforcement data.
+
+| Version | Fire | Reinforcement |
+| --- | --- | --- |
+| [1](docs/examples/tee.json) | `iso834` | Thermal only, no reinforcement |
+| [2](docs/examples/reinforced.json) | `iso834` | Steel implicit in every row and stirrup |
+| [3](docs/examples/hybrid-astm.json) | `iso834` or `astm_e119` | Explicit `material` on each row and on `stirrups` |
+
+Versions 2 and 3 accept optional `reinforcement`, `materials` and `actions` objects.
 For example, the following fields describe a bottom row of three 16 mm bars
 with a 35 mm axis distance, C30/37 concrete and a 60 kN·m sagging design moment.
-Mechanical inputs are validated on load.
+This example uses v3. To represent the same steel row in v2, omit `material`.
 
 ```json
 {
-  "reinforcement": { "bottom": [{ "n": 3, "diameter_mm": 16, "a_mm": 35 }] },
+  "reinforcement": { "bottom": [{ "n": 3, "diameter_mm": 16, "a_mm": 35, "material": { "type": "steel" } }] },
   "materials": { "f_ck_mpa": 30 },
   "actions": { "m_ed_fi_knm": 60 }
 }
 ```
 
+Steel uses the project-wide `materials.steel` and `materials.f_yk_mpa`.
+GFRP requires positive tensile strength `f_fu_mpa` and elastic modulus
+`e_f_mpa`, both in MPa. The [reduction model](docs/validation/frp/README.md)
+defaults to `"bisby"` and also accepts `"saafi"`. Omit `t_g_c` when the glass
+transition temperature in °C is unknown. The reader rejects unknown fields
+and GFRP properties on steel.
+
+The [hybrid example](docs/examples/hybrid-astm.json) uses illustrative GFRP
+properties for the bottom bars and stirrups, with steel top bars. Run it
+under ASTM E119 with the same heat-transfer coefficients as ISO 834.
+
+```sh
+cargo run --release -p calcina-cli -- --project docs/examples/hybrid-astm.json --out hybrid.csv
+```
+
+In Rust, `Project::from_json` upgrades older files in memory. Call
+`Project::section` to validate geometry and mechanical values.
+`Project::to_json` writes the upgraded project as v3.
+
 ### Report settings and sharing
 
-Version 2 also accepts an optional `report` object. Files keep the identification
+Versions 2 and 3 also accept an optional `report` object. Files keep the identification
 fields in plain text. Both the live URL and **Copy link** omit the entire
 `identity` object. Save the JSON file to retain these fields across reloads.
 Links still include the section, mechanical inputs and public report settings.
@@ -242,6 +271,8 @@ cargo run --release -p calcina-cli -- --project docs/examples/reinforced-120.jso
 ```
 
 Both mechanical options require `--project` and work independently.
+If any row or stirrup uses GFRP, requesting either option stops the run
+before any output file is opened. Omit both options to export temperatures.
 `--out` still selects the thermal CSV destination (stdout by default).
 `--every` and `--points` affect only the thermal CSV. Use distinct file paths.
 

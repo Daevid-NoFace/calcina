@@ -5,7 +5,7 @@ use std::{f64::consts::PI, fmt};
 use serde::Serialize;
 
 use super::geometry::{AreaMoments, ReducedSection};
-use crate::reinforcement::Bar;
+use crate::reinforcement::{Bar, ReinforcementMaterial};
 
 /// EN 1992-1-1:2004 §3.1.7 rectangular stress block depth factor for f_ck ≤ 50 MPa.
 pub(super) const LAMBDA: f64 = 0.8;
@@ -129,7 +129,8 @@ impl std::error::Error for EquilibriumError {}
 ///
 /// # Panics
 ///
-/// Panics for non-finite or negative material properties or invalid bar geometry.
+/// Panics for a non-steel bar, non-finite or negative material properties,
+/// or invalid bar geometry.
 pub fn solve(
     section: &ReducedSection,
     bars: &[SteelBar],
@@ -218,6 +219,10 @@ struct BarAtDepth {
 
 impl BarAtDepth {
     fn new(bar: &SteelBar, face_y: f64, inward: f64) -> Self {
+        assert!(
+            matches!(bar.bar.material, ReinforcementMaterial::Steel {}),
+            "SteelBar requires steel reinforcement"
+        );
         assert!(
             bar.bar.xy.iter().all(|v| v.is_finite()),
             "bar coordinates must be finite"
@@ -351,6 +356,7 @@ mod tests {
     fn bar(y: f64, diameter: f64) -> SteelBar {
         SteelBar {
             bar: Bar {
+                material: ReinforcementMaterial::Steel {},
                 xy: [0.15, y],
                 thermal_xy: [0.15, y],
                 diameter,
@@ -382,6 +388,19 @@ mod tests {
     fn cold_section() -> ReducedSection {
         let mesh = Mesh::rectangle(0.3, 0.5, 5, 7);
         ReducedSection::from_isotherm(&mesh, &vec![20.0; mesh.nodes.len()], 500.0)
+    }
+
+    #[test]
+    #[should_panic(expected = "SteelBar requires steel reinforcement")]
+    fn steel_law_rejects_a_gfrp_bar_even_when_constructed_directly() {
+        let mut input = bar(0.05, 0.016);
+        input.bar.material = ReinforcementMaterial::Gfrp {
+            f_fu_mpa: 900.0,
+            e_f_mpa: 48000.0,
+            t_g_c: None,
+            model: Default::default(),
+        };
+        let _ = solve(&cold_section(), &[input], 20e6, Bending::Sagging);
     }
 
     #[test]
