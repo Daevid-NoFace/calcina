@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M4.10 (`PYRO-44`), GFRP validation.
+**Current step:** M4.11 (`PYRO-45`), comparison core.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -626,10 +626,11 @@ planning session of 2026-12-18:
    (`PYRO-43`). Nine Rust tests cover all seven entries in SCBEAM's
    `CLAUDE.md`. The reference notes record Java outputs at `662eca5`,
    independent checks and differences between the two design methods.
-10. [ ] **Validation** (`PYRO-44`). Numerical comparisons for thesis flexure
-    (305×533, 8Ø16 GFRP, ASTM E119, 125.6 vs 129.5 kN·m at 70 min) and
-    Table 18 shear beams vs Saafi. Yu and Kodur predict 70 min for beam IV.
-    Use separate published tests from step 1 for experimental validation.
+10. [x] **[Validation](validation/frp/README.md#beam-comparisons)** (`PYRO-44`).
+    Calcina gives 123.92 kN·m vs 125.6 and 129.5 for the thesis beam at
+    70 min under ASTM E119. All 12 shear results exceed Table 18's Saafi column.
+    Separate checks compare 18 temperatures from two Abbasi and Hogg
+    furnace tests. The 70 min reference remains a prediction.
 11. [ ] **Comparison core** (`PYRO-45`). Variants, model swap and sweeps on
     one cached thermal result. Check: a sweep point equals the single run.
 12. [ ] **WASM and CLI** (`PYRO-46`). Check: core vs wasm and CLI results.

@@ -111,6 +111,18 @@ cover bending only.
 [Full mechanical validation report](docs/validation/ec2_mechanical/README.md)
 with sources, loads, mesh sensitivity and regression tolerances.
 
+### GFRP beam comparisons
+
+At 70 min under ASTM E119, Calcina gives 123.92 kN·m using the thesis
+inputs and Saafi reductions. The two numerical references are 125.6 and
+129.5 kN·m. For shear, Calcina exceeds the historical Saafi column on
+all 12 beams by an average of 9.08 kN under the assumed E119 exposure.
+
+The [GFRP validation report](docs/validation/frp/README.md#beam-comparisons)
+also compares 18 temperature readings from two furnace tests. The largest
+absolute differences are 46.65 °C for the bars and 58.73 °C for concrete.
+The experiments do not establish the failure time of the thesis beam.
+
 ### Thermal solver
 
 The transient 2D model uses linear triangles, lumped mass, backward Euler

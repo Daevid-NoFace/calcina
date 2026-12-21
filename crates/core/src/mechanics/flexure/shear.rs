@@ -2,6 +2,8 @@
 //! point P from their own ultimate bending equilibrium.
 
 mod aci;
+#[cfg(test)]
+mod thesis;
 
 use super::{
     Bending, EquilibriumError, Flexure, Frame, Mesh, Method, Project, SLAB_STRIP,

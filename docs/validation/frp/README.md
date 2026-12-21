@@ -3,8 +3,8 @@
 PYRO-35, 2026-12-21. This review covers internally reinforced concrete beams
 and one-way slabs. The main distinction for validation is that **the 70 min
 result for the 305 × 533 mm beam is a prediction**. The original paper gives
-no measured time for that beam. Use the furnace tests below for experimental
-comparisons.
+no measured time for that beam. The [beam comparisons](#beam-comparisons)
+use independent furnace tests for temperatures.
 
 ## ACI CODE-440.11-22 — ambient section resistance
 
@@ -387,7 +387,7 @@ geometry and interpolation was 8.89e-16, with a regression bound of 1.12e-15.
 On the [ASTM E119 integration run](../../../crates/core/tests/aci_flexure.rs)
 above, adding 75 kN shear demand gives a shear crossing at 33.350 min
 and 27.836 kN at minute 60. This is an illustrative numerical check.
-Furnace comparisons belong to PYRO-44.
+See the [furnace measurements](#furnace-measurements) for the thermal checks.
 
 ## Anchorage temperature — PYRO-42
 
@@ -527,16 +527,35 @@ explain the transformed section, leg forces and units.
 The peak relative error against unrounded independent values was
 1.308e-9 in case 1a. The suite sets a group limit of 1.64e-9.
 
-## Validation candidates — PYRO-44
+## Beam comparisons
 
-The search covered the names in PYRO-35 and followed references from the
-thesis and [Rosa et al., Table 3](https://doi.org/10.1061/JCCOF2.CCENG-4268).
-Criteria were internal GFRP reinforcement, heating under load and enough
-detail to distinguish a measured outcome from a model prediction.
+PYRO-44 compares nominal section capacities against earlier calculations
+and temperatures against two furnace tests. All differences below are
+Calcina minus reference. A passing test bounds changes in these results.
+The thresholds are regression limits, with no implied design accuracy or
+certified fire rating.
 
-### Thesis comparisons
+Run from the repository root. Add `--include-ignored` after `--` to include
+the slower mesh and time refinement checks.
 
-The thesis, §3.2.1, Table 16 and Fig. 26 (pp. 42–43), and the EXCO poster
+```sh
+cargo test -p calcina-core --lib shear::thesis -- --nocapture
+cargo test -p calcina-core --test abbasi_hogg -- --nocapture
+```
+
+The [thermal solver](../../thermal-solver.md) starts at 20 °C. All beams
+use fire on the soffit and both sides, ambient air at the top, emissivity
+0.7, and convection coefficients of 25 and 4 W/(m²·K), respectively.
+The concrete uses EC2 lower conductivity, density 2300 kg/m³ at 20 °C and
+1.5% moisture. These are Calcina defaults. The original SuperTempCalc
+fields are unavailable. The nominal mesh spacing is 10 mm with a 30 s
+step. Halving the spacing and quartering the step to 7.5 s reduces both
+the spatial and backward Euler time errors together.
+
+### Thesis flexure
+
+The 2021 CUJAE thesis, §3.2.1, Table 16 and Fig. 26 (pp. 42–43), and the
+[EXCO poster](https://exco.webs.upv.es/exco22/46-PosterEXCO22.pdf)
 point to the same beam geometry. [Yu and Kodur, SiF 2012, pp. 785–794](https://www.structuresinfire.com/corpo/conferences/sif12.pdf#page=807)
 separate their validation beams I–II from numerical cases III–V. Table 1
 and §5.1 identify IV as the GFRP case despite swapped labels in §5.2.
@@ -549,29 +568,171 @@ and §5.1 identify IV as the GFRP case despite swapped labels in §5.2.
 | Fire | ASTM E119 | ASTM E119 on three sides |
 | Outcome | At 70 min, 125.6 kN·m reference vs 129.5 kN·m calculated | 70 min predicted, measured entry blank. Fig. 6b gives a curve, without the exact 125.6 value. |
 
-Preserve separate inputs. In the paper, Table 1 gives 6.01 m span and
+The [Rust tests](../../../crates/core/src/mechanics/flexure/shear/thesis.rs)
+use the thesis properties and no compression reinforcement. They borrow
+the geometry from [Fig. 5b](https://www.structuresinfire.com/corpo/conferences/sif12.pdf#page=808).
+With the origin at the bottom left, each row has centres at x = 58, 121,
+184 and 247 mm. The axes are 58 and 109 mm above the soffit. The drawing
+labels the GFRP as #6 while the thesis and paper text specify Ø16.
+The fixture uses the dimensioned axes directly and adds no further cover.
+Since project v3 also uses each row's depth as its side inset, the test
+places the second row in the prepared section and recomputes its thermal
+interpolation weights. This leaves the file format unchanged.
+
+| Model at 70 min | 10 mm [kN·m] | 5 mm [kN·m] | 10 mm vs 125.6 [kN·m] | 10 mm vs 129.5 [kN·m] |
+| --- | ---: | ---: | ---: | ---: |
+| Saafi with thesis cold endpoint | 123.921 | 124.405 | −1.679 (−1.34%) | −5.579 (−4.31%) |
+| Bisby sensitivity | 237.732 | 238.370 | +112.132 | +108.232 |
+
+The bottom row reaches about 351 °C at the corners and 228 °C inside.
+The upper row reaches 235 and 88 °C respectively. Changing only the
+reduction law on that same field changes capacity by 113.81 kN·m.
+The Saafi checks bound the two absolute differences at 2.10 and 6.98 kN·m.
+The numerical limits of 0.61 and 0.80 kN·m for the two laws come from
+the 0.484 and 0.638 kN·m changes on refinement.
+
+These are fixed-time comparisons. In the paper, Table 1 gives 6.01 m span and
 27 kN/m, while Fig. 5 shows 6100 mm and the text describes a 50% load
-ratio with 264 kN·m cold capacity. Resolve the load and bar coordinates
-before asserting a time to failure. The cited GangaRao and Vijay (1997)
+ratio with 264 kN·m cold capacity. The load ambiguity precludes a unique
+failure-time comparison. The cited GangaRao and Vijay (1997)
 reference could not be tied to a furnace record. Yu and Kodur [22] cite
 a 2007 design book by GangaRao, Taly and Vijay. The thesis Table 16
 caption's [48] points to a software book.
 
-For shear, thesis §3.2.2, Tables 17–18 (pp. 44–45) compare two calculations
-for 12 assumed beams (25 MPa concrete, 800 MPa GFRP, 50 GPa modulus).
-Rows 1–6 use 45 min, 7–9 use 60 min and 10–12 use 70 min. Preserve both
-columns, especially beam 10 (11.88 vs 27.45 kN). These are regression
-targets for the legacy methods. The original thermal histories are missing.
+### Thesis shear
 
-### Published tests
+The [shear fixture](thesis-shear.json) transcribes Tables 17–18 in §3.2.2 (pp. 44–45).
+Section dimensions are width and height. Links are diameter and spacing.
+Both historical columns are calculations. “EC-2” is the thesis label for
+its implementation. “Saafi” is the historical comparison method. Calcina
+uses the [ACI shear calculation](#one-way-shear-on-the-reduced-section)
+with the Saafi **material law** in both fire scenarios.
+
+All beams use 25 MPa concrete and GFRP with 800 MPa strength and 50 GPa
+modulus in both directions. The reconstruction assumes the following.
+
+- Use 800 MPa as the design input. For two vertical legs assume a design
+  bend strength of 360 MPa from SCBEAM's 0.45 ratio. Apply the hot bend
+  and strain limits at each P. The thesis gives no bend strength.
+- Measure clear cover to the outside of the link. Place one row at cover
+  plus link diameter plus the outer bar radius. Assume two outer Ø20s and
+  a central Ø16 on the same axis for beam 6. The test changes the central
+  diameter after layout since v3 accepts one diameter per row.
+- Use a positive moment only to select bottom tension. No shear demand or
+  anchorage temperatures are inferred. Use ASTM E119 as in Table 16 and
+  repeat with ISO 834 because Table 17 leaves the curve unspecified.
+
+All values after the time column are in kN. Δ uses the 10 mm E119 result.
+
+| Beam | min | EC-2 | Saafi | E119 | Δ EC-2 | Δ Saafi | ISO 834 | E119, 5 mm |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 45 | 24.19 | 25.56 | 30.09 | +5.90 | +4.53 | 29.33 | 30.81 |
+| 2 | 45 | 25.63 | 27.09 | 35.23 | +9.60 | +8.14 | 34.51 | 35.90 |
+| 3 | 45 | 40.12 | 42.41 | 47.04 | +6.92 | +4.63 | 46.05 | 50.03 |
+| 4 | 45 | 38.54 | 40.66 | 45.17 | +6.63 | +4.51 | 44.24 | 45.94 |
+| 5 | 45 | 36.58 | 38.53 | 42.83 | +6.25 | +4.30 | 41.99 | 43.53 |
+| 6 | 45 | 53.72 | 57.15 | 64.05 | +10.33 | +6.90 | 58.04 | 65.18 |
+| 7 | 60 | 16.72 | 21.24 | 31.63 | +14.91 | +10.39 | 29.63 | 32.78 |
+| 8 | 60 | 19.46 | 24.47 | 34.03 | +14.57 | +9.56 | 32.06 | 35.07 |
+| 9 | 60 | 24.53 | 27.48 | 35.94 | +11.41 | +8.46 | 34.10 | 36.99 |
+| 10 | 70 | 11.88 | 27.45 | 41.90 | +30.02 | +14.45 | 41.64 | 41.93 |
+| 11 | 70 | 50.82 | 56.95 | 73.51 | +22.69 | +16.56 | 71.65 | 74.48 |
+| 12 | 70 | 79.29 | 83.01 | 99.57 | +20.28 | +16.56 | 98.24 | 100.30 |
+
+Calcina exceeds both historical columns in every case. The mean absolute
+differences from EC-2 and Saafi are 13.29 and 9.08 kN under E119, and
+11.67 and 7.46 kN under ISO 834. The largest relative gap to Saafi under
+E119 is +52.6% for beam 10. Changing the fire alone leaves substantial
+differences. The original nodal fields would be needed to isolate thermal
+and mechanical contributions.
+
+- Beam 3 changes by +2.99 kN on refinement. P drops from about 301.5
+  to 298.4 °C. The legs then meet the hot minimum and λ_s changes from
+  0.9098 to 1. The other rows change by at most 1.143 kN.
+- Beam 6 crosses the same minimum when switching fire curves. P rises
+  from about 298.3 to 301.7 °C and λ_s drops from 1 to 0.8439.
+- Beam 10 reaches 416.59 and 416.52 °C at P under E119. Saafi gives
+  zero leg strength. All 41.90 kN come from the concrete contribution.
+
+The tests bound peak historical differences at about 1.25 times the
+observed maxima and check each reported 10 mm result within 0.006 kN
+(largest rounding difference 0.00478 kN). The E119 refinement limits are
+3.74 kN for beam 3 and 1.43 kN for the other rows.
+
+### Furnace measurements
+
+[Abbasi and Hogg (2006)](https://doi.org/10.1016/j.compositesa.2005.05.029)
+tested two 350 × 400 mm beams with a 4.25 m clear span, 40 kN applied at
+four points and a BS 476 Part 20 furnace on three sides. Their longitudinal
+GFRP products differ. Beam 1 had GFRP stirrups and beam 2 had steel.
+The [integration test](../../../crates/core/tests/abbasi_hogg.rs) uses
+ISO 834 as a proxy for the furnace gas history. Both beams share one
+temperature field since this solver ignores reinforcement in heat transfer.
+
+The authors classified the increase in deflection as failure at 128 min
+for beam 1 and 94 min for beam 2 (Fig. 7 and Table 6). Heating continued to
+143 and 104 min respectively. The [digitized data](abbasi-hogg.json) stop
+at the last 15 min interval before failure. The reported end-of-heating
+averages differ from the maxima in Fig. 11. The tests omit those averages,
+the separate 120 min entry for beam II in Yu and Kodur and the stirrup
+averages in Fig. 12, which do not measure point P.
+
+#### Reproducing the readings
+
+Use the [full paper, p. 1148](https://www.barton.com.ar/assets/pdf/normas/ensayoFuego.pdf#page=7).
+The axes below use the PDF's own coordinates in points, origin at the
+bottom left of the 595 × 794 pt page. Read the vector paths, interpolate
+linearly between adjacent vertices or across dash gaps, then round to
+the nearest 5 °C. A missing reading is `null`.
+
+- Fig. 10 shows beam 1 at 80 mm from the bottom. Read each curve at
+  mid-width (x ≈ 183.5 pt). Convert y = 130.296–270.108 pt to 0–1200 °C.
+  The sensor is at (175, 80) mm in the model. The paper describes
+  position B at mid-span in §5 and averaged readings in the caption.
+- Fig. 11 shows the maximum instrumented bar temperature. Map
+  x = 352.620–536.191 pt to 0–165 min and y = 252.168–342.444 pt to
+  0–600 °C. Read the solid line for beam 1 and the centres of the dashes
+  for beam 2. Half the solid stroke spans about 4.7 °C. This is a scale
+  for reading uncertainty, separate from thermocouple and placement errors.
+- Reconstruct the x, y and z sensors in Figs. 1b and 5 at horizontal
+  coordinates 75, 175 and 275 mm. Assume five symmetrically spaced
+  bottom bars at 50 mm pitch with centres 400 − 325 = 75 mm above the
+  soffit. Using the effective depth for the individual centres is an
+  approximation. Sample the maximum of these three points. A single
+  section cannot resolve differences between longitudinal stations.
+
+| Time [min] | Concrete 1 [°C] | Calcina concrete [°C] | Bars 1 [°C] | Bars 2 [°C] | Calcina bars [°C] |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 15 | — | 22.97 | 75 | 30 | 29.19 |
+| 30 | 80 | 43.01 | 100 | 100 | 74.35 |
+| 45 | — | 72.78 | 165 | 160 | 127.96 |
+| 60 | 100 | 103.62 | 230 | 205 | 191.74 |
+| 75 | — | 136.06 | 275 | 230 | 252.57 |
+| 90 | 115 | 170.62 | 310 | 260 | 306.65 |
+| 105 | — | 205.28 | 355 | — | 355.23 |
+| 120 | 180 | 238.73 | 400 | — | 399.31 |
+
+| Series | Samples | Mean absolute difference [°C] | Largest signed difference by magnitude [°C] | Mean / peak regression limits [°C] |
+| --- | ---: | ---: | ---: | ---: |
+| Beam 1 concrete | 4 | 38.74 | +58.73 at 120 min | 48.5 / 73.5 |
+| Beam 1 bars | 8 | 21.68 | −45.81 at 15 min | 27.1 / 57.3 |
+| Beam 2 bars | 6 | 23.50 | +46.65 at 90 min | 29.4 / 58.4 |
+
+Refinement changes the concrete and bar samples by at most 1.03 and
+3.61 °C respectively. This is small relative to the peak discrepancies.
+The authors report cracking and spalling. Neither is represented in the
+thermal model. The comparison does not establish a mechanical failure
+time or a common experimental tolerance for the two products.
+
+### Other published tests
+
+The PYRO-35 review followed references from the thesis and
+[Rosa et al., Table 3](https://doi.org/10.1061/JCCOF2.CCENG-4268).
+Criteria were internal GFRP reinforcement, heating under load and enough
+detail to distinguish a measured outcome from a model prediction.
 
 | Source | Evidence and use |
 | --- | --- |
-| [Abbasi and Hogg (2006)](https://doi.org/10.1016/j.compositesa.2005.05.029), [full text](https://www.barton.com.ar/assets/pdf/normas/ensayoFuego.pdf) | First candidate for thermal comparison. 350 × 400 mm, d = 325 mm, 4.25 m supported span, 40 kN applied at four points, three faces under BS 476 Part 20. Figs. 10–12 give temperature histories. Fig. 7 reports 128 min for beam 1 (GFRP stirrups) and 94 min for beam 2 (steel stirrups). The products also differ. Deflection, cracking and spalling limit direct comparison with sectional failure. Keep the primary times separate from Yu and Kodur's 120 min entry for II. |
 | [Sadek et al. (2005)](https://research.uaeu.ac.ae/en/publications/fire-resistance-testing-of-concrete-beams-reinforced-by-gfrp-reba/) | Two GFRP beams and a steel control. Rosa et al. report ASTM E119 and 30–45 min. Obtain specimen details and reconcile load definitions before using individual times. |
 | [Nadjai et al. (2005)](https://pure.ulster.ac.uk/en/publications/fire-performance-of-concrete-beams-reinforced-with-frp-bars-3/) | The abstract describes numerical analysis using earlier experiments. Avoid counting these twice. |
 | [Rafi et al. (2011)](https://doi.org/10.1260/2040-2317.2.2.91) | Furnace series including GFRP. The authors use 500 °C bar temperature as a stopping criterion. Compare temperatures separately from loss of structural capacity. |
-
-No measured 70 min result was verified for beam IV. No furnace curve has
-been digitized here. Record exposure, section coordinates, uncertainty and
-the measured failure criterion before setting an experimental tolerance.
