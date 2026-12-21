@@ -62,7 +62,7 @@ export function ReportSettings({ report, update, available }: Settings & { avail
               onChange={e => update({ ...report, identity: { ...report.identity, [key]: e.target.value } })} />
           </label>
         })}
-        <button className="lab-button lab-primary">{d.done}</button>
+        <button type="submit" className="lab-button lab-primary">{d.done}</button>
       </form>
     </dialog>
   </div>

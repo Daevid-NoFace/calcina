@@ -8,7 +8,7 @@ export function toggleAnnex(report: Report, key: Report['annexes'][number]) {
   const remove = report.annexes.includes(key)
   return {
     ...report,
-    annexes: remove ? report.annexes.filter(a => a !== key) : [...report.annexes, key].sort(),
+    annexes: remove ? report.annexes.filter(a => a !== key) : [...report.annexes, key].sort((a, b) => a.localeCompare(b)),
     methods: !remove && key === 'F' && !report.methods.length ? [...methods] : report.methods,
   }
 }

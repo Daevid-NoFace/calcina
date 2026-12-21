@@ -59,7 +59,7 @@ function PinForm({ r, slab, add, first }: Pick<Props, 'r' | 'slab' | 'add'> & {
     <h3>{s.coordinates}</h3>
     <div>{!slab && field('X', x, setX)}{field('Y', y, setY)}</div>
     {error && <p role="alert" id={id}>{error === 'missing' ? s.missing : tee ? s.outside : t.pinOutside}</p>}
-    <button className="lab-button" disabled={!r}><Icon name="plus" size={16} />{t.pinAdd}</button>
+    <button type="submit" className="lab-button" disabled={!r}><Icon name="plus" size={16} />{t.pinAdd}</button>
   </form>
 }
 
