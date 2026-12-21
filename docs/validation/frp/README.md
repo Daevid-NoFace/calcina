@@ -1,0 +1,218 @@
+# GFRP in fire — sources and validation cases
+
+PYRO-35, 2026-12-21. This review covers internally reinforced concrete beams
+and one-way slabs. The main distinction for validation is that **the 70 min
+result for the 305 × 533 mm beam is a prediction**. The original paper gives
+no measured time for that beam. Use the furnace tests below for experimental
+comparisons.
+
+## ACI CODE-440.11-22 — ambient section resistance
+
+The maintainer supplied Chapter 22 in two unit systems. Use the **SI** half
+(PDF pp. 33–64, March 2023 printing, errata through 2025-01-14, ISBN
+978-1-64195-209-5). Printed pp. 155–168 correspond to PDF pp. 39–52.
+The first half uses inch-pound coefficients. The public
+[ACI preview](https://www.concrete.org/Portals/0/Files/PDF/Previews/440.11-22_preview.pdf)
+provides the chapter index, introduction and scope. The extract stays local.
+
+ACI's introduction limits use where a fire rating is required to approved
+alternatives (§1.10.1). R1.1.1 excludes mixed reinforcement. Calcina combines
+ambient nominal strength, the EC2 500 °C reduced section and temperature
+models for teaching. Unit fire factor φ = 1, steel/GFRP combinations and
+heating stirrups at point P are project assumptions. Keep them separate from
+the `aci_440_11.*` clause references in reports.
+
+### Verified in the SI extract
+
+Use MPa, mm and N in the expressions below. Convert at the boundary with
+the SI solver. A leading R identifies commentary.
+
+| Check | Source | Consequence for the calculation |
+| --- | --- | --- |
+| Nominal vs design | §22.1.3 | Chapter 21 supplies design factors. Compare nominal quantities for the cold reference. |
+| Equilibrium | §§22.2.1.1–2, 22.2.2.1–3, 22.3.1.1 | Linear strains, force equilibrium, concrete tension neglected, ultimate compression strain 0.003. Check each bar layer. |
+| Concrete block | §§22.2.2.4.1–3, Table 22.2.2.4.3 | Stress `0.85 f'c` over depth `β₁ c`. For 21–28 MPa use 0.85. Above 28 the sloping branch is `0.85 − 0.05 (f'c − 28)/7`. The top branch gives 0.65 from 55 MPa. See boundary issue below. |
+| Compression bars | §22.2.3.3 | Count the gross compressed concrete once. Add no separate GFRP force there. |
+| GFRP rupture | R22.3.1.1, pp. 157–159 | Below 0.003 the crushing block parameters do not describe the actual concrete stress distribution. For a singly reinforced rectangle, (a)–(b) give a conservative check using `c_bal = d ε_cu/(ε_cu + ε_fu)` and `M = A_f f_fu (d − β₁ c_bal/2)`. Keep this check distinct from a strain-dependent solution for multiple layers. |
+| One-way shear | §§22.5.1.1–3, 22.5.1.6, 22.5.3.1 | `V_n = V_c + V_f`. Check the separate web limit `V_u ≤ φ 0.2 f'c b_w d`. Limit the numerical value of `√f'c` in `V_c` to 8.3. |
+| Concrete shear | §22.5.5.1, Table 22.5.5.1, R22.5.5.1 | With zero axial load, `V_c = max(0.42 k_cr, 0.066) λ_s √f'c b_w d`. Use the cracked elastic neutral axis ratio in [0, 1]. For one tensile layer in a rectangle, `x = A_f E_f/(b_w d E_c)` and `k_cr = √(2x + x²) − x`. Recompute for other shapes by compatibility and equilibrium. |
+| Size effect | Table 22.5.5.1.3 | Below minimum shear reinforcement use `λ_s = min(1, √(2/(1 + 0.004 d)))` with `d` in mm. At or above the minimum use 1. |
+| Vertical GFRP legs | §§22.5.3.3, 22.5.8.1–2, 22.5.8.5.1, .3, .5 | `V_f = A_fv f_ft d/s` counts all effective legs per spacing. The stress limit depends on §20.2.2.6. |
+
+**Boundary issue for PYRO-40.** The printed SI table includes 55 MPa in
+both (b) and (c). The values are 0.657142857 and 0.65 respectively.
+Resolve that endpoint explicitly before testing it. The table starts at
+21 MPa. Avoid extrapolating to weaker concrete.
+
+### Still needed from the maintainer
+
+| Missing text | Dependency |
+| --- | --- |
+| §§20.2.1, 20.2.2.1–2 and applicable design properties in §20.2 | Qualification, tensile law, modulus and strength definitions. Distinguish design from guaranteed strength before applying any reduction. |
+| §20.2.2.6 and related bend provisions, §§25.3, 25.7 | Verify bend strength, limiting stress and detailing. R22.5.3.3 discusses the 0.005 strain limit but cannot supply the entire rule. |
+| §9.6.3.4 and §19.2 | Minimum transverse area for the size-effect branch and ambient concrete modulus for the transformed section. |
+| §§4.11, 20.5 and corresponding commentary, §25.4 | Check fire restrictions, protection, cover and development separately. No development-length verification follows from the temperature check below. |
+
+## GFRP material factors — PYRO-36
+
+Temperatures are in °C. Factors multiply the 20 °C tensile strength and
+elastic modulus. These are hot properties. The fits do not establish residual
+strength after cooling.
+
+### Bisby (default)
+
+[Firmo (2015), Eq. 2.5 and Table 2.2](https://coregroup.tecnico.ulisboa.pt/uploads/Theses/PhD_Joao_Firmo.pdf#page=51)
+and [Wafa (2022), Eq. 2-21 and Table 2-2](https://escholarship.org/content/qt9kc2j8nm/qt9kc2j8nm_noSplash_73ed4ac0c8a5a1afeaed09b652e36f20.pdf#page=51)
+agree on the GFRP coefficients. Wafa [13] cites Bisby's Queen's thesis
+(2003). The [Edinburgh catalogue](https://www.research.ed.ac.uk/en/publications/fire-behaviour-of-fibre-reinforced-polymer-frp-reinforced-or-conf/)
+dates the Canadian library publication to 2005. These two reproductions
+are the numerical sources. The original coefficient table was unavailable.
+
+For either property, the published fit is
+`r(T) = (1 + a)/2 − (1 − a)/2 · tanh(b (T − c))`.
+The table below includes the source's 10⁻³ multiplier in `b`.
+
+| Property | a [–] | b [1/°C] | c [°C] | Calculated r(20) | r(c) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Tensile strength | 0.10 | 0.00810 | 289.14 | 0.988645318 | 0.550 |
+| Elastic modulus | 0.05 | 0.00791 | 320.35 | 0.991863796 | 0.525 |
+
+**Calcina convention.** Divide each raw fit by its own `r(20)` for the
+fire calculation. This preserves the input properties at 20 °C. Check the
+raw fits independently. Their hot asymptotes are `a`, so the normalized
+limits are `a/r(20)`. The residual tails are empirical extrapolations.
+
+### Saafi and the SCBEAM convention
+
+[Saafi (2002), Composite Structures 58, pp. 11–20](https://doi.org/10.1016/S0263-8223(02)00045-4),
+p. 14, Eqs. 4–5 and adjacent GFRP branches, cross-checked against the
+[EXCO 2022 poster](https://exco.webs.upv.es/exco22/46-PosterEXCO22.pdf).
+The local 2021 CUJAE thesis by David Martínez González, printed p. 9
+(PDF p. 28), Tables 4–5, sets a different cold endpoint.
+
+| T [°C] | Published k_f | Calcina k_f (Table 4) | k_E (both, Table 5) |
+| --- | --- | --- | --- |
+| 0–20 | 1 − 0.0025 T | 1 | 1 |
+| (20, 100] | 1 − 0.0025 T | same as published | 1 |
+| (100, 300] | 1 − 0.0025 T | same as published | 1.25 − 0.0025 T |
+| (300, 400] | 1 − 0.0025 T | same as published | 2 − 0.005 T |
+| >400 | 0 | 0 | 0 |
+
+At 20 °C the paper gives 0.95 and the thesis gives 1. Keep the jump
+immediately above 20 °C. At 300 °C the factors are 0.25 and 0.5. At
+400 °C both vanish. A zero-stiffness bar contributes no force. Avoid
+computing a rupture strain as 0/0.
+
+### Numerical cross-check
+
+Compared the Rust factors every 0.1 °C from 0 to 1260 °C (12,601 samples).
+The independent calculation used decimal arithmetic for the equivalent
+Bisby expression `a + (1 − a)/(1 + exp(2b(T − c)))`, with normalization
+at 20 °C. For Saafi it used straight lines through the branch endpoints
+and the thesis cold override. Maximum absolute differences were 2.22 × 10⁻¹⁶
+for both Bisby factors, 1.11 × 10⁻¹⁶ for Saafi strength and 1.67 × 10⁻¹⁶
+for Saafi modulus. Material variability lies outside this arithmetic check.
+
+## ASTM E119 — PYRO-37
+
+Use [E119-14](https://store.astm.org/e0119-14.html) as a reproducible
+reference edition. The thesis gives no edition. §7.1.1.1 and Fig. 1 define
+the exposure. [Informative Table X1.1, pp. 15–16](https://www.portlandoregon.gov/bds/appeals/index.cfm?action=getfile&appeal_id=11596&file_id=9316#page=15)
+provides the intermediate points. The 61 Celsius entries agree with
+[E119-05a, Table X1.1](https://rainbowatticstair.com/wp-content/uploads/Fire_Rating_Documents_1.pdf#page=16).
+Use the printed Celsius values directly. Rounding the Fahrenheit entries
+again can shift a point by 1 °C.
+
+| Start–end [min] | Step [min] | Furnace temperature [°C], in time order |
+| --- | ---: | --- |
+| 0–60 | 5 | 20, 538, 704, 760, 795, 821, 843, 862, 878, 892, 905, 916, 927 |
+| 65–120 | 5 | 937, 946, 955, 963, 971, 978, 985, 991, 996, 1001, 1006, 1010 |
+| 130–240 | 10 | 1017, 1024, 1031, 1038, 1045, 1052, 1059, 1066, 1072, 1079, 1086, 1093 |
+| 250–360 | 10 | 1100, 1107, 1114, 1121, 1128, 1135, 1142, 1149, 1156, 1163, 1170, 1177 |
+| 370–480 | 10 | 1184, 1191, 1198, 1204, 1211, 1218, 1225, 1232, 1239, 1246, 1253, 1260 |
+
+Calcina interpolates linearly between samples. At 70 min the gas is at
+946 °C. The sample interval changes at 120 min. §7.1.1.1 gives 1260 °C
+from 8 h onward. The curve sets gas temperature only. Calcina keeps the
+[ISO heat-transfer assumptions](../../thermal-solver.md). In Rust use
+`section.boundaries_for(project.fire.gas())`. Files v1 and v2 remain ISO-only.
+
+**Regression check.** The Annex A half-beam (150 × 600 mm, right edge
+adiabatic, 5 mm cells, 30 s time step) produced identical ISO 834 output
+before and after adding E119. Compared all 3751 nodal temperatures at
+each of 240 steps and their final maxima as little-endian f64 values
+(7,231,928 bytes), plus the CLI CSV at one-minute intervals (15,138,651
+bytes). With E119 on the same mesh the hottest node at 120 min reached
+1009.13 °C versus 1048.14 °C under ISO 834. This checks curve selection.
+Experimental validation of E119 heating remains open.
+
+## Anchorage temperature — PYRO-42
+
+[Rosa et al. (2023), “Anchorage zones”, Figs. 9–10](https://www.pure.ed.ac.uk/ws/portalfiles/portal/354472262/Manuscript_JCC_State_of_the_art_fire_GFRP_RC.pdf)
+review cool ends, continuity and bond slip. [Nigro et al.](https://www.concrete.org/publications/internationalconcreteabstractsportal.aspx?id=51682460&m=details)
+tested bent ends in slabs. [McIntyre (2019)](https://era.ed.ac.uk/items/2059fb4e-355d-4f68-804c-898dceec729f)
+measured end temperatures in locally heated beams. End protection and
+embedment affect the outcome even when the heated span exceeds the resin's
+glass transition temperature.
+
+**Calcina decision.** Show an independent thermal warning for each GFRP
+row. Compare the hottest available bar temperature in each anchorage zone
+with the product's T_g. Keep the first minute at which either end reaches
+or exceeds T_g. A known crossing warrants a warning even with incomplete
+data at the other end. Otherwise report *unevaluated* if T_g or either
+end history is missing. Report *below T_g* only for complete histories
+below the threshold. A span section alone supplies no end temperatures.
+
+This screen cannot establish bond capacity. It leaves flexural and shear
+failure times unchanged. Steel retains M3's assumed anchorage. Test one
+hot end, equality, cooling after a crossing, missing ends and a hot span
+with cool ends.
+
+## Validation candidates — PYRO-44
+
+The search covered the names in PYRO-35 and followed references from the
+thesis and [Rosa et al., Table 3](https://doi.org/10.1061/JCCOF2.CCENG-4268).
+Criteria were internal GFRP reinforcement, heating under load and enough
+detail to distinguish a measured outcome from a model prediction.
+
+### Thesis comparisons
+
+The thesis, §3.2.1, Table 16 and Fig. 26 (pp. 42–43), and the EXCO poster
+point to the same beam geometry. [Yu and Kodur, SiF 2012, pp. 785–794](https://www.structuresinfire.com/corpo/conferences/sif12.pdf#page=807)
+separate their validation beams I–II from numerical cases III–V. Table 1
+and §5.1 identify IV as the GFRP case despite swapped labels in §5.2.
+
+| Input or result | Thesis | Yu and Kodur, beam IV |
+| --- | --- | --- |
+| Section, concrete, tension | 305 × 533 mm, 34.5 MPa, 8Ø16 GFRP | Same, two layers of four |
+| Cover, compression | 38 mm, top bars unspecified in Table 16 | 38.1 mm, 2Ø12.7 steel |
+| GFRP strength and modulus | 620 MPa, 44.8 GPa | 634 MPa, 46.4 GPa |
+| Fire | ASTM E119 | ASTM E119 on three sides |
+| Outcome | At 70 min, 125.6 kN·m reference vs 129.5 kN·m calculated | 70 min predicted, measured entry blank. Fig. 6b gives a curve, without the exact 125.6 value. |
+
+Preserve separate inputs. In the paper, Table 1 gives 6.01 m span and
+27 kN/m, while Fig. 5 shows 6100 mm and the text describes a 50% load
+ratio with 264 kN·m cold capacity. Resolve the load and bar coordinates
+before asserting a time to failure. The cited GangaRao and Vijay (1997)
+reference could not be tied to a furnace record. Yu and Kodur [22] cite
+a 2007 design book by GangaRao, Taly and Vijay. The thesis Table 16
+caption's [48] points to a software book.
+
+For shear, thesis §3.2.2, Tables 17–18 (pp. 44–45) compare two calculations
+for 12 assumed beams (25 MPa concrete, 800 MPa GFRP, 50 GPa modulus).
+Rows 1–6 use 45 min, 7–9 use 60 min and 10–12 use 70 min. Preserve both
+columns, especially beam 10 (11.88 vs 27.45 kN). These are regression
+targets for the legacy methods. The original thermal histories are missing.
+
+### Published tests
+
+| Source | Evidence and use |
+| --- | --- |
+| [Abbasi and Hogg (2006)](https://doi.org/10.1016/j.compositesa.2005.05.029), [full text](https://www.barton.com.ar/assets/pdf/normas/ensayoFuego.pdf) | First candidate for thermal comparison. 350 × 400 mm, d = 325 mm, 4.25 m supported span, 40 kN applied at four points, three faces under BS 476 Part 20. Figs. 10–12 give temperature histories. Fig. 7 reports 128 min for beam 1 (GFRP stirrups) and 94 min for beam 2 (steel stirrups). The products also differ. Deflection, cracking and spalling limit direct comparison with sectional failure. Keep the primary times separate from Yu and Kodur's 120 min entry for II. |
+| [Sadek et al. (2005)](https://research.uaeu.ac.ae/en/publications/fire-resistance-testing-of-concrete-beams-reinforced-by-gfrp-reba/) | Two GFRP beams and a steel control. Rosa et al. report ASTM E119 and 30–45 min. Obtain specimen details and reconcile load definitions before using individual times. |
+| [Nadjai et al. (2005)](https://pure.ulster.ac.uk/en/publications/fire-performance-of-concrete-beams-reinforced-with-frp-bars-3/) | The abstract describes numerical analysis using earlier experiments. Avoid counting these twice. |
+| [Rafi et al. (2011)](https://doi.org/10.1260/2040-2317.2.2.91) | Furnace series including GFRP. The authors use 500 °C bar temperature as a stopping criterion. Compare temperatures separately from loss of structural capacity. |
+
+No measured 70 min result was verified for beam IV. No furnace curve has
+been digitized here. Record exposure, section coordinates, uncertainty and
+the measured failure criterion before setting an experimental tolerance.
