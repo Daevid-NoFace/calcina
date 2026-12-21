@@ -1,16 +1,17 @@
-//! ASTM E119 thermal history feeding hybrid flexure and shear on the same mesh.
+//! ASTM E119 span history for hybrid flexure and shear, with separate anchorage fields.
 
 use calcina_core::mechanics::Bending;
 use calcina_core::mechanics::aci_flexure::{AciFlexure, DemandCheck, FailureTime};
+use calcina_core::mechanics::anchorage::{Anchorage, EndFields, Status};
 use calcina_core::mechanics::shear::Shear;
+use calcina_core::mesh::Mesh;
 use calcina_core::project::Project;
 use calcina_core::reinforcement::{Actions, ReinforcementMaterial};
 use calcina_core::section::{DEFAULT_CONCRETE, DT, T_INITIAL};
 use calcina_core::standards::frp::FrpModel;
 use calcina_core::thermal2d::solve;
 
-#[test]
-fn hybrid_astm_minute_curves_and_traces_use_the_selected_material_model() {
+fn hybrid_span() -> (Project, Mesh, Vec<Vec<f64>>) {
     let mut project =
         Project::from_json(include_str!("../../../docs/examples/hybrid-astm.json")).unwrap();
     project.actions = Some(Actions {
@@ -36,7 +37,53 @@ fn hybrid_astm_minute_curves_and_traces_use_the_selected_material_model() {
         },
     )
     .unwrap();
+    (project, mesh, frames)
+}
 
+#[test]
+fn hot_span_does_not_supply_anchorage_fields_or_turn_tg_into_a_failure_time() {
+    let (mut project, mesh, span) = hybrid_span();
+    let last = span.last().unwrap();
+    let [x, y] = project
+        .longitudinal_bars()
+        .unwrap()
+        .next()
+        .unwrap()
+        .thermal_xy;
+    assert!(mesh.interpolate(last, x, y).unwrap() > 110.0);
+    let method = Anchorage::new(&project, &mesh).unwrap();
+    let mut fields = vec![EndFields::default(); span.len()];
+    let status = |input: &[EndFields<'_>]| method.series(input).unwrap().bottom[0].status;
+    assert_eq!(status(&fields), Status::Unevaluated);
+    let cold = vec![T_INITIAL; mesh.nodes.len()];
+    fields.fill(EndFields {
+        start: Some(&cold),
+        end: Some(&cold),
+    });
+    assert_eq!(status(&fields), Status::BelowTg);
+    let hot = vec![120.0; mesh.nodes.len()];
+    fields[5].end = Some(&hot);
+    assert_eq!(status(&fields), Status::Reached { first_minute: 5 });
+
+    let failures = |p: &Project| {
+        let flexure = AciFlexure::new(p, &mesh).unwrap().series(&span).unwrap();
+        let shear = Shear::aci(p, &mesh).unwrap().series(&span).unwrap();
+        (flexure.demand, shear.failure)
+    };
+    let with_tg = failures(&project);
+    let ReinforcementMaterial::Gfrp { ref mut t_g_c, .. } =
+        project.reinforcement.as_mut().unwrap().bottom[0].material
+    else {
+        unreachable!()
+    };
+    *t_g_c = None;
+    assert_eq!(failures(&project), with_tg);
+}
+
+#[test]
+fn hybrid_astm_minute_curves_and_traces_use_the_selected_material_model() {
+    let (mut project, mesh, frames) = hybrid_span();
+    let minutes = project.duration_min as usize;
     let shear = Shear::aci(&project, &mesh).unwrap();
     let series = shear.series(&frames).unwrap();
     let Some(FailureTime::Failed { minute }) = series.failure else {

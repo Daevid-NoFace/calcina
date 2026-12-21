@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M4.8 (`PYRO-42`), anchorage and glass transition temperature.
+**Current step:** M4.9 (`PYRO-43`), legacy SCBEAM regression tests.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -616,7 +616,12 @@ planning session of 2026-12-18:
    bend strength `f_fb_mpa` for shear. Hand checks gave 131.429 kN at 20 °C,
    88.108 kN with imposed temperatures and 188.619 kN with steel stirrups
    in the same hot field. CLI and WASM integration remains with PYRO-46.
-8. [ ] **Anchorage / T_g check** (`PYRO-42`). Check: imposed fields.
+8. [x] **[Anchorage / T_g check](validation/frp/README.md#anchorage-temperature--pyro-42)**
+   (`PYRO-42`). Independent end fields on the section mesh track the
+   hottest bar in each longitudinal GFRP row. The first observed reach
+   survives cooling and missing samples. Imposed fields and a hot ASTM
+   E119 span with cool ends confirm the warning is separate from flexure
+   and shear. CLI and WASM inputs remain with PYRO-46.
 9. [ ] **Legacy SCBEAM tests** (`PYRO-43`). The 7 bugs in the legacy
    CLAUDE.md, one test each or a recorded reason.
 10. [ ] **Validation** (`PYRO-44`). Numerical comparisons for thesis flexure

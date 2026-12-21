@@ -398,18 +398,63 @@ measured end temperatures in locally heated beams. End protection and
 embedment affect the outcome even when the heated span exceeds the resin's
 glass transition temperature.
 
-**Calcina decision.** Show an independent thermal warning for each GFRP
-row. Compare the hottest available bar temperature in each anchorage zone
-with the product's T_g. Keep the first minute at which either end reaches
-or exceeds T_g. A known crossing warrants a warning even with incomplete
-data at the other end. Otherwise report *unevaluated* if T_g or either
-end history is missing. Report *below T_g* only for complete histories
-below the threshold. A span section alone supplies no end temperatures.
+**Calcina decision.** Check each longitudinal GFRP row independently.
+The result is a thermal warning. It cannot establish bond capacity and
+leaves flexural and shear failure times unchanged. Steel retains M3's
+assumed anchorage. Stirrups are outside this check.
 
-This screen cannot establish bond capacity. It leaves flexural and shear
-failure times unchanged. Steel retains M3's assumed anchorage. Test one
-hot end, equality, cooling after a crossing, missing ends and a hot span
-with cool ends.
+### Input and evidence
+
+In Rust, `mechanics::anchorage::Anchorage::new(project, mesh)` caches the
+same bar-centre interpolation weights as flexure. Call `series` with one
+`EndFields` entry for every minute from zero through `duration_min`.
+Each entry holds separate `start` and `end` fields [°C] in the same mesh
+node order. The caller supplies one representative cross-section per
+anchorage zone. The 2D span solve supplies neither end. The fields are
+runtime inputs and the project file remains at v3.
+
+Keep missing minutes in place. Use `None` for a missing field and
+`EndFields::default()` for two missing fields. A supplied field must
+contain one finite temperature per node. A malformed field is an input
+error even if the other end already triggered a warning.
+
+The result groups rows by bottom and top face. The row index counts all
+rows on that face, including steel. Each end records the hottest bar
+centre per minute, the first missing minute and the first observed
+minute at or above the row's `t_g_c`. Bar indices start at zero within
+each row. A tie keeps the first bar. One-way slabs sample the thermal
+strip centre. The row result follows these rules in order.
+
+| Status | Condition |
+| --- | --- |
+| `reached` | At least one observed end temperature reaches or exceeds T_g. Keep the earliest such minute through cooling, even with gaps at either end. |
+| `unevaluated` | No known reach and either T_g or any end sample is missing. |
+| `below_tg` | T_g is known and every sample at both ends is strictly below it. |
+
+The time is an integer observation. There is no interpolation across
+minutes. A gap before a warning can conceal an earlier crossing.
+
+### Imposed temperature fields
+
+The [unit tests](../../../crates/core/src/mechanics/anchorage.rs) use a
+300 × 500 mm beam with a 14 × 17 cell mesh. Only the start anchorage
+heats up. Coordinates are in metres and temperatures in °C.
+
+| Minute | Imposed field at the start | Hottest bottom bar | Temperature |
+| --- | --- | --- | ---: |
+| 1 | `25 + 350x + 50y` | Right, (0.26, 0.04) | 118 °C |
+| 2 | `130 − 500 abs(x − 0.15) − 100y` | Middle, (0.15, 0.04) | 126 °C |
+
+With T_g = 110 °C the bottom row first reaches the threshold at minute 1.
+The upper GFRP row reaches 115 °C and remains below its own 120 °C threshold.
+The peak absolute interpolation error was 2.8422e-14 °C, with a regression
+bound of 3.6e-14 °C. Uniform fields test equality, including at minute zero.
+
+In the [ASTM E119 integration test](../../../crates/core/tests/aci_flexure.rs)
+a span bar exceeds 110 °C by minute 60. The warning remains unevaluated
+without end fields. Two 20 °C ends give `below_tg`. Imposing 120 °C at
+one end only at minute 5 gives `reached` at minute 5. Removing T_g leaves
+both mechanical demand checks unchanged.
 
 ## Validation candidates — PYRO-44
 

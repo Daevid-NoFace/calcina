@@ -220,6 +220,11 @@ defaults to `"bisby"` and also accepts `"saafi"`. Omit `t_g_c` when the glass
 transition temperature in °C is unknown. The reader rejects unknown fields
 and GFRP properties on steel.
 
+The Rust core can [screen longitudinal GFRP anchorages](docs/validation/frp/README.md#anchorage-temperature--pyro-42)
+against each row's `t_g_c`. Supply separate nodal temperature histories for
+the two ends. A span calculation alone leaves this check unevaluated.
+The warning does not verify bond capacity or change mechanical failure times.
+
 For shear with GFRP stirrups, supply `reinforcement.stirrups.f_fb_mpa`,
 the design strength of the bent portion at 20 °C in MPa. Use a positive
 value at most equal to the stirrup's `material.f_fu_mpa`. The field belongs

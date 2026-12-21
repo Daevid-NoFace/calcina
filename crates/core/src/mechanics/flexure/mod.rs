@@ -36,7 +36,7 @@ const TENSION_LIMIT: f64 = 0.02;
 /// Stress multiplier for a narrowing compression zone [–], EN 1992-1-1:2004 §3.1.7(3).
 const NARROWING_FACTOR: f64 = 0.9;
 
-/// Invalid inputs to the bending or shear calculation.
+/// Invalid inputs to the mechanical calculations.
 #[derive(Debug, Clone, PartialEq)]
 pub enum InputError {
     /// The project is invalid.
@@ -65,6 +65,13 @@ pub enum InputError {
     },
     /// A frame must contain one finite nodal temperature [°C] per mesh node.
     InvalidFrame {
+        /// Elapsed fire time [min].
+        minute: usize,
+    },
+    /// An anchorage field has the wrong node count or a nonfinite value.
+    InvalidAnchorageField {
+        /// Member end, either `start` or `end`.
+        end: &'static str,
         /// Elapsed fire time [min].
         minute: usize,
     },
@@ -106,6 +113,12 @@ impl fmt::Display for InputError {
             Self::InvalidFrame { minute } => {
                 write!(f, "invalid temperature frame at minute {minute}")
             }
+            Self::InvalidAnchorageField { end, minute } => {
+                write!(
+                    f,
+                    "invalid {end} anchorage temperature field at minute {minute}"
+                )
+            }
             Self::FrameCount => f.write_str("expected one frame per project minute including zero"),
             Self::MinuteOutsideProject => {
                 f.write_str("trace minute is outside the project duration")
@@ -119,10 +132,31 @@ impl fmt::Display for InputError {
 
 impl std::error::Error for InputError {}
 
-struct LocatedBar {
+/// A longitudinal bar and its cached thermal interpolation weights.
+pub(super) struct LocatedBar {
     geometry: Bar,
     triangle: usize,
     weights: [f64; 3],
+}
+
+impl LocatedBar {
+    /// Locate the bar's thermal centre [m] using its zero-based project index.
+    pub(super) fn new(mesh: &Mesh, bar: usize, geometry: Bar) -> Result<Self, InputError> {
+        let [x, y] = geometry.thermal_xy;
+        let (triangle, weights) = mesh
+            .locate(x, y)
+            .ok_or(InputError::BarOutsideMesh { bar })?;
+        Ok(Self {
+            geometry,
+            triangle,
+            weights,
+        })
+    }
+
+    /// Bar-centre temperature [°C] from a nodal field [°C] on the original mesh.
+    pub(super) fn temperature(&self, mesh: &Mesh, t: &[f64]) -> f64 {
+        reinforcement_temperature(mesh, t, self.triangle, self.weights, self.geometry.material)
+    }
 }
 
 // Keep convex interpolation inside the nodal range. One ULP above a
@@ -254,15 +288,7 @@ impl<'mesh> Flexure<'mesh> {
                 {
                     return Err(InputError::GfrpPropertyOverflow);
                 }
-                let [x, y] = geometry.thermal_xy;
-                let (triangle, weights) = mesh
-                    .locate(x, y)
-                    .ok_or(InputError::BarOutsideMesh { bar })?;
-                bars.push(LocatedBar {
-                    geometry,
-                    triangle,
-                    weights,
-                });
+                bars.push(LocatedBar::new(mesh, bar, geometry)?);
             }
         }
         let slab_profile = (is_slab && !slab_lateral_exposure && !zones)
@@ -399,13 +425,7 @@ impl<'mesh> Flexure<'mesh> {
             .bars
             .iter()
             .map(|bar| {
-                let temperature = reinforcement_temperature(
-                    self.mesh,
-                    t,
-                    bar.triangle,
-                    bar.weights,
-                    bar.geometry.material,
-                );
+                let temperature = bar.temperature(self.mesh, t);
                 ThermalBar::new(temperature, bar.geometry.material, self.materials.steel)
             })
             .collect();

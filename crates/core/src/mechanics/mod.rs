@@ -1,5 +1,6 @@
-//! Reduced concrete geometry, bending and shear resistance.
+//! Reduced concrete geometry, bending and shear resistance, and anchorage warnings.
 
+pub mod anchorage;
 pub mod check;
 mod equilibrium;
 mod flexure;
