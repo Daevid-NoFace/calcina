@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M4.7 (`PYRO-41`), ACI 440.11-22 shear.
+**Current step:** M4.8 (`PYRO-42`), anchorage and glass transition temperature.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -556,7 +556,8 @@ planning session of 2026-12-18:
   the EC2 500 °C reduced section from M3. Whitney block (β1 by f'c,
   ε_cu = 0.003), φ = 1.0 in the fire situation, FRP in compression ignored.
   Every factor carries its clause key (`aci_440_11.*`). The maintainer
-  provides the ACI 440.11-22 text; no clause is coded from memory.
+  provided Chapter 22 in SI and approved the published ACI text and
+  SI appendix for its cross-references. Verify each clause before coding.
 - **FRP temperature models:** normalize Bisby's sigmoid fits for strength
   and modulus separately at 20 °C (default). Use Saafi (2002) with the
   thesis Tables 4–5 cold endpoint for comparisons and legacy tests.
@@ -609,9 +610,12 @@ planning session of 2026-12-18:
    parabola-rectangle block to Whitney and reports the R22.3.1.1 comparison
    separately for intact, singly reinforced rectangles. The web and CLI
    integration remains with PYRO-46 and the subsequent editor work.
-7. [ ] **Shear, ACI 440.11-22** (`PYRO-41`). V_c with reduced width, GFRP
-   stirrups at point P, steel stirrups with GFRP longitudinal bars. Check:
-   hand calculation at 20 °C and with imposed temperatures.
+7. [x] **[One-way shear on the reduced section](validation/frp/README.md#one-way-shear-on-the-reduced-section)**
+   (`PYRO-41`). The Rust core solves cracked elastic equilibrium for V_c
+   and samples each GFRP or steel leg at P. GFRP stirrups require the design
+   bend strength `f_fb_mpa` for shear. Hand checks gave 131.429 kN at 20 °C,
+   88.108 kN with imposed temperatures and 188.619 kN with steel stirrups
+   in the same hot field. CLI and WASM integration remains with PYRO-46.
 8. [ ] **Anchorage / T_g check** (`PYRO-42`). Check: imposed fields.
 9. [ ] **Legacy SCBEAM tests** (`PYRO-43`). The 7 bugs in the legacy
    CLAUDE.md, one test each or a recorded reason.

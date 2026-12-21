@@ -14,7 +14,7 @@
       { "n": 2, "diameter_mm": 12, "a_mm": 40, "material": { "type": "steel" } }
     ],
     "stirrups": {
-      "diameter_mm": 8, "spacing_mm": 150, "legs": 2, "cover_mm": 20,
+      "diameter_mm": 8, "spacing_mm": 150, "legs": 2, "cover_mm": 20, "f_fb_mpa": 450,
       "material": { "type": "gfrp", "f_fu_mpa": 900, "e_f_mpa": 48000 }
     }
   },

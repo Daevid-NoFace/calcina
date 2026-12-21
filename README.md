@@ -141,7 +141,9 @@ temperature benchmark for T or I sections.
 
 - Educational use only. Calcina does not certify fire resistance.
 - Steel checks support concrete grades C20/25 to C50/60 and orthogonal
-  section templates. The Rust core also calculates [GFRP and hybrid flexure](docs/validation/frp/README.md#flexure-on-the-reduced-section)
+  section templates. The Rust core also calculates GFRP and hybrid
+  [flexure](docs/validation/frp/README.md#flexure-on-the-reduced-section)
+  and [one-way shear](docs/validation/frp/README.md#one-way-shear-on-the-reduced-section)
   for cylinder strengths of 21–50 MPa. The CLI accepts GFRP and hybrid
   projects for thermal analysis only. Columns and torsion are outside scope.
 - The zone method samples one profile per exposed edge. Review results
@@ -217,6 +219,12 @@ The [reduction model](docs/validation/frp/README.md)
 defaults to `"bisby"` and also accepts `"saafi"`. Omit `t_g_c` when the glass
 transition temperature in °C is unknown. The reader rejects unknown fields
 and GFRP properties on steel.
+
+For shear with GFRP stirrups, supply `reinforcement.stirrups.f_fb_mpa`,
+the design strength of the bent portion at 20 °C in MPa. Use a positive
+value at most equal to the stirrup's `material.f_fu_mpa`. The field belongs
+beside `spacing_mm`. Earlier v3 files without this field still support
+thermal analysis and flexure. Steel stirrups omit it.
 
 The [hybrid example](docs/examples/hybrid-astm.json) uses illustrative GFRP
 properties for the bottom bars and stirrups, with steel top bars. Run it

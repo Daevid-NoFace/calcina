@@ -1,9 +1,11 @@
-//! EN 1992-1-2:2004 Annex D shear on the 500 °C reduced section.
-//! The effective tension area uses the same equilibrium as Annex B.1.
+//! One-way shear on the 500 °C reduced section. Both methods locate
+//! point P from their own ultimate bending equilibrium.
+
+mod aci;
 
 use super::{
     Bending, EquilibriumError, Flexure, Frame, Mesh, Method, Project, SLAB_STRIP,
-    SteelStrengthCurve, TraceStep, resistance::first_failure,
+    SteelStrengthCurve, TraceStep, reinforcement_temperature, resistance::first_failure,
 };
 pub use super::{FailureTime, InputError};
 use crate::reinforcement::Stirrups;
@@ -35,15 +37,23 @@ pub enum Outcome {
     Stirrups,
     /// EN 1992-1-1 (6.9).
     Strut,
+    /// Nominal concrete plus vertical reinforcement contribution, including bare sections.
+    NominalShear,
+    /// ACI 440.11-22 §22.5.1.2 web limit.
+    WebLimit,
+    /// Complete loss of active longitudinal tension reinforcement.
+    NoTensionReinforcement,
     /// The entire concrete section exceeds 500 °C.
     NoConcrete,
     /// Unsupported lateral heating of a one-way slab.
     SlabLateralExposure,
     /// No reliable neutral axis.
     Equilibrium(EquilibriumError),
+    /// The elastic cracked section did not reach first-moment equilibrium.
+    CrackedEquilibrium,
     /// No longitudinal tension steel to define the effective depth.
     NoTensionSteel,
-    /// The centroid of tension steel is beyond the retained tension face.
+    /// The centroid of tension reinforcement is beyond the retained tension face.
     NegativeCover,
     /// The reference point is outside the thermal mesh.
     PointOutsideMesh,
@@ -85,6 +95,61 @@ impl Evidence {
     }
 }
 
+struct Depths {
+    /// Retained height [m].
+    h: f64,
+    /// Depth of the tensile centroid [m].
+    d: f64,
+    /// Depth of the ultimate neutral axis [m].
+    x: f64,
+    /// Compression face ordinate [m].
+    face_y: f64,
+    from_top: bool,
+}
+
+impl Depths {
+    fn inward(&self) -> f64 {
+        if self.from_top { -1.0 } else { 1.0 }
+    }
+
+    fn point_y(&self, steps: &mut Evidence) -> Result<f64, Outcome> {
+        let Self { h, d, x, .. } = *self;
+        if h - d < 0.0 {
+            return Err(Outcome::NegativeCover);
+        }
+        let heff = (2.5 * (h - d)).min((h - x) / 3.0).min(h / 2.0);
+        steps.record(|| {
+            TraceStep::new("ec2_1_1.7_3_2", "effective_tension_height", heff, "m")
+                .with("h_minus_d_m", h - d)
+                .with("h_minus_x_m", h - x)
+                .with("height_m", h)
+        });
+        Ok(self.face_y + self.inward() * (h - heff))
+    }
+}
+
+struct Leg {
+    number: u32,
+    /// Position of point P [m].
+    x: f64,
+    /// Position of point P [m].
+    y: f64,
+    /// Sampling abscissa on the thermal mesh [m].
+    thermal_x: f64,
+    /// Temperature at P [°C].
+    temperature: f64,
+}
+
+impl Leg {
+    fn at_p(&self, step: TraceStep) -> TraceStep {
+        step.with("leg", f64::from(self.number))
+            .with("p_x_m", self.x)
+            .with("p_y_m", self.y)
+            .with("thermal_x_m", self.thermal_x)
+            .with("temperature_c", self.temperature)
+    }
+}
+
 /// Governing shear result at one minute.
 #[derive(Debug, Serialize)]
 pub struct ShearPoint {
@@ -119,20 +184,24 @@ pub struct ShearSeries {
 }
 
 impl<'mesh> Shear<'mesh> {
-    /// Validate the project and prepare its 500 °C bending calculation.
+    /// Prepare EN 1992-1-2 Annex D shear with Annex B.1 flexure for steel.
     pub fn new(project: &Project, mesh: &'mesh Mesh) -> Result<Self, InputError> {
         let flexure = Flexure::new(project, mesh, Method::Isotherm500)?;
+        Ok(Self::with_flexure(project, flexure))
+    }
+
+    fn with_flexure(project: &Project, flexure: Flexure<'mesh>) -> Self {
         let centre = if flexure.slab_profile.is_some() {
             0.5
         } else {
-            mesh.nodes.iter().map(|p| p[0]).fold(0.0, f64::max) / 2.0
+            flexure.mesh.nodes.iter().map(|p| p[0]).fold(0.0, f64::max) / 2.0
         };
-        Ok(Self {
+        Self {
             flexure,
             stirrups: project.reinforcement.as_ref().and_then(|r| r.stirrups),
             centre,
             demand_kn: project.actions.and_then(|a| a.v_ed_fi_kn),
-        })
+        }
     }
 
     /// Check consecutive temperature frames [°C], starting at minute zero.
@@ -173,7 +242,14 @@ impl<'mesh> Shear<'mesh> {
         if minute > self.flexure.duration_min {
             return Err(InputError::MinuteOutsideProject);
         }
-        let frame = self.flexure.prepare(minute, t)?;
+        let mut frame = self.flexure.prepare(minute, t)?;
+        // ACI flexure alone never needs the width sweep. Build it once for both signs.
+        if matches!(self.flexure.method, Method::Aci { .. })
+            && let Some(frame) = &mut frame
+            && let Some(section) = &frame.section
+        {
+            frame.widths = section.width_profile();
+        }
         let moment = self.flexure.demand_knm.unwrap_or_default();
         let required: &[Bending] = if moment > 0.0 {
             &[Bending::Sagging]
@@ -230,6 +306,19 @@ impl<'mesh> Shear<'mesh> {
         Ok(ShearTrace { point, directions })
     }
 
+    fn retained_width(&self, frame: &Frame, from_top: bool, start: f64, end: f64) -> f64 {
+        if self.flexure.slab_profile.is_some() {
+            return 1.0;
+        }
+        let w = frame.widths.minimum_width(start, end, from_top);
+        // Cancel residual floating-point noise from the width sweep at a tip.
+        if w < self.flexure.reference_width * 1e-12 {
+            0.0
+        } else {
+            w
+        }
+    }
+
     fn calculate(
         &self,
         frame: &Frame,
@@ -240,11 +329,12 @@ impl<'mesh> Shear<'mesh> {
         let Some([bottom, top]) = frame.section.as_ref().and_then(|s| s.y_bounds()) else {
             return Ok((Outcome::NoConcrete, 0.0));
         };
-        let eq = self
-            .flexure
-            .direction(frame, bending)
-            .result
-            .map_err(Outcome::Equilibrium)?;
+        let direction = self.flexure.direction(frame, bending);
+        if direction.no_tension {
+            return Ok((Outcome::NoTensionReinforcement, 0.0));
+        }
+        let eq = direction.result.map_err(Outcome::Equilibrium)?;
+        let aci = matches!(self.flexure.method, Method::Aci { .. });
         let from_top = bending == Bending::Sagging;
         let inward = if from_top { -1.0 } else { 1.0 };
         let h = top - bottom;
@@ -252,24 +342,42 @@ impl<'mesh> Shear<'mesh> {
         let mut area = 0.0;
         let mut first = 0.0;
         for (bar, state) in self.flexure.bars.iter().zip(&eq.bars) {
-            if state.strain < 0.0 {
+            if state.strain < 0.0 && (!aci || state.force < 0.0) {
                 let a = PI * (bar.geometry.diameter / 2.0).powi(2);
                 area += a;
                 first += a * inward * (bar.geometry.xy[1] - eq.compression_y);
             }
         }
+        if area == 0.0 && aci {
+            return Ok((Outcome::NoTensionReinforcement, 0.0));
+        }
         if area == 0.0 {
             return Err(Outcome::NoTensionSteel);
         }
         let d = first / area;
+        let depths = Depths {
+            h,
+            d,
+            x,
+            face_y: eq.compression_y,
+            from_top,
+        };
         steps.record(|| {
-            TraceStep::new(LINKS, "effective_depth", d, "m")
-                .with("height_m", h)
-                .with("h_minus_d_m", h - d)
-                .with("neutral_axis_depth_m", x)
-                .with("compression_face_y_m", eq.compression_y)
-                .with("isotherm_c", super::LEVEL)
+            TraceStep::new(
+                if aci { "calcina.gfrp_fire" } else { LINKS },
+                "effective_depth",
+                d,
+                "m",
+            )
+            .with("height_m", h)
+            .with("h_minus_d_m", h - d)
+            .with("neutral_axis_depth_m", x)
+            .with("compression_face_y_m", eq.compression_y)
+            .with("isotherm_c", super::LEVEL)
         });
+        if aci {
+            return self.aci_resistance(frame, &depths, t, steps);
+        }
         steps.record(|| {
             TraceStep::new(
                 CONCRETE,
@@ -278,34 +386,13 @@ impl<'mesh> Shear<'mesh> {
                 "m²",
             )
         });
-        let width = |start, end| {
-            if self.flexure.slab_profile.is_some() {
-                return 1.0;
-            }
-            let w = frame.widths.minimum_width(start, end, from_top);
-            // Cancel residual floating-point noise from the width sweep at a tip.
-            if w < self.flexure.reference_width * 1e-12 {
-                0.0
-            } else {
-                w
-            }
-        };
+        let width = |start, end| self.retained_width(frame, from_top, start, end);
         let fck = self.flexure.materials.f_ck_mpa;
         let concrete = concrete_resistance(width(x, h), d, area, fck, steps);
         let Some(links) = self.stirrups else {
             return Ok((Outcome::Concrete, concrete));
         };
-        if h - d < 0.0 {
-            return Err(Outcome::NegativeCover);
-        }
-        let heff = (2.5 * (h - d)).min((h - x) / 3.0).min(h / 2.0);
-        let y = eq.compression_y + inward * (h - heff);
-        steps.record(|| {
-            TraceStep::new("ec2_1_1.7_3_2", "effective_tension_height", heff, "m")
-                .with("h_minus_d_m", h - d)
-                .with("h_minus_x_m", h - x)
-                .with("height_m", h)
-        });
+        let y = depths.point_y(steps)?;
         let z = 0.9 * d;
         let cot = links.theta_deg.to_radians().tan().recip();
         let bw = width(d - z, d);
@@ -322,7 +409,24 @@ impl<'mesh> Shear<'mesh> {
                 .with("f_ck_mpa", fck)
                 .with("gamma_c_fi", 1.0)
         });
-        let steel = self.leg_sum(links, y, z, cot, t, steps)?;
+        let area = PI * (links.diameter_mm / 2000.0).powi(2);
+        let fyk = self.flexure.materials.f_yk_mpa * 1e6;
+        let steel = self.leg_sum(links, y, t, steps, |leg, steps| {
+            let interpolation = k_s_interpolation(leg.temperature, SteelStrengthCurve::ProofStress);
+            let ks = interpolation.value;
+            let v = area * ks * fyk * z * cot / (links.spacing_mm / 1000.0);
+            steps.record(|| {
+                leg.at_p(
+                    TraceStep::new(LINKS, "leg_contribution", v, "N").interpolated(interpolation),
+                )
+                .with("curve", 3.0)
+                .with("k_s", ks)
+                .with("area_m2", area)
+                .with("f_yk_pa", fyk)
+                .with("gamma_s_fi", 1.0)
+            });
+            v
+        })?;
         steps.record(|| {
             TraceStep::new(TRUSS, "v_rd_s", steel, "N")
                 .with("z_m", z)
@@ -341,15 +445,12 @@ impl<'mesh> Shear<'mesh> {
         &self,
         links: Stirrups,
         y: f64,
-        z: f64,
-        cot: f64,
         t: &[f64],
         steps: &mut Evidence,
+        contribution: impl Fn(Leg, &mut Evidence) -> f64,
     ) -> Result<f64, Outcome> {
         let half_span = self.flexure.reference_width / 2.0
             - (links.cover_mm + links.diameter_mm / 2.0) / 1000.0;
-        let area = PI * (links.diameter_mm / 2000.0).powi(2);
-        let fyk = self.flexure.materials.f_yk_mpa * 1e6;
         let mut sum = 0.0;
         for i in 0..links.legs {
             let x =
@@ -359,30 +460,20 @@ impl<'mesh> Shear<'mesh> {
             } else {
                 x
             };
-            let temp = self
-                .flexure
-                .mesh
-                .interpolate(t, thermal_x, y)
-                .ok_or(Outcome::PointOutsideMesh)?;
-            steps.temperatures.push(temp);
-            let interpolation = k_s_interpolation(temp, SteelStrengthCurve::ProofStress);
-            let ks = interpolation.value;
-            let v = area * ks * fyk * z * cot / (links.spacing_mm / 1000.0);
-            steps.record(|| {
-                TraceStep::new(LINKS, "leg_contribution", v, "N")
-                    .interpolated(interpolation)
-                    .with("leg", f64::from(i + 1))
-                    .with("p_x_m", x)
-                    .with("p_y_m", y)
-                    .with("thermal_x_m", thermal_x)
-                    .with("temperature_c", temp)
-                    .with("curve", 3.0)
-                    .with("k_s", ks)
-                    .with("area_m2", area)
-                    .with("f_yk_pa", fyk)
-                    .with("gamma_s_fi", 1.0)
-            });
-            sum += v;
+            let mesh = self.flexure.mesh;
+            let (triangle, weights) = mesh.locate(thermal_x, y).ok_or(Outcome::PointOutsideMesh)?;
+            let temperature = reinforcement_temperature(mesh, t, triangle, weights, links.material);
+            steps.temperatures.push(temperature);
+            sum += contribution(
+                Leg {
+                    number: i + 1,
+                    x,
+                    y,
+                    thermal_x,
+                    temperature,
+                },
+                steps,
+            );
         }
         Ok(sum)
     }

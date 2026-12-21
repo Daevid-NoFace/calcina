@@ -74,6 +74,7 @@ pub(super) fn read(s: &str) -> serde_json::Result<Project> {
             top: r.top.into_iter().map(steel).collect(),
             stirrups: r.stirrups.map(|s| Stirrups {
                 material: ReinforcementMaterial::Steel {},
+                f_fb_mpa: None,
                 diameter_mm: s.diameter_mm,
                 spacing_mm: s.spacing_mm,
                 legs: s.legs,

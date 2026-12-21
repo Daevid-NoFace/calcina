@@ -175,6 +175,9 @@ pub struct Stirrups {
     /// Material shared by the stirrups.
     #[serde(deserialize_with = "material_object")]
     pub material: ReinforcementMaterial,
+    /// Design strength of the GFRP bend at 20 °C [MPa], required for GFRP shear.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub f_fb_mpa: Option<f64>,
     /// Stirrup diameter [mm].
     pub diameter_mm: f64,
     /// Longitudinal spacing [mm].
@@ -359,6 +362,13 @@ impl Reinforcement {
         };
         if let Some(s) = self.stirrups {
             s.material.validate(|| "reinforcement.stirrups".into())?;
+            if let Some(bend) = s.f_fb_mpa {
+                check(
+                    "reinforcement.stirrups.f_fb_mpa",
+                    matches!(s.material, ReinforcementMaterial::Gfrp { f_fu_mpa, .. }
+                        if positive(bend) && bend <= f_fu_mpa),
+                )?;
+            }
             check(
                 "reinforcement.stirrups.diameter_mm",
                 positive(s.diameter_mm),

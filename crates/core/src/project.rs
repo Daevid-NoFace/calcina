@@ -540,6 +540,7 @@ mod tests {
         };
         assert_eq!(bars, [bottom, bottom, bottom, Steel {}, Steel {}]);
         let stirrups = p.reinforcement.as_ref().unwrap().stirrups.unwrap();
+        assert_eq!(stirrups.f_fb_mpa, Some(450.0));
         assert_eq!(
             stirrups.material,
             Gfrp {
@@ -554,6 +555,30 @@ mod tests {
         assert_eq!(material["model"], "bisby");
         assert!(material.get("t_g_c").is_none());
         assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
+    }
+
+    #[test]
+    fn bend_strength_is_optional_in_v3_and_specific_to_gfrp_stirrups() {
+        let mut file: Value = serde_json::from_str(HYBRID).unwrap();
+        file["reinforcement"]["stirrups"]
+            .as_object_mut()
+            .unwrap()
+            .remove("f_fb_mpa");
+        let old = Project::from_json(&file.to_string()).unwrap();
+        old.section().unwrap();
+        assert!(!old.to_json().contains("f_fb_mpa"));
+        for (bend, steel) in [(0, false), (-1, false), (901, false), (450, true)] {
+            let mut p = old.clone();
+            let links = p.reinforcement.as_mut().unwrap().stirrups.as_mut().unwrap();
+            links.f_fb_mpa = Some(f64::from(bend));
+            if steel {
+                links.material = Steel {};
+            }
+            let ProjectError::Mechanical(e) = p.section().unwrap_err() else {
+                panic!("expected invalid bend strength");
+            };
+            assert_eq!(e.path, "reinforcement.stirrups.f_fb_mpa");
+        }
     }
 
     #[test]

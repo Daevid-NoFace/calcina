@@ -18,7 +18,7 @@ pub use super::{
 };
 
 /// Prepared flexure calculation for a project with longitudinal GFRP.
-pub struct AciFlexure<'mesh>(Flexure<'mesh>);
+pub struct AciFlexure<'mesh>(pub(super) Flexure<'mesh>);
 
 impl<'mesh> AciFlexure<'mesh> {
     /// Validate the section and cache the interpolation weights for each bar.

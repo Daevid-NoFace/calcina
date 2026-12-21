@@ -36,7 +36,7 @@ const TENSION_LIMIT: f64 = 0.02;
 /// Stress multiplier for a narrowing compression zone [–], EN 1992-1-1:2004 §3.1.7(3).
 const NARROWING_FACTOR: f64 = 0.9;
 
-/// Invalid inputs to the bending calculation.
+/// Invalid inputs to the bending or shear calculation.
 #[derive(Debug, Clone, PartialEq)]
 pub enum InputError {
     /// The project is invalid.
@@ -45,6 +45,8 @@ pub enum InputError {
     UnsupportedGfrp,
     /// The GFRP method needs at least one longitudinal GFRP row.
     MissingLongitudinalGfrp,
+    /// The GFRP stirrup design bend strength was not supplied.
+    MissingBendStrength,
     /// The cylinder strength is outside the supported ACI range.
     AciConcreteStrength,
     /// A GFRP property cannot be represented in pascals.
@@ -81,9 +83,12 @@ impl fmt::Display for InputError {
             Self::UnsupportedGfrp => f.write_str(
                 "GFRP mechanical checks are not yet supported. Thermal analysis remains available.",
             ),
-            Self::MissingLongitudinalGfrp => f.write_str("ACI flexure requires longitudinal GFRP"),
+            Self::MissingLongitudinalGfrp => f.write_str("ACI checks require longitudinal GFRP"),
+            Self::MissingBendStrength => {
+                f.write_str("Shear with GFRP stirrups requires reinforcement.stirrups.f_fb_mpa")
+            }
             Self::AciConcreteStrength => {
-                f.write_str("ACI flexure requires a cylinder strength of 21–50 MPa")
+                f.write_str("ACI checks require a cylinder strength of 21–50 MPa")
             }
             Self::GfrpPropertyOverflow => {
                 f.write_str("GFRP strength or modulus is too large to represent in pascals")
@@ -118,6 +123,24 @@ struct LocatedBar {
     geometry: Bar,
     triangle: usize,
     weights: [f64; 3],
+}
+
+// Keep convex interpolation inside the nodal range. One ULP above a
+// uniform 20 °C would trigger Saafi's jump on either a bar or a stirrup.
+fn reinforcement_temperature(
+    mesh: &Mesh,
+    t: &[f64],
+    triangle: usize,
+    weights: [f64; 3],
+    material: ReinforcementMaterial,
+) -> f64 {
+    let temperature = mesh.eval(t, triangle, weights);
+    if matches!(material, ReinforcementMaterial::Gfrp { .. }) {
+        let [a, b, c] = mesh.triangles[triangle].map(|i| t[i]);
+        temperature.clamp(a.min(b).min(c), a.max(b).max(c))
+    } else {
+        temperature
+    }
 }
 
 struct SlabProfile {
@@ -376,13 +399,13 @@ impl<'mesh> Flexure<'mesh> {
             .bars
             .iter()
             .map(|bar| {
-                let mut temperature = self.mesh.eval(t, bar.triangle, bar.weights);
-                if matches!(bar.geometry.material, ReinforcementMaterial::Gfrp { .. }) {
-                    // A convex interpolation must stay within the nodal range.
-                    // Even one ULP above a uniform 20 °C triggers Saafi's jump.
-                    let [a, b, c] = self.mesh.triangles[bar.triangle].map(|i| t[i]);
-                    temperature = temperature.clamp(a.min(b).min(c), a.max(b).max(c));
-                }
+                let temperature = reinforcement_temperature(
+                    self.mesh,
+                    t,
+                    bar.triangle,
+                    bar.weights,
+                    bar.geometry.material,
+                );
                 ThermalBar::new(temperature, bar.geometry.material, self.materials.steel)
             })
             .collect();

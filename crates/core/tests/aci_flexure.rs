@@ -1,7 +1,8 @@
-//! ASTM E119 thermal history feeding GFRP and steel flexure on the same mesh.
+//! ASTM E119 thermal history feeding hybrid flexure and shear on the same mesh.
 
 use calcina_core::mechanics::Bending;
 use calcina_core::mechanics::aci_flexure::{AciFlexure, DemandCheck, FailureTime};
+use calcina_core::mechanics::shear::Shear;
 use calcina_core::project::Project;
 use calcina_core::reinforcement::{Actions, ReinforcementMaterial};
 use calcina_core::section::{DEFAULT_CONCRETE, DT, T_INITIAL};
@@ -14,7 +15,7 @@ fn hybrid_astm_minute_curves_and_traces_use_the_selected_material_model() {
         Project::from_json(include_str!("../../../docs/examples/hybrid-astm.json")).unwrap();
     project.actions = Some(Actions {
         m_ed_fi_knm: Some(150.0),
-        ..Default::default()
+        v_ed_fi_kn: Some(75.0),
     });
     let section = project.section().unwrap();
     let mesh = section.mesh(0.012);
@@ -35,6 +36,37 @@ fn hybrid_astm_minute_curves_and_traces_use_the_selected_material_model() {
         },
     )
     .unwrap();
+
+    let shear = Shear::aci(&project, &mesh).unwrap();
+    let series = shear.series(&frames).unwrap();
+    let Some(FailureTime::Failed { minute }) = series.failure else {
+        panic!("expected shear failure, got {:?}", series.failure);
+    };
+    let crossing = minute.ceil() as usize;
+    assert!(crossing > 0 && crossing <= minutes);
+    let capacity = |i: usize| series.points[i].resistance_n.unwrap();
+    let (before, after) = (capacity(crossing - 1), capacity(crossing));
+    assert!(before >= 75e3 && after < 75e3);
+    let interpolated = before + (after - before) * (minute - (crossing - 1) as f64);
+    assert!((interpolated - 75e3).abs() < 1e-7);
+    for i in [0, crossing, minutes] {
+        let trace = shear.trace(i, &frames[i]).unwrap();
+        assert_eq!(trace.point.resistance_n, series.points[i].resistance_n);
+        assert_eq!(
+            trace.point.leg_temperatures.sagging,
+            series.points[i].leg_temperatures.sagging
+        );
+        assert!(
+            trace.directions[0]
+                .steps
+                .iter()
+                .all(|s| s.value.is_finite() && s.inputs.iter().all(|p| p.value.is_finite()))
+        );
+    }
+    eprintln!(
+        "Shear: t_fail = {minute:.6} min, V_60 = {:.6} kN",
+        capacity(minutes) / 1000.0
+    );
 
     let [saafi, bisby] =
         [FrpModel::Saafi, FrpModel::Bisby].map(|selected| {

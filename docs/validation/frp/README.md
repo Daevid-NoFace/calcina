@@ -44,13 +44,26 @@ and (c), giving 0.657142857 and 0.65 respectively. Calcina limits GFRP
 flexure to 21–50 MPa, the intersection of the SI table and the project
 range. Revisit the overlap before extending the project above 50 MPa.
 
-### Still needed from the maintainer
+### Additional provisions checked for shear
+
+PYRO-41 uses the public [ACI CODE-440.11-22 inch-pound text and SI
+appendix](https://plastpolimerperu.com/wp-content/uploads/2023/12/ACI_440_11_22_Building_code_requirements_for_structural_concrete.pdf#page=243)
+for the provisions referenced by the supplied SI chapter. For conversion,
+1 psi = 0.006894757 MPa. A coefficient multiplying the square root of
+strength scales by √0.006894757. The code uses the published SI coefficients.
+
+| Source | SI value or input rule |
+| --- | --- |
+| [§9.6.3.4(a,b)](https://plastpolimerperu.com/wp-content/uploads/2023/12/ACI_440_11_22_Building_code_requirements_for_structural_concrete.pdf#page=92) | With negligible torsion, compare `A_fv f_ft / (b_w s)` to `max(0.062 √f′c, 0.35)` MPa. The US values 0.75 and 50 convert to about 0.0623 and 0.3447. The SI appendix labels these rows 9.6.3.3(a,b). The body and R22.5.5.1.3 identify §9.6.3.4. |
+| [§19.2.2.1(b), SI appendix](https://plastpolimerperu.com/wp-content/uploads/2023/12/ACI_440_11_22_Building_code_requirements_for_structural_concrete.pdf#page=244) | Normalweight concrete uses `E_c = 4700 √f′c` MPa. Converting the inch-pound coefficient 57000 gives about 4733. |
+| [§§20.2.2.1–7](https://plastpolimerperu.com/wp-content/uploads/2023/12/ACI_440_11_22_Building_code_requirements_for_structural_concrete.pdf#page=150) | Use the nominal area and elastic tensile modulus. The straight and bent portions have separate design strengths after environmental reduction. The bend strength cannot exceed the straight value. The transverse stress limit is `min(f_fb, 0.005 E_f)`. |
+| [§25.3.2 and Table 25.3.1](https://plastpolimerperu.com/wp-content/uploads/2023/12/ACI_440_11_22_Building_code_requirements_for_structural_concrete.pdf#page=195), [§25.7.1](https://plastpolimerperu.com/wp-content/uploads/2023/12/ACI_440_11_22_Building_code_requirements_for_structural_concrete.pdf#page=200) | Bend dimensions, enclosed bars, leg extent and end anchorage require detailing information. Calcina assumes effective vertical legs and does not check these requirements or infer strength from bend radius. |
+
+### Remaining source and scope checks
 
 | Missing text | Dependency |
 | --- | --- |
-| §§20.2.1, 20.2.2.1–2 and applicable design properties in §20.2 | Qualification, tensile law, modulus and strength definitions. Distinguish design from guaranteed strength before applying any reduction. |
-| §20.2.2.6 and related bend provisions, §§25.3, 25.7 | Verify bend strength, limiting stress and detailing. R22.5.3.3 discusses the 0.005 strain limit but cannot supply the entire rule. |
-| §9.6.3.4 and §19.2 | Minimum transverse area for the size-effect branch and ambient concrete modulus for the transformed section. |
+| §20.2.1 and ASTM D7957 | Product qualification and test data remain the caller's responsibility. |
 | §§4.11, 20.5 and corresponding commentary, §25.4 | Check fire restrictions, protection, cover and development separately. No development-length verification follows from the temperature check below. |
 
 ## GFRP material factors — PYRO-36
@@ -214,7 +227,7 @@ temperature at its centre. Calcina treats `f_ck_mpa` as the numerical
 value of f′c, takes `f_fu_mpa` as the supplied **design** strength at 20 °C
 and applies only k_f to that strength and k_E to the input modulus.
 The caller is responsible for any conversion from guaranteed strength.
-Chapter 20 qualification and environmental factors remain unverified.
+Calcina does not check product qualification or apply another environmental factor.
 See the [Chapter 22 checks](#verified-in-the-si-extract) above.
 
 The section retains concrete at or below 500 °C. All bars keep their
@@ -287,6 +300,94 @@ same 61 thermal frames, Saafi and Bisby predict first failure at 23.230
 and 35.238 min, respectively. Their 60 min resistances are 22.144 and
 63.424 kN·m. These values exercise the solver and interpolation on an
 illustrative project. They are separate from the thesis and furnace cases.
+
+## One-way shear on the reduced section
+
+PYRO-41. In Rust, `mechanics::shear::Shear::aci(project, mesh)` prepares
+the calculation for longitudinal GFRP and hybrid layouts, with the same
+21–50 MPa concrete range as flexure. `point`, `trace` and `series` accept
+the same nodal fields as the steel shear method. Positive moment selects
+bottom tension, negative moment selects top tension and zero or missing
+moment requires both. An unresolved direction blocks the envelope and
+interrupts failure interpolation. Complete loss of concrete or active
+tension reinforcement gives zero. The first undershoot is interpolated
+for positive shear demand. There is no fire classification from this check.
+
+### Geometry and cracked stiffness
+
+Calcina uses two neutral axes. Ultimate equilibrium gives the depth
+`x_u` for the M3 point P calculation. The active bars carrying tension at
+that equilibrium define `d` by their area centroid. For each vertical leg,
+measure `min(2.5(h − d), (h − x_u)/3, h/2)` from the retained tension
+face. Negative `h − d` leaves P unresolved. A section without stirrups
+needs no P.
+
+For `k_cr`, solve elastic equilibrium independently. At depth `x` from
+the retained compression face, integrate the actual concrete polygons
+from the face to `x`. Their first moment about the trial axis is
+`x A_c − Q_c`, where `Q_c` is measured inward from the face. Add
+`Σ A_tr,i (x − d_i)` with these transformed areas in the fire model.
+
+- In tension use `A_i E_i(T_i)/E_c` for active bars.
+- In compression, GFRP adds zero. Steel contributes its transformed area
+  less its own area when its centre lies in retained concrete.
+
+Newton steps use the total transformed area as the derivative. A step
+outside the bracket falls back to bisection. The absolute residual must
+be at most 1e-12 times the sum of absolute contributions within 60 steps.
+Use `k_cr = clamp(x_cr/d, 0, 1)`. The minimum retained width from `x_cr`
+to `d` is capped at the original web width. One-way slabs use a 1 m strip.
+
+### Leg strengths and resistance
+
+Supply `stirrups.f_fb_mpa` for GFRP stirrups as the **design** bend strength
+at 20 °C, with `0 < f_fb ≤ f_fu`. Missing values leave v3 thermal and
+flexural calculations available. The [example](../../examples/hybrid-astm.json)
+uses an illustrative 450 MPa. Steel stirrups omit the field.
+
+Calcina applies the stirrup model independently at each P. For GFRP use
+`min(k_f(T) f_fb, 0.005 k_E(T) E_f)`. Sharing the straight-bar temperature
+factor with the bend is a fire assumption. For steel use EC2 curve 3 at P
+times `f_yk`. Using this stress in the same vertical-leg equation is a
+hybrid assumption. The EC2 truss angle has no role here.
+
+Sum the hot leg forces and divide by spacing to obtain `q` [N/m].
+For the size factor compare `q` to `b_w max(0.062 √f′c, 0.35) × 10⁶`
+with width in m and strength in MPa. This comparison extends the uniform
+minimum-area rule to unequal leg temperatures and avoids division by zero.
+The [SI expressions](#verified-in-the-si-extract) give `V_c` and the
+separate web limit. Trace both `V_n = V_c + q d` and the limit. Report
+their minimum with φ = 1. This is a section resistance calculation for
+zero axial load and torsion. It does not check detailing, bond or development.
+
+### Shear hand checks
+
+The [unit tests](../../../crates/core/src/mechanics/flexure/shear/aci.rs)
+use a 300 × 500 mm rectangle, 30 MPa concrete, 4Ø20 GFRP at d = 460 mm,
+two Ø8 legs at 150 mm spacing and Saafi properties. Both GFRP moduli
+are 50 GPa and the bend design strength is 300 MPa. For the uncut
+rectangle use R22.5.5.1(a,b) with `A_f = 400π` mm² and
+`E_c = 25742.9602` MPa. P lies 100 mm above the bottom at horizontal
+coordinates 30 and 270 mm. The imposed field `T = 75 + 5x/6` in °C
+with x in mm gives 100 and 300 °C at P. The mean longitudinal modulus
+factor is 0.75.
+
+| Case | k_cr | λ_s | V_c [kN] | Legs [kN] | Resistance [kN] |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 20 °C, GFRP at 250 MPa per leg | 0.171220 | 1 | 54.355646 | 77.073740 | 131.429386 |
+| Imposed field, GFRP at 225 and 75 MPa | 0.150154 | 0.839181 | 41.863880 | 46.244244 | 88.108124 |
+| Imposed field, steel at 500 and 400 MPa | 0.150154 | 1 | 49.886571 | 138.732732 | 188.619302 |
+| Left 5 mm removed, cold bars, no legs | 0.172529 | 0.839181 | 45.196806 | 0 | 45.196806 |
+
+The hot GFRP forces total `16π(225 + 75)` N, below the 15750 N minimum
+per stirrup. From cold to hot in one minute, the 110 kN crossing occurs
+at 0.494662 min. Peak relative error across the hand checks including
+geometry and interpolation was 8.89e-16, with a regression bound of 1.12e-15.
+
+On the [ASTM E119 integration run](../../../crates/core/tests/aci_flexure.rs)
+above, adding 75 kN shear demand gives a shear crossing at 33.350 min
+and 27.836 kN at minute 60. This is an illustrative numerical check.
+Furnace comparisons belong to PYRO-44.
 
 ## Anchorage temperature — PYRO-42
 
