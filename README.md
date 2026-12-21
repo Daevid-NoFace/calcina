@@ -10,7 +10,7 @@ shear resistance of steel-reinforced concrete beams and slabs. The web app
 runs the Rust solver locally in WebAssembly. The native CLI uses the same
 solver for batch calculations.
 
-[Open Calcina](https://daevid-noface.github.io/calcina/) · [What's new in v0.3.0](CHANGELOG.md) · [Validation](#validation)
+[Open Calcina](https://daevid-noface.github.io/calcina/) · [What's new in v0.3.1](CHANGELOG.md) · [Validation](#validation)
 
 ## Worked example — which check fails first?
 
@@ -141,7 +141,7 @@ temperature benchmark for T or I sections.
 
 - Educational use only. Calcina does not certify fire resistance.
 - Steel reinforcement, concrete grades C20/25 to C50/60 and orthogonal
-  section templates only. FRP, columns and torsion are outside v0.3.0.
+  section templates only. FRP, columns and torsion are outside v0.3.1.
 - The zone method samples one profile per exposed edge. Review results
   near re-entrant corners where temperatures vary along the edge.
 - Web app: at most 40 401 mesh nodes (a 2 × 2 m rectangle at 10 mm cells).
