@@ -1,5 +1,6 @@
-//! Shared mechanics for the Annex B reduced-section methods.
+//! Shared reduced-section mechanics for EC2 and GFRP flexure.
 
+pub mod aci_flexure;
 mod profiles;
 mod resistance;
 pub mod shear;
@@ -9,12 +10,17 @@ use std::fmt;
 
 use crate::mesh::Mesh;
 use crate::project::{Project, ProjectError, Shape};
-use crate::reinforcement::{Bar, Materials};
+use crate::reinforcement::{Bar, Materials, ReinforcementMaterial};
 use crate::section::{Exposure, SLAB_STRIP};
 use crate::standards::ec2_2004::{SteelStrengthCurve, SteelType, k_es, k_s};
+use crate::standards::{aci_440_11, frp};
 
+use super::equilibrium::{LAMBDA, ULTIMATE_STRAIN};
 use super::geometry::WidthProfile;
-use super::{Bending, Equilibrium, EquilibriumError, ReducedSection, SteelBar, solve};
+use super::{
+    BarLaw, Bending, CompressionBlock, Equilibrium, EquilibriumError, ReducedSection, SteelBar,
+    solve_with_laws,
+};
 use profiles::{Profiles, ZoneFrame};
 use resistance::{check_demand, verified_class};
 
@@ -35,8 +41,14 @@ const NARROWING_FACTOR: f64 = 0.9;
 pub enum InputError {
     /// The project is invalid.
     Project(ProjectError),
-    /// The current resistance methods apply to steel reinforcement only.
+    /// The selected EC2 method applies to steel reinforcement only.
     UnsupportedGfrp,
+    /// The GFRP method needs at least one longitudinal GFRP row.
+    MissingLongitudinalGfrp,
+    /// The cylinder strength is outside the supported ACI range.
+    AciConcreteStrength,
+    /// A GFRP property cannot be represented in pascals.
+    GfrpPropertyOverflow,
     /// A valid project bar could not be located on the supplied thermal mesh.
     BarOutsideMesh {
         /// Zero-based index in the project's bar order.
@@ -69,6 +81,13 @@ impl fmt::Display for InputError {
             Self::UnsupportedGfrp => f.write_str(
                 "GFRP mechanical checks are not yet supported. Thermal analysis remains available.",
             ),
+            Self::MissingLongitudinalGfrp => f.write_str("ACI flexure requires longitudinal GFRP"),
+            Self::AciConcreteStrength => {
+                f.write_str("ACI flexure requires a cylinder strength of 21–50 MPa")
+            }
+            Self::GfrpPropertyOverflow => {
+                f.write_str("GFRP strength or modulus is too large to represent in pascals")
+            }
             Self::BarOutsideMesh { bar } => write!(f, "bar {bar} is outside the thermal mesh"),
             Self::SlabCentreOutsideMesh => {
                 f.write_str("slab centreline is outside the thermal mesh")
@@ -136,6 +155,17 @@ impl SlabProfile {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Method {
+    Isotherm500,
+    Zones,
+    Aci {
+        /// Whitney depth ratio at crushing [–].
+        beta: f64,
+        rectangular: bool,
+    },
+}
+
 /// Prepared calculation for a project and its thermal mesh.
 ///
 /// The same mesh must have produced the supplied temperature fields. The
@@ -151,7 +181,7 @@ pub(super) struct Flexure<'mesh> {
     slab_profile: Option<SlabProfile>,
     x_scale: f64,
     zones: Option<Profiles>,
-    zone_method: bool,
+    method: Method,
 }
 
 impl<'mesh> Flexure<'mesh> {
@@ -159,13 +189,16 @@ impl<'mesh> Flexure<'mesh> {
     pub(super) fn new(
         project: &Project,
         mesh: &'mesh Mesh,
-        zones: bool,
+        method: Method,
     ) -> Result<Self, InputError> {
         if project.duration_min == 0 {
             return Err(InputError::Project(ProjectError::InvalidDuration));
         }
         let section = project.section().map_err(InputError::Project)?;
-        if project.reinforcement.as_ref().is_some_and(|r| r.has_gfrp()) {
+        let zones = matches!(method, Method::Zones);
+        if !matches!(method, Method::Aci { .. })
+            && project.reinforcement.as_ref().is_some_and(|r| r.has_gfrp())
+        {
             return Err(InputError::UnsupportedGfrp);
         }
         let is_slab = matches!(project.section, Shape::Slab { .. });
@@ -191,6 +224,13 @@ impl<'mesh> Flexure<'mesh> {
                 .map_err(InputError::Project)?
                 .enumerate()
             {
+                if let ReinforcementMaterial::Gfrp {
+                    f_fu_mpa, e_f_mpa, ..
+                } = geometry.material
+                    && (!(f_fu_mpa * 1e6).is_finite() || !(e_f_mpa * 1e6).is_finite())
+                {
+                    return Err(InputError::GfrpPropertyOverflow);
+                }
                 let [x, y] = geometry.thermal_xy;
                 let (triangle, weights) = mesh
                     .locate(x, y)
@@ -219,7 +259,7 @@ impl<'mesh> Flexure<'mesh> {
             slab_profile,
             x_scale: if is_slab { 1.0 / SLAB_STRIP } else { 1.0 },
             zones: profiles,
-            zone_method: zones,
+            method,
         })
     }
 
@@ -255,7 +295,8 @@ impl<'mesh> Flexure<'mesh> {
         if frames.len().checked_sub(1) != Some(self.duration_min) {
             return Err(InputError::FrameCount);
         }
-        let mut setbacks_m = self.zone_method.then(|| Vec::with_capacity(frames.len()));
+        let mut setbacks_m =
+            matches!(self.method, Method::Zones).then(|| Vec::with_capacity(frames.len()));
         let mut points = Vec::with_capacity(frames.len());
         for (minute, values) in frames.iter().enumerate() {
             let frame = self.prepare(minute, values.as_ref())?;
@@ -264,7 +305,8 @@ impl<'mesh> Flexure<'mesh> {
                 history.push(frame.and_then(|f| f.zones?.setbacks));
             }
         }
-        let width_limit = (!self.zone_method).then_some(self.reference_width);
+        let width_limit =
+            matches!(self.method, Method::Isotherm500).then_some(self.reference_width);
         Ok(ResistanceSeries {
             demand: check_demand(&points, self.demand_knm, width_limit),
             points,
@@ -289,7 +331,7 @@ impl<'mesh> Flexure<'mesh> {
             return Ok(BendingTrace::slab_lateral_exposure(
                 minute,
                 bending,
-                self.zone_method,
+                matches!(self.method, Method::Zones),
             ));
         };
         let result = self.direction(&frame, bending);
@@ -322,22 +364,26 @@ impl<'mesh> Flexure<'mesh> {
                 self.x_scale,
             )),
         };
-        let widths = section
-            .as_ref()
-            .map(ReducedSection::width_profile)
-            .unwrap_or_default();
+        let widths = if matches!(self.method, Method::Aci { .. }) {
+            WidthProfile::default()
+        } else {
+            section
+                .as_ref()
+                .map(ReducedSection::width_profile)
+                .unwrap_or_default()
+        };
         let bars = self
             .bars
             .iter()
             .map(|bar| {
-                let temperature = self.mesh.eval(t, bar.triangle, bar.weights);
-                let steel = self.materials.steel;
-                ThermalBar {
-                    temperature,
-                    modulus_factor: k_es(temperature, steel),
-                    proof_factor: k_s(temperature, SteelStrengthCurve::ProofStress),
-                    tension_factor: k_s(temperature, SteelStrengthCurve::Tension(steel)),
+                let mut temperature = self.mesh.eval(t, bar.triangle, bar.weights);
+                if matches!(bar.geometry.material, ReinforcementMaterial::Gfrp { .. }) {
+                    // A convex interpolation must stay within the nodal range.
+                    // Even one ULP above a uniform 20 °C triggers Saafi's jump.
+                    let [a, b, c] = self.mesh.triangles[bar.triangle].map(|i| t[i]);
+                    temperature = temperature.clamp(a.min(b).min(c), a.max(b).max(c));
                 }
+                ThermalBar::new(temperature, bar.geometry.material, self.materials.steel)
             })
             .collect();
         Ok(Some(Frame {
@@ -345,6 +391,17 @@ impl<'mesh> Flexure<'mesh> {
             widths,
             bars,
             zones,
+            uncut_rectangle: matches!(
+                self.method,
+                Method::Aci {
+                    rectangular: true,
+                    ..
+                }
+            ) && slab_field
+                .as_deref()
+                .unwrap_or(t)
+                .iter()
+                .all(|&value| value <= LEVEL),
         }))
     }
 
@@ -352,23 +409,20 @@ impl<'mesh> Flexure<'mesh> {
         let mut selections = vec![CurveSelection::Proof; frame.bars.len()];
         let mut narrowing = None;
         let mut may_promote = true;
-        let mut steel: Vec<_> = self
-            .bars
-            .iter()
-            .zip(&frame.bars)
-            .map(|(bar, t)| SteelBar {
-                bar: bar.geometry,
-                elastic_modulus: ES * t.modulus_factor,
-                yield_strength: 0.0,
-            })
-            .collect();
         let f_yk = self.materials.f_yk_mpa * 1e6;
         let concrete_strength = self.materials.f_ck_mpa * 1e6 * frame.concrete_factor();
+        let ultimate = match self.method {
+            Method::Aci { .. } => aci_440_11::ULTIMATE_STRAIN,
+            _ => ULTIMATE_STRAIN,
+        };
 
         let result = loop {
-            for ((bar, t), selection) in steel.iter_mut().zip(&frame.bars).zip(&selections) {
-                bar.yield_strength = f_yk * t.strength_factor(*selection);
-            }
+            let laws = self
+                .bars
+                .iter()
+                .zip(&frame.bars)
+                .zip(&selections)
+                .map(|((bar, t), &selection)| t.law(bar.geometry, f_yk, selection));
             let factor = if narrowing.is_some() {
                 NARROWING_FACTOR
             } else {
@@ -378,12 +432,28 @@ impl<'mesh> Flexure<'mesh> {
                 .section
                 .as_ref()
                 .ok_or(EquilibriumError::NoConcrete)
-                .and_then(|section| solve(section, &steel, factor * concrete_strength, bending));
+                .and_then(|section| {
+                    solve_with_laws(
+                        section,
+                        laws,
+                        ultimate,
+                        |strain| match self.method {
+                            Method::Aci { beta, .. } => {
+                                aci_flexure::block(concrete_strength, beta, strain)
+                            }
+                            _ => CompressionBlock {
+                                stress: factor * concrete_strength,
+                                depth_factor: LAMBDA,
+                            },
+                        },
+                        bending,
+                    )
+                });
             let Ok(state) = &equilibrium else {
                 break equilibrium;
             };
 
-            if narrowing.is_none() {
+            if narrowing.is_none() && !matches!(self.method, Method::Aci { .. }) {
                 let depth = state.neutral_axis_depth;
                 let (edge_width, max_width) = frame
                     .widths
@@ -400,7 +470,12 @@ impl<'mesh> Flexure<'mesh> {
             }
 
             let mut changed = false;
-            for (selection, bar) in selections.iter_mut().zip(&state.bars) {
+            for ((selection, bar), thermal) in
+                selections.iter_mut().zip(&state.bars).zip(&frame.bars)
+            {
+                if thermal.tension_factor.is_none() {
+                    continue;
+                }
                 let eligible = bar.strain <= -TENSION_LIMIT;
                 let next = match *selection {
                     CurveSelection::Proof if may_promote && eligible => CurveSelection::Tension,
@@ -415,10 +490,30 @@ impl<'mesh> Flexure<'mesh> {
                 break equilibrium;
             }
         };
+        // A missing bracket is normally unresolved. In the GFRP method,
+        // complete loss of the tensile reinforcement is a known zero instead.
+        let no_tension = matches!(self.method, Method::Aci { .. })
+            && matches!(result, Err(EquilibriumError::NoBracket))
+            && frame
+                .section
+                .as_ref()
+                .and_then(ReducedSection::y_bounds)
+                .is_some_and(|[bottom, top]| {
+                    !self.bars.iter().zip(&frame.bars).any(|(bar, t)| {
+                        let y = bar.geometry.xy[1];
+                        t.base_factor > 0.0
+                            && t.modulus_factor > 0.0
+                            && match bending {
+                                Bending::Sagging => y < top,
+                                Bending::Hogging => y > bottom,
+                            }
+                    })
+                });
         Direction {
             result,
             selections,
             narrowing,
+            no_tension,
         }
     }
 }
@@ -428,6 +523,7 @@ struct Frame {
     widths: WidthProfile,
     bars: Vec<ThermalBar>,
     zones: Option<ZoneFrame>,
+    uncut_rectangle: bool,
 }
 
 impl Frame {
@@ -437,17 +533,55 @@ impl Frame {
 }
 
 struct ThermalBar {
+    /// Interpolated centre temperature [°C].
     temperature: f64,
+    /// Modulus ratio [–].
     modulus_factor: f64,
-    proof_factor: f64,
-    tension_factor: f64,
+    /// Steel proof stress or GFRP tensile strength ratio [–].
+    base_factor: f64,
+    /// High-strain tension curve for steel only [–].
+    tension_factor: Option<f64>,
 }
 
 impl ThermalBar {
+    fn new(temperature: f64, material: ReinforcementMaterial, steel: SteelType) -> Self {
+        match material {
+            ReinforcementMaterial::Steel {} => Self {
+                temperature,
+                modulus_factor: k_es(temperature, steel),
+                base_factor: k_s(temperature, SteelStrengthCurve::ProofStress),
+                tension_factor: Some(k_s(temperature, SteelStrengthCurve::Tension(steel))),
+            },
+            ReinforcementMaterial::Gfrp { model, .. } => Self {
+                temperature,
+                modulus_factor: frp::k_e(temperature, model),
+                base_factor: frp::k_f(temperature, model),
+                tension_factor: None,
+            },
+        }
+    }
+
     fn strength_factor(&self, selection: CurveSelection) -> f64 {
         match selection {
-            CurveSelection::Tension => self.tension_factor,
-            _ => self.proof_factor,
+            CurveSelection::Tension => self.tension_factor.unwrap_or(self.base_factor),
+            _ => self.base_factor,
+        }
+    }
+
+    fn law(&self, bar: Bar, f_yk: f64, selection: CurveSelection) -> BarLaw {
+        match bar.material {
+            ReinforcementMaterial::Steel {} => BarLaw::Steel(SteelBar {
+                bar,
+                elastic_modulus: ES * self.modulus_factor,
+                yield_strength: f_yk * self.strength_factor(selection),
+            }),
+            ReinforcementMaterial::Gfrp {
+                f_fu_mpa, e_f_mpa, ..
+            } => BarLaw::Gfrp {
+                bar,
+                elastic_modulus: e_f_mpa * 1e6 * self.modulus_factor,
+                tensile_strength: f_fu_mpa * 1e6 * self.base_factor,
+            },
         }
     }
 }
@@ -479,6 +613,7 @@ struct Direction {
     result: Result<Equilibrium, EquilibriumError>,
     selections: Vec<CurveSelection>,
     narrowing: Option<Narrowing>,
+    no_tension: bool,
 }
 
 impl Direction {
@@ -489,6 +624,9 @@ impl Direction {
         match &self.result {
             Ok(eq) => Resistance::Calculated { moment: eq.moment },
             Err(EquilibriumError::NoConcrete) => Resistance::NoConcrete,
+            Err(EquilibriumError::NoBracket) if self.no_tension => {
+                Resistance::NoTensionReinforcement
+            }
             Err(reason) => Resistance::Indeterminate { reason: *reason },
         }
     }

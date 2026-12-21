@@ -89,7 +89,7 @@ pub enum ReinforcementMaterial {
     Steel {},
     /// Glass fibre reinforced polymer with properties at 20 °C.
     Gfrp {
-        /// Tensile strength [MPa].
+        /// Design tensile strength at 20 °C, supplied after any environmental reduction [MPa].
         f_fu_mpa: f64,
         /// Tensile elastic modulus [MPa].
         e_f_mpa: f64,

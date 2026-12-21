@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M4.6 (`PYRO-40`), ACI 440.11-22 flexure on the reduced section.
+**Current step:** M4.7 (`PYRO-41`), ACI 440.11-22 shear.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -601,8 +601,14 @@ planning session of 2026-12-18:
    signs, a change in governing layer and steel outside the retained face.
    Peak relative depth and moment errors were 7.451e-10. The reference
    parabola is confined to tests. The production law belongs to PYRO-40.
-6. [ ] **Flexure, ACI 440.11-22 on the reduced section** (`PYRO-40`).
-   M_n,fi(t), t_fail, trace. Check: uniform 20 °C = cold ACI result (1e-6).
+6. [x] **[Flexure on the reduced section](validation/frp/README.md#flexure-on-the-reduced-section)**
+   (`PYRO-40`). The Rust core computes signed nominal moment histories,
+   first failure and traces for longitudinal GFRP and hybrid layouts.
+   The cold Whitney check matched the analytical solution within 1.31e-9
+   relative error (target 1e-6). At earlier rupture Calcina normalizes a
+   parabola-rectangle block to Whitney and reports the R22.3.1.1 comparison
+   separately for intact, singly reinforced rectangles. The web and CLI
+   integration remains with PYRO-46 and the subsequent editor work.
 7. [ ] **Shear, ACI 440.11-22** (`PYRO-41`). V_c with reduced width, GFRP
    stirrups at point P, steel stirrups with GFRP longitudinal bars. Check:
    hand calculation at 20 °C and with imposed temperatures.

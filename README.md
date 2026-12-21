@@ -140,9 +140,10 @@ temperature benchmark for T or I sections.
 ## Limitations
 
 - Educational use only. Calcina does not certify fire resistance.
-- Mechanical checks support steel reinforcement, concrete grades C20/25
-  to C50/60 and orthogonal section templates. The CLI accepts GFRP and
-  hybrid projects for thermal analysis only. Columns and torsion are outside scope.
+- Steel checks support concrete grades C20/25 to C50/60 and orthogonal
+  section templates. The Rust core also calculates [GFRP and hybrid flexure](docs/validation/frp/README.md#flexure-on-the-reduced-section)
+  for cylinder strengths of 21–50 MPa. The CLI accepts GFRP and hybrid
+  projects for thermal analysis only. Columns and torsion are outside scope.
 - The zone method samples one profile per exposed edge. Review results
   near re-entrant corners where temperatures vary along the edge.
 - Web app: at most 40 401 mesh nodes (a 2 × 2 m rectangle at 10 mm cells).
@@ -208,8 +209,11 @@ This example uses v3. To represent the same steel row in v2, omit `material`.
 ```
 
 Steel uses the project-wide `materials.steel` and `materials.f_yk_mpa`.
-GFRP requires positive tensile strength `f_fu_mpa` and elastic modulus
-`e_f_mpa`, both in MPa. The [reduction model](docs/validation/frp/README.md)
+GFRP requires positive design tensile strength `f_fu_mpa` and elastic modulus
+`e_f_mpa`, both at 20 °C in MPa. Supply the design value after any applicable
+environmental reduction. Calcina applies only the temperature factors and
+does not convert guaranteed strength to design strength.
+The [reduction model](docs/validation/frp/README.md)
 defaults to `"bisby"` and also accepts `"saafi"`. Omit `t_g_c` when the glass
 transition temperature in °C is unknown. The reader rejects unknown fields
 and GFRP properties on steel.

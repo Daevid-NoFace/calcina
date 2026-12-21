@@ -17,6 +17,8 @@ pub enum Resistance {
     NoConcrete,
     /// A zero reference concrete factor leaves no effective concrete in the zone method.
     NoEffectiveConcrete,
+    /// No active longitudinal bar can carry tension in this direction.
+    NoTensionReinforcement,
     /// The point has no reliable resistance.
     Indeterminate {
         /// Cause of the missing result.
@@ -31,7 +33,9 @@ impl Resistance {
     pub fn moment(self) -> Option<f64> {
         match self {
             Self::Calculated { moment } => Some(moment),
-            Self::NoConcrete | Self::NoEffectiveConcrete => Some(0.0),
+            Self::NoConcrete | Self::NoEffectiveConcrete | Self::NoTensionReinforcement => {
+                Some(0.0)
+            }
             Self::Indeterminate { .. } | Self::SlabLateralExposure => None,
         }
     }
@@ -93,7 +97,7 @@ pub enum DemandCheck {
         /// Largest verified class [min] allowed by Table B.1, from R60 to R240.
         /// With an indeterminate failure time this class is a lower bound.
         class_r_min: Option<u16>,
-        /// Highest numerical threshold [min] for the zone method, without a Table B.1 check.
+        /// Highest numerical threshold [min] for methods without a Table B.1 check.
         #[serde(skip_serializing_if = "Option::is_none")]
         numerical_threshold_min: Option<u16>,
         /// Whether the demand is verified at 30 minutes from the start.

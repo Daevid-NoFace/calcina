@@ -39,10 +39,10 @@ the SI solver. A leading R identifies commentary.
 | Size effect | Table 22.5.5.1.3 | Below minimum shear reinforcement use `λ_s = min(1, √(2/(1 + 0.004 d)))` with `d` in mm. At or above the minimum use 1. |
 | Vertical GFRP legs | §§22.5.3.3, 22.5.8.1–2, 22.5.8.5.1, .3, .5 | `V_f = A_fv f_ft d/s` counts all effective legs per spacing. The stress limit depends on §20.2.2.6. |
 
-**Boundary issue for PYRO-40.** The printed SI table includes 55 MPa in
-both (b) and (c). The values are 0.657142857 and 0.65 respectively.
-Resolve that endpoint explicitly before testing it. The table starts at
-21 MPa. Avoid extrapolating to weaker concrete.
+**Supported range.** The printed SI table includes 55 MPa in both (b)
+and (c), giving 0.657142857 and 0.65 respectively. Calcina limits GFRP
+flexure to 21–50 MPa, the intersection of the SI table and the project
+range. Revisit the overlap before extending the project above 50 MPa.
 
 ### Still needed from the maintainer
 
@@ -198,6 +198,95 @@ while the deeper one reaches 375 MPa. The three tensile forces are
 Maximum relative errors in depth and moment were each 7.451 × 10⁻¹⁰
 (limit 9.4 × 10⁻¹⁰). Maximum normalized force residual was 7.078 × 10⁻¹⁰
 (limit 10⁻⁹). These are numerical checks of the equilibrium engine.
+
+## Flexure on the reduced section
+
+PYRO-40. In Rust, prepare `mechanics::aci_flexure::AciFlexure` with the
+project and its thermal mesh. `point` evaluates one minute in both bending
+directions. `series` takes consecutive nodal fields starting at minute zero,
+selects the direction from the signed action and interpolates the first
+undershoot. Unknown samples interrupt interpolation. Time thresholds are
+numerical only. The EC2 Table B.1 class does not apply. `trace` returns the
+equilibrium, governing limit, calculation steps and contours for one direction.
+
+The method requires longitudinal GFRP. Each bar uses the concrete
+temperature at its centre. Calcina treats `f_ck_mpa` as the numerical
+value of f′c, takes `f_fu_mpa` as the supplied **design** strength at 20 °C
+and applies only k_f to that strength and k_E to the input modulus.
+The caller is responsible for any conversion from guaranteed strength.
+Chapter 20 qualification and environmental factors remain unverified.
+See the [Chapter 22 checks](#verified-in-the-si-extract) above.
+
+The section retains concrete at or below 500 °C. All bars keep their
+original coordinates. GFRP in compression adds zero force to the gross
+block. Steel in hybrid sections follows the M3 temperature curves and
+strain checks. Calcina uses φ = 1 for the fire comparison. The EC2 10%
+narrowing correction does not enter the ACI block. Empty concrete or
+complete loss of tension reinforcement gives zero resistance. Other
+unresolved equilibria remain unknown. One-way slabs use a 1 m strip
+with adiabatic sides.
+
+### Concrete block and rupture comparison
+
+Crushing and balanced failure use the Whitney block at ε_cu = 0.003.
+For earlier rupture, Calcina uses the shape of the
+[EC2 parabola-rectangle diagram](https://eurocodes.jrc.ec.europa.eu/sites/default/files/2022-06/EN1992_1_Walraven.pdf#page=50)
+(EN 1992-1-1:2004 §3.1.7 and Table 3.1). The normalization below is a
+Calcina assumption. The trace distinguishes the `aci_440_11.*` provisions
+from `calcina.normalized_parabola_rectangle`, `calcina.gfrp_fire` and
+the material fits.
+
+Let `z` be depth divided by neutral axis depth, measured from the retained
+compression face. At `r = ε_c / 0.002`, the dimensionless stress profile
+is `s(z) = 1 − max(0, 1 − r(1 − z))²`. Over 0 ≤ z ≤ 1, set
+`m = ∫s dz`, `β = 2∫zs dz / m` and `α = m/β`. At r = 1.5 these give
+α_u = 49/51 and β_u = 17/21. The effective stress and depth are
+
+```text
+σ_block = 0.85 f′c · α/α_u
+a       = β₁ c · β/β_u
+```
+
+Both factors meet Whitney continuously at crushing. The solver clips this
+equivalent block against the actual retained polygons. The profile moments
+assume constant width, so applying the same factors to irregular sections
+is an approximation. Independent experimental validation is pending.
+
+The equilibrium moment determines the resistance curve and failure time.
+For rupture in an intact rectangle or slab with a single homogeneous GFRP
+layer, the trace also reports the signed R22.3.1.1(a)–(b) comparison.
+It is omitted for varying effective properties, multiple layers, mixed
+reinforcement, T/I shapes and thermally cut sections.
+
+### Numerical checks
+
+Unless noted, the beam is 300 × 500 mm, d = 460 mm, f′c = 35 MPa,
+β₁ = 0.80, 2Ø16 GFRP with f_fu = 800 MPa and E_f = 50 GPa.
+The cold crushing reference solves the quadratic
+`0.85 f′c b β₁ c² + A_f E_f ε_cu (c − d) = 0`. For rupture the independent
+calculation integrated each polynomial branch by Simpson's rule, exact for
+the quadratic stress and cubic first moment. It then balanced axial force
+in mm and N before converting the resulting moment.
+
+| Case | Reference moment [kN·m] | Relative error |
+| --- | ---: | ---: |
+| 4Ø20, 20 °C, both signs, Whitney | ±293.862972 | 1.308e-9 |
+| 2Ø16, 20 °C, rupture | 141.755850 | 6.23e-11 |
+| Top 50 mm removed, bars at 20 °C | 125.816032 | 1.13e-10 |
+| Mirrored beam, Saafi at 300 °C | −36.116456 | 2.17e-11 |
+| 200 mm slab, d = 160 mm, 1 m width | 49.531454 | 7.74e-11 |
+| [Hybrid example](../../examples/hybrid-astm.json), 20 °C | 216.897580 | 7.47e-10 |
+
+The cold rupture comparison using R22.3.1.1 gives 138.635375 kN·m.
+The regression limit for equilibrium moments is 1.64e-9, about 1.25
+times the peak measured error and within the 1e-6 milestone tolerance.
+
+The ASTM E119 integration test adds a **150 kN·m sagging action** to the
+hybrid example and uses a 12 mm target mesh and 30 s time steps. On the
+same 61 thermal frames, Saafi and Bisby predict first failure at 23.230
+and 35.238 min, respectively. Their 60 min resistances are 22.144 and
+63.424 kN·m. These values exercise the solver and interpolation on an
+illustrative project. They are separate from the thesis and furnace cases.
 
 ## Anchorage temperature — PYRO-42
 

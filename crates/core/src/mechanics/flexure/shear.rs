@@ -2,8 +2,8 @@
 //! The effective tension area uses the same equilibrium as Annex B.1.
 
 use super::{
-    Bending, EquilibriumError, Flexure, Frame, Mesh, Project, SLAB_STRIP, SteelStrengthCurve,
-    TraceStep, resistance::first_failure,
+    Bending, EquilibriumError, Flexure, Frame, Mesh, Method, Project, SLAB_STRIP,
+    SteelStrengthCurve, TraceStep, resistance::first_failure,
 };
 pub use super::{FailureTime, InputError};
 use crate::reinforcement::Stirrups;
@@ -121,7 +121,7 @@ pub struct ShearSeries {
 impl<'mesh> Shear<'mesh> {
     /// Validate the project and prepare its 500 °C bending calculation.
     pub fn new(project: &Project, mesh: &'mesh Mesh) -> Result<Self, InputError> {
-        let flexure = Flexure::new(project, mesh, false)?;
+        let flexure = Flexure::new(project, mesh, Method::Isotherm500)?;
         let centre = if flexure.slab_profile.is_some() {
             0.5
         } else {

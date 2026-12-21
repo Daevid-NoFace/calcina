@@ -62,7 +62,8 @@ pub struct CompressionBlock {
 }
 
 /// First material limit reached under strain compatibility.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LimitState {
     /// Concrete reaches its ultimate strain before any GFRP bar ruptures.
     ConcreteCrushing,
