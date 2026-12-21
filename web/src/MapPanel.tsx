@@ -1,21 +1,25 @@
+import { useMemo, useState } from 'react'
 import { ResistancePanel } from './ResistancePanel'
 import type { Check } from './resistance'
-import type { Bar } from './reinforcement'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { COLORBAR_GRADIENT } from './field'
+import { barLabel, type Bar } from './reinforcement'
 import { bottomExposed, isSlab } from './edges'
-import { HeatMap } from './HeatMap'
+import { sampleAt } from './field'
+import { ThermalDrawing } from './HeatMap'
 import { useT } from './i18n'
 import type { SolverResult } from './types'
-import { addPin, removePin, type Pin, type TrackedPin } from './pins'
+import { addPin, PIN_COLORS, removePin, type Pin, type TrackedPin } from './pins'
 import { TtChart } from './TtChart'
-import { gasIso834 } from './tt'
+import { Timeline, usePlayback } from './Timeline'
+import { Inspector, Segmented, SidebarSlot, ToolbarSlot, useWorkspace } from './Workspace'
+import { ThermalInspector, type Reading } from './ThermalInspector'
+import { initialLayers, sampleFrame } from './thermal'
+import { useThermalText } from './thermalText'
+import './thermal.css'
 
-/** Width [px] the row keeps for the colour bar (~56), legend (120), two gaps (48) and the map's side label (32). */
-const MAP_RESERVED = 256
-const TICKS = [1200, 1000, 800, 600, 400, 200, 20]
+type View = 'overview' | 'section' | 'curves'
 
-export function MapPanel({ active, resistance, check, bars, r, computing, error, minute, setMinute, tracked, setPins }: {
+export function MapPanel({ active, resistance, check, bars, r, computing, error, minute, setMinute, tracked, setPins,
+  pendingOutline, pendingSlab, duration }: {
   active: boolean
   resistance: boolean
   check?: Check | null
@@ -27,155 +31,135 @@ export function MapPanel({ active, resistance, check, bars, r, computing, error,
   setMinute: (minute: number) => void
   tracked: TrackedPin[]
   setPins: (pins: TrackedPin[]) => void
+  pendingOutline?: Float64Array
+  pendingSlab?: boolean
+  duration?: number
 }) {
   const t = useT()
-  const [iso, setIso] = useState(true)
-  const [zones, setZones] = useState(false)
-  const [playing, setPlaying] = useState(false)
-  const max = r?.minutes ?? 0
+  const s = useThermalText()
+  const { compact, inspectorOpen, setInspectorOpen, selectedBar, selectBar, navigate, setModelTab, setNavOpen, problem } = useWorkspace()
+  const [pointId, setPointId] = useState<number>()
+  const [view, setView] = useState<View>('overview')
+  const [layers, setLayers] = useState(initialLayers)
+  const max = r?.minutes ?? (Number.isFinite(duration) ? Number(duration) : 0)
   const m = Math.min(minute, max)
-  // Playback state derived: it ends by itself at the last minute (no effect needed).
-  if (!active && playing) setPlaying(false)
-  const running = active && playing && m < max
+  const playback = usePlayback(active && !!r, m, max, setMinute)
   const pins = useMemo(() => tracked.filter((p): p is Pin => !p.pending && (!!bars || !p.bar)), [tracked, bars])
-  // The map is sized from the row it sits in: that row's width minus the colour bar, legend, gaps and side label.
-  const row = useRef<HTMLDivElement>(null)
-  const [maxW, setMaxW] = useState(MAP_RESERVED + 200)
-  useEffect(() => {
-    const el = row.current
-    if (!el) return
-    const ro = new ResizeObserver(() => {
-      const cs = getComputedStyle(el)
-      const inner = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
-      setMaxW(Math.max(200, Math.floor(inner - (resistance ? 112 : MAP_RESERVED))))
-    })
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [resistance])
-  useEffect(() => {
-    if (!running) return
-    // One timeout per minute: the end is detected here (an event path), not in an effect on state.
-    const id = setTimeout(() => {
-      setMinute(m + 1)
-      if (m + 1 >= max) setPlaying(false)
-    }, 50)
-    return () => clearTimeout(id)
-  }, [running, m, max, setMinute])
+  const data = useMemo(() => active && r ? sampleFrame(r, m, bars ?? []) : null, [active, r, m, bars])
+  const slab = useMemo(() => r ? isSlab(r.input) : !!pendingSlab, [r, pendingSlab])
+  if (!active) return null
 
-  const stats = useMemo(() => {
-    if (!r) return null
-    const n = r.nodes.length / 2
-    let lo = Infinity, hi = -Infinity
-    for (let k = m * n; k < (m + 1) * n; k++) {
-      const v = r.frames[k]
-      if (v < lo) lo = v
-      if (v > hi) hi = v
-    }
-    return { lo, hi }
-  }, [r, m])
-
-  const toggle = () => {
-    if (running) return setPlaying(false)
-    if (m >= max) setMinute(0)
-    setPlaying(true)
+  const bar = bars?.find(b => b.key === selectedBar?.key)
+  const point = bar ? undefined : pins.find(p => !p.bar && p.id === pointId)
+  const selected = bar ? pins.find(p => p.bar?.key === bar.key) : point
+  const temperatures = new Map<number, string>()
+  if (r && data) for (const p of pins) {
+    temperatures.set(p.id, s.temp(sampleAt(r, data.frame, p.x / 1000, p.y / 1000)))
   }
-
-  const seek = (value: number) => {
-    setPlaying(false)
-    setMinute(value)
+  let reading: Reading | undefined
+  const location = bar || point
+  if (location && data) {
+    const details = (bar ? 'Ø' + s.mm(bar.diameter) + ' · ' : '') +
+      (slab && !bar ? '' : 'x ' + s.mm(location.x) + ' · ') + 'y ' + s.mm(location.y) + ' mm'
+    const name = 'id' in location ? s.pinName(location) : s.barName(location, 'full')
+    const temperature = 'id' in location ? temperatures.get(location.id) ?? '—'
+      : s.temp(data.samples.find(sample => sample.bar.key === location.key)?.temp)
+    reading = { name, short: bar ? s.barName(bar) : name, details, temperature,
+      color: selected ? PIN_COLORS[selected.color] : 'var(--selection)' }
   }
-  const setbacks = resistance && zones ? check?.zones.setbacks_m[m] : undefined
-  const d = r?.d500[m]
-  const dd = (label: string, value: string, note?: string) => (
-    <div className="flex flex-col gap-0.5">
-      <dt className="text-xs text-slate-600">{label}</dt>
-      <dd className="m-0 text-xl font-semibold">{value}</dd>
-      {note && <span className="text-[11px] text-slate-600">{note}</span>}
-    </div>
-  )
-
-  return (
-    <div className={resistance ? 'grid items-start gap-5 lg:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)]' : ''}>
-      <section aria-labelledby="map-title" className="relative box-border flex min-w-0 flex-[999_1_560px] flex-col self-start overflow-hidden rounded-xl border border-slate-200 bg-white">
-        {computing && (
-          <div role="progressbar" aria-label={t.computing} className="absolute inset-x-0 top-0 h-[3px] overflow-hidden bg-slate-200">
-            <div className="h-[3px] w-2/5 animate-indeterminate bg-accent" />
-          </div>
-        )}
-        <div className="flex items-center justify-between gap-3 px-6 pt-5">
-          <h2 id="map-title" className="m-0 text-[15px] font-semibold">{t.map}</h2>
-          {computing && <span className="text-xs font-medium text-accent">{t.computing}</span>}
-          {error && !computing && <span role="alert" className="text-xs text-danger">{t.errSolver}: {error}</span>}
-        </div>
-
-        {resistance && <fieldset className="mx-5 mt-3 flex flex-wrap gap-4 text-[13px]">
-          <legend className="sr-only">{t.results.layers}</legend>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={iso} onChange={e => setIso(e.target.checked)} />
-            <span className="w-5 border-t-2 border-dashed border-slate-600" />{t.results.iso}</label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={zones} onChange={e => setZones(e.target.checked)} />
-            <span className="w-5 border-t-2 border-cyan-600" />{t.results.zones}</label>
-          {setbacks === null && <span>{t.results.emptyZone}</span>}
-        </fieldset>}
-        <div ref={row} className="box-border flex min-h-[420px] flex-auto flex-wrap items-start justify-center gap-4 p-3 sm:p-6">
-          {r && <HeatMap show500={!resistance || iso} setbacks={setbacks} bars={bars ?? []} onBar={bar => setPins(addPin(tracked, bar.sampleX, bar.y, bar))} maxW={maxW} r={r} minute={m} pins={pins} onPin={(x, y) => setPins(addPin(tracked, x, y))} />}
-          <div className="flex h-[360px] items-stretch gap-2" aria-hidden="true">
-            <div className="w-4 rounded" style={{ background: COLORBAR_GRADIENT }} />
-            <div className="flex flex-col justify-between text-xs text-slate-700">
-              {TICKS.map((k) => <span key={k}>{k}</span>)}
-            </div>
-          </div>
-          {!resistance && <div className="flex max-w-[120px] flex-col justify-center gap-1 text-xs text-slate-700">
-            <span className="font-semibold">°C</span>
-            <span className="inline-flex items-center gap-1.5">
-              <svg width="24" height="6" aria-hidden="true"><line x1="0" y1="3" x2="24" y2="3" stroke="#0f172a" strokeWidth="2" strokeDasharray="6 4" /></svg>
-              500 °C
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <svg width="24" height="6" aria-hidden="true"><line x1="0" y1="3" x2="24" y2="3" stroke="#0f172a" strokeWidth="1" strokeOpacity="0.55" /></svg>
-              {t.isoLegend}
-            </span>
-          </div>}
-        </div>
-
-        {!!bars?.length && <p className="px-6 pb-3 text-xs text-slate-600">{t.editor.tracking}</p>}
-        <div className="flex flex-col gap-3.5 border-t border-slate-200 px-6 pb-5 pt-4">
-          <div className="flex items-center gap-4">
-            <button type="button" onClick={toggle} disabled={!r} aria-label={running ? t.pause : t.play}
-              className="flex size-11 flex-none cursor-pointer items-center justify-center rounded-full border-0 bg-accent text-white hover:bg-accent-dark disabled:opacity-50">
-              {running
-                ? <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" fill="currentColor" /><rect x="9.5" y="2" width="3.5" height="12" fill="currentColor" /></svg>
-                : <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2 L14 8 L4 14 Z" fill="currentColor" /></svg>}
-            </button>
-            <div className="flex min-w-0 flex-auto flex-col gap-1">
-              <label htmlFor="in-t" className="sr-only">{t.time}</label>
-              <input id="in-t" type="range" min={0} max={max} step={1} value={m} disabled={!r}
-                onChange={e => seek(Number(e.target.value))} className="h-6 w-full accent-accent" />
-              <div className="flex justify-between text-[11px] text-slate-600">
-                {[0, 1, 2, 3, 4].map((k) => <span key={k}>{Math.round((k * max) / 4)} min</span>)}
-              </div>
-            </div>
-          </div>
-          {r && resistance && <p className="text-sm font-semibold text-accent">{m} min</p>}
-          {r && stats && !resistance && (
-            <dl className="m-0 grid grid-cols-2 gap-3 sm:grid-cols-5">
-              {dd(t.time, `${m} min`)}
-              {dd(t.gas, `${Math.round(gasIso834(m))} °C`)}
-              {dd(t.tmax, `${Math.round(stats.hi)} °C`)}
-              {dd(t.tmin, `${Math.round(stats.lo)} °C`)}
-              {Number.isNaN(d)
-                ? dd(t.iso, '—', bottomExposed(r.outline, r.exposure) ? t.notReached : t.bottomUnexposed)
-                : dd(t.iso, `${Math.round(d ?? 0)} mm`, t.depthNote)}
-            </dl>
-          )}
-        </div>
-
-        <div className="border-t border-slate-200 px-6 pb-5 pt-4">
-          <TtChart active={active} r={r} pins={pins} minute={m} onAdd={(x, y) => setPins(addPin(tracked, x, y))} onRemove={(id) => setPins(removePin(tracked, id))} />
-        </div>
-      </section>
-    {resistance && (check && r
-      ? <ResistancePanel check={check} minute={m} seek={seek} slab={isSlab(r.input)} />
-      : <p className="rounded-xl border border-slate-200 bg-white p-5" role="status">{check === null || error ? t.results.error : t.results.calculating}</p>)}
-    </div>
-  )
+  function choose(b?: Bar, id?: number) {
+    selectBar(b)
+    setPointId(id)
+  }
+  function onPin(x: number, y: number) {
+    const next = addPin(tracked, x, y)
+    setPins(next)
+    choose(undefined, next.at(-1)?.id)
+  }
+  function onBar(b: Bar) {
+    choose(b)
+    setPins(addPin(tracked, b.sampleX, b.y, b))
+  }
+  function remove(id: number) {
+    if (pointId === id) setPointId(undefined)
+    setPins(removePin(tracked, id))
+  }
+  const layer = (key: keyof typeof layers, label: string) => <label>
+    <input type="checkbox" checked={layers[key]} onChange={e => setLayers({ ...layers, [key]: e.target.checked })} />
+    {label}
+  </label>
+  const depth = !r ? '—' : Number.isFinite(r.d500[m]) ? s.decimal(r.d500[m]) + ' mm'
+    : bottomExposed(r.outline, r.exposure) ? s.before : t.bottomUnexposed
+  const setbacks = resistance && layers.zones ? check?.zones.setbacks_m[m] : undefined
+  const outline = r?.outline ?? pendingOutline
+  const noCheck = resistance && !(check && r && bars?.length)
+  const drawing = outline?.length && !error
+    ? <ThermalDrawing {...{ r, outline, slab, data, layers, depth, pins, reading, bar, setbacks, onPin, onBar }}
+        bars={bars ?? []} minute={m} point={point} enlarged={view === 'section'}
+        expand={noCheck ? undefined : () => setView(view === 'section' ? 'overview' : 'section')} clear={() => choose()} />
+    : <p className="app-status" role={error ? 'alert' : 'status'}>{error || t.computing}</p>
+  const model = () => {
+    setModelTab(error ? 'section' : 'reinforcement')
+    navigate('model')
+    setInspectorOpen(!compact || !!error)
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('.app-views button[aria-pressed=true]')?.focus())
+  }
+  const fallback = <div className="thermal-fallback" role="status">
+    <p>{error ? error : !bars ? problem || t.results.invalid : !bars.length ? t.results.noBars :
+      check === null ? t.results.error : t.results.calculating}</p>
+    {(error || !bars?.length || check === null) && <button className="lab-button" onClick={model}>
+      {error ? t.editor.model : bars?.length === 0 ? s.addBars : s.editBars}
+    </button>}
+  </div>
+  // A geometry error has no time domain. Keep the saved minute for the corrected model.
+  if (!outline && error) return <>{drawing}<Inspector>{fallback}</Inspector>{!inspectorOpen && fallback}</>
+  return <>
+    {!noCheck && <ToolbarSlot>
+      <Segmented<View> label={t.shell.views} value={view} options={[
+        { value: 'overview', label: t.shell.overview, icon: 'overview' },
+        { value: 'section', label: t.section, icon: 'section' },
+        { value: 'curves', label: resistance ? t.shell.curves : t.shell.history, icon: 'resistance' },
+      ]} onChange={setView} />
+    </ToolbarSlot>}
+    <SidebarSlot>
+      <div className="thermal-nav">
+        <fieldset>
+          <legend>{t.shell.layers}</legend>
+          {layer('iso', t.iso)}
+          {layer('others', s.others)}
+          {resistance && !noCheck ? layer('zones', s.zones) : layer('tracking', s.tracking)}
+          {!!bars?.length && layer('bars', t.editor.reinforcement)}
+          {layer('dimensions', s.dimensions)}
+        </fieldset>
+        {!!data?.samples.length && <>
+          <h3>{s.bars}</h3>
+          {data.samples.map(({ bar: b, temp, color }) =>
+            <button key={b.key} title={barLabel(b, t.editor)} aria-pressed={b.key === bar?.key}
+              onClick={() => {
+                onBar(b)
+                if (window.matchMedia('(max-width: 1139px)').matches) setNavOpen(false)
+              }}>
+              <i className="thermal-dot" style={{ background: color }} />{s.barName(b)}<span>{s.temp(temp)}</span>
+            </button>)}
+        </>}
+      </div>
+    </SidebarSlot>
+    <Timeline {...playback} disabled={!r} />
+    {resistance ? check && r && bars?.length
+      ? <ResistancePanel check={check} minute={m} seek={playback.seek} slab={isSlab(r.input)} view={view} depth={r.d500[m]}>
+          {drawing}
+        </ResistancePanel>
+      : <section className="thermal-work">
+          {drawing}
+          <Inspector>{fallback}</Inspector>
+          {!inspectorOpen && fallback}
+        </section>
+      : <section className={'thermal-work' + (view === 'overview' && r ? ' with-history' : '')} aria-busy={computing}>
+          {(view !== 'curves' || !r) && drawing}
+          <ThermalInspector {...{ r, slab, reading, tracked, depth, temperatures, remove }}
+            selected={selected?.id} minute={m} hi={data?.hi} lo={data?.lo} summary={view !== 'section' || !r}
+            select={p => choose(p.bar, p.bar ? undefined : p.id)} add={onPin} />
+          {view !== 'section' && r && <TtChart r={r} minute={m} pins={pins} selected={selected?.id} seek={playback.seek} />}
+        </section>}
+  </>
 }

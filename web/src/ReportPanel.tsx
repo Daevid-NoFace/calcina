@@ -3,21 +3,23 @@ import { MechanicsAnnex } from './MechanicsAnnex'
 import { useTracking } from './useTracking'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { DIM_KEYS, translateError, type BuilderState, type Inspected } from './builder'
-import { DocumentLanguage, useLang, useT } from './i18n'
+import { DocumentLanguage, useLang, useT, type Lang } from './i18n'
 import { fieldLabel, rowsOf, type Bar } from './reinforcement'
-import type { Report } from './report'
 import { outcomeMessage, reportRows, type Format, type Trace } from './reportData'
 import { TemperatureAnnex, ThermalAnnex, ValidationAnnex } from './ReportAnnexes'
-import { ReportInspector } from './ReportInspector'
 import { Plot } from './ResistancePanel'
 import { resistanceCurves } from './resistanceCurves'
-import type { Check, Failure } from './resistance'
+import { governing as governingCheck, type Check, type Failure } from './resistance'
 import { gasIso834 } from './tt'
 import type { SolverResult } from './types'
+import { ThermalActions, type Settings } from './ReportSettings'
+import { annexes, useReportLabels } from './reportLabels'
+import { ReportControls, WorkedLink, PageButtons } from './ReportControls'
+import { useWorkspace } from './Workspace'
+import { Timeline, usePlayback } from './Timeline'
 import './report.css'
 import './reportPages.css'
 
-type Settings = { report: Report; update: (next: Report) => void }
 type Props = Settings & {
   state: BuilderState
   r: SolverResult
@@ -29,189 +31,27 @@ type Props = Settings & {
   inspection: Inspected | null
 }
 const DerivationAnnex = lazy(() => import('./DerivationAnnex'))
-const annexes = ['A', 'B', 'C', 'D', 'E', 'F'] as const
-const methods = ['isotherm500', 'zones', 'shear'] as const
-function Configure({ report, update }: Settings) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const t = useT(),
-    d = t.report
-  return (
-    <>
-      <button className="lab-button" onClick={() => dialog.current?.showModal()}>
-        {d.configure}
-      </button>
-      <dialog
-        ref={dialog}
-        className="m-auto w-[440px] max-w-[94vw] rounded-xl p-6 backdrop:bg-slate-950/40"
-        aria-label={d.configure}
-      >
-        <div className="grid gap-3">
-          <h2 className="text-xl font-semibold">
-            {d.configure} · {t.editor.report}
-          </h2>
-          <label className="lab-label">
-            {d.language}
-            <select
-              className="lab-field"
-              value={report.language}
-              onChange={(e) => update({ ...report, language: e.target.value === 'es' ? 'es' : 'en' })}
-            >
-              <option value="es">Español</option>
-              <option value="en">English</option>
-            </select>
-          </label>
-          <label className="lab-label">
-            {t.results.direction}
-            <select
-              className="lab-field"
-              value={report.directions}
-              onChange={(e) => update({ ...report, directions: e.target.value === 'auto' ? 'auto' : 'both' })}
-            >
-              <option value="auto">{t.results.auto}</option>
-              <option value="both">{t.results.both}</option>
-            </select>
-          </label>
-          <fieldset>
-            <legend className="font-semibold">{d.annexes}</legend>
-            {annexes.map((key) => (
-              <label key={key} className="flex items-center gap-2 py-1">
-                <input
-                  type="checkbox"
-                  checked={report.annexes.includes(key)}
-                  onChange={(e) =>
-                    update({
-                      ...report,
-                      methods: key === 'F' && !report.methods.length ? [...methods] : report.methods,
-                      annexes: e.target.checked
-                        ? [...report.annexes, key].sort((a, b) => a.localeCompare(b))
-                        : report.annexes.filter((a) => a !== key),
-                    })
-                  }
-                />
-                {key} · {d[key]}
-              </label>
-            ))}
-            {report.annexes.includes('F') && (
-              <fieldset className="ml-5 border-l-2 border-blue-200 pl-3">
-                <legend className="sr-only">{d.F}</legend>
-                {methods.map((method) => (
-                  <label key={method} className="flex items-center gap-2 py-1">
-                    <input
-                      type="checkbox"
-                      checked={report.methods.includes(method)}
-                      onChange={(e) => {
-                        const next = e.target.checked
-                          ? [...report.methods, method]
-                          : report.methods.filter((m) => m !== method)
-                        update({
-                          ...report,
-                          methods: next,
-                          annexes: next.length ? report.annexes : report.annexes.filter((a) => a !== 'F'),
-                        })
-                      }}
-                    />
-                    {t.results[method]}
-                  </label>
-                ))}
-              </fieldset>
-            )}
-          </fieldset>
-          <p className="text-xs text-slate-600">{d.privacy}</p>
-          {(['project', 'element', 'author', 'notes'] as const).map((key) => {
-            const Field = key === 'notes' ? 'textarea' : 'input'
-            return (
-              <label className="lab-label" key={key}>
-                {d[key]}
-                <Field
-                  className="lab-field"
-                  value={report.identity?.[key] ?? ''}
-                  onChange={(e) =>
-                    update({ ...report, identity: { ...report.identity, [key]: e.target.value } })
-                  }
-                />
-              </label>
-            )
-          })}
-          <button className="lab-button lab-primary" onClick={() => dialog.current?.close()}>
-            {d.done}
-          </button>
-        </div>
-      </dialog>
-    </>
-  )
-}
 
 export function ReportPanel(props: Props) {
-  const { report, update, r, seek } = props
-  const t = useT()
-  const [preview, setPreview] = useState(false)
-  const [count, setCount] = useState(0)
-  return (
-    <div className={preview ? 'review preview' : 'review'}>
-      <div className="review-tools">
-        <strong>{t.report.review}</strong>
-        <label>
-          {t.time} <b>{report.minute} min</b>
-          <input
-            type="range"
-            min={0}
-            max={r.minutes}
-            value={report.minute}
-            onChange={(e) => seek(e.target.valueAsNumber)}
-          />
-        </label>
-        <span aria-live="polite">
-          {count ? t.report.pages + ' ' + count : t.report.preparing} · {report.language.toUpperCase()}
-        </span>
-        <div className="review-views">
-          <button
-            type="button"
-            className="lab-button"
-            aria-pressed={!preview}
-            onClick={() => setPreview(false)}
-          >
-            {t.report.continuous}
-          </button>
-          <button
-            type="button"
-            className="lab-button"
-            aria-label={t.report.preview}
-            aria-pressed={preview}
-            onClick={() => setPreview(true)}
-          >
-            A4
-          </button>
-        </div>
-        <Configure report={report} update={update} />
-        <button
-          type="button"
-          className="lab-button lab-primary"
-          disabled={!count}
-          onClick={() => window.print()}
-        >
-          {t.report.print}
-        </button>
-      </div>
-      <DocumentLanguage lang={report.language}>
-        <Document {...props} preview={preview} onCount={setCount} />
-      </DocumentLanguage>
-    </div>
-  )
+  const { report, seek, r } = props
+  const { lang } = useLang()
+  const playback = usePlayback(true, report.minute, r.minutes, seek)
+  return <>
+    <Timeline {...playback} />
+    <DocumentLanguage lang={report.language}>
+      <Document {...props} seek={playback.seek} ui={lang} />
+    </DocumentLanguage>
+  </>
 }
 
 function Document({
-  report,
-  state,
-  r,
-  seek,
-  bars,
-  check,
-  trace,
-  incomplete,
-  inspection,
-  preview,
-  onCount,
-}: Props & { preview: boolean; onCount: (count: number) => void }) {
+  report, state, r, seek, bars, check, trace, incomplete, inspection, update, ui,
+}: Props & { ui: Lang }) {
+  const { compact, setInspectorOpen } = useWorkspace()
+  const copy = useReportLabels()
+  const [detail, setDetail] = useState(false)
+  const [preview, setPreview] = useState(false)
+  const [page, setPage] = useState(0)
   const t = useT(),
     d = t.report,
     labels = t.results
@@ -230,35 +70,55 @@ function Document({
   const mechanics = check && !unsupported ? check : null
   const pending = !!bars.length && (check === undefined || (!!mechanics && trace === undefined))
   const { source, sheets, count } = useReportPages(d.notice, pending)
-  useEffect(() => onCount(count), [count, onCount])
+  const available = annexes.filter(a => a === 'A' || a === 'B' || (a === 'C' ? check : mechanics))
   const sections = [
     'summary' as const,
     ...(mechanics || identity?.notes ? ['history' as const] : []),
-    ...annexes.filter(
-      (a) => report.annexes.includes(a) && (a === 'A' || a === 'B' || (a === 'C' ? check : mechanics)),
-    ),
+    ...available.filter(a => report.annexes.includes(a)),
   ]
   useEffect(() => {
-    const update = () => {
-      const sections = root.current?.querySelectorAll<HTMLElement>(preview ? '.sheet-frame' : 'section') ?? []
-      let current = 'summary'
-      for (const section of sections)
-        if (section.getBoundingClientRect().top <= 145) current = section.dataset.part ?? section.id
-      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2)
-        current = sections[sections.length - 1]?.dataset.part ?? sections[sections.length - 1]?.id ?? current
-      setActive(current)
+    root.current?.focus({ preventScroll: true })
+  }, [])
+  useEffect(() => {
+    const scroller = root.current!
+    const onScroll = () => {
+      const blocks = scroller.querySelectorAll<HTMLElement>(preview ? '.sheet-frame' : 'section')
+      const top = scroller.getBoundingClientRect().top + 36
+      const end = scroller.scrollHeight - scroller.scrollTop <= scroller.clientHeight + 2
+      let index = 0
+      while (index + 1 < blocks.length && (end || blocks[index + 1].getBoundingClientRect().top <= top)) index++
+      const block = blocks[index]
+      if (!block) return
+      setActive(block.dataset.part ?? block.id)
+      if (preview) setPage(index)
     }
-    update()
-    window.addEventListener('scroll', update, { passive: true })
-    return () => window.removeEventListener('scroll', update)
+    onScroll()
+    scroller.addEventListener('scroll', onScroll, { passive: true })
+    return () => scroller.removeEventListener('scroll', onScroll)
   }, [check, report.annexes, identity?.notes, preview, count])
-  const go = (id: string) => {
-    const part = id.startsWith('detail-') ? document.getElementById(id)?.closest('section')?.id : id
-    const target = preview
-      ? (sheets.current?.querySelector('[data-detail="' + id + '"]') ??
-        sheets.current?.querySelector('[data-part="' + part + '"]'))
-      : document.getElementById(id)
-    target?.scrollIntoView()
+
+  function go(id: string, a4 = preview) {
+    if (compact) setInspectorOpen(false)
+    requestAnimationFrame(() => {
+      const section = document.getElementById(id)
+      const part = section?.closest('section')?.id ?? id
+      const target = a4
+        ? (sheets.current?.querySelector('[data-detail="' + id + '"]')?.closest('.sheet-frame') ??
+          sheets.current?.querySelector('[data-part="' + part + '"]'))
+        : section
+      target?.scrollIntoView({ block: 'start' })
+    })
+  }
+  function changeView(next: boolean) {
+    if (preview === next) return
+    setPreview(next)
+    if (active === 'F' && detail && workedKey) go('detail-worked-' + workedKey, next)
+    else go(active, next)
+  }
+  function showDetail(key: string) {
+    select(key)
+    setDetail(true)
+    setInspectorOpen(true)
   }
   const fmt: Format = (v, digits = 2) =>
     v == null ? '—' : v.toLocaleString(lang, { minimumFractionDigits: digits, maximumFractionDigits: digits })
@@ -293,57 +153,77 @@ function Document({
             : !check
               ? labels.calculating
               : null
-  const metrics =
-    flex || shear
-      ? [
-          [d.class, flex?.rating ? 'R' + flex.rating : '—'],
-          [d.failM, failure(flex?.failure)],
-          [d.failV, failure(shear?.failure)],
-        ]
-      : [
-          [t.duration, r.minutes + ' min'],
-          [t.gas, fmt(gasIso834(minute), 1) + ' °C'],
-          [d.nodes, String(r.metadata.node_count)],
-        ]
+  const worked = selected && report.methods.includes(selected.method)
+    ? selected
+    : rows.find(row => report.methods.includes(row.method))
+  const workedKey = worked?.method === 'shear' ? governing ?? trace?.shear.directions[0]?.bending : worked?.key
+  function goWorked() {
+    if (worked && workedKey) {
+      select(worked.key)
+      setDetail(true)
+      if (!compact) setInspectorOpen(true)
+      go('detail-worked-' + workedKey)
+    } else go('F')
+  }
+
+  const first = governingCheck(rows.flatMap(row => row.comparison ?? []))
+  const metrics: { label: string; value: string; primary?: boolean; failed?: boolean }[] = flex || shear ? [
+    { label: d.failV, value: failure(shear?.failure), primary: first.global === 'shear',
+      failed: shear?.failure.status === 'failed' && shear.failure.minute <= minute },
+    { label: copy.bending, value: failure(flex?.failure), primary: first.global === 'isotherm500',
+      failed: flex?.failure.status === 'failed' && flex.failure.minute <= minute },
+    { label: copy.rating, value: flex?.rating ? 'R' + flex.rating : '—' },
+  ] : [
+    { label: t.duration, value: r.minutes + ' min' },
+    { label: t.gas, value: fmt(gasIso834(minute), 1) + ' °C' },
+    { label: copy.depth, value: Number.isFinite(r.d500[minute]) ? fmt(r.d500[minute], 1) + ' mm' : '—' },
+  ]
+  const faces = r.exposure.filter(code => code === 0).length
+  const face = faces === 1 ? t.shell.face : t.shell.faces
+  const exposed = faces === 1 ? t.shell.exposedOne : t.shell.exposed
+  const thermalOnly = !bars.length
+  const name = identity?.element || identity?.project || d.title
+  const runningTitle = name.length > 64 ? Array.from(name).slice(0, 60).join('') + '…' : name
   return (
-    <div className="review-layout" lang={lang} ref={root}>
-      <nav aria-label={d.index} className="review-index">
-        <strong>{d.index}</strong>
-        {sections.map((id) => (
-          <button key={id} aria-current={active === id ? 'location' : undefined} onClick={() => go(id)}>
-            <span>{id.length === 1 ? id : '·'}</span>
-            {d[id]}
-          </button>
-        ))}
-      </nav>
+    <div className={preview ? 'review preview' : 'review'} lang={lang} ref={root} tabIndex={-1}
+      role="region" aria-label={d.summary}>
+      <DocumentLanguage lang={ui}>
+        <ReportControls {...{ report, update, available, sections, active, count, preview, changeView, detail, setDetail }}
+          inspection={{ rows, selected, select, trace, r, bars, minute, governing, jump: go }} />
+        {preview && !!count && <PageButtons {...{ page, count }} go={i =>
+          sheets.current?.children[i]?.scrollIntoView({ block: 'start' })} />}
+      </DocumentLanguage>
       <div className="report-column">
         <article ref={source} className="continuous-report" inert={preview}>
-          <section id="summary">
+          <section id="summary" className={thermalOnly ? 'report-thermal-summary' : ''} data-first={first.global}>
             <div className="folio masthead">
+              <span><img src={import.meta.env.BASE_URL + 'calcina-logo-light.svg'} alt="Calcina" /></span>
               <span>
-                Calcina v{__APP_VERSION__} · {d.title}
+                <span className="report-title">{d.title}</span>
+                <span className="report-running-title">{runningTitle}</span>　/　EN 1992-1-2:2004　/　{minute} min
               </span>
-              <span>EN 1992-1-2:2004 · {date.toLocaleDateString(lang)}</span>
             </div>
             <div className="folio">
-              {d.summary} · {minute} min
+              {d.summary}　/　{minute} min
             </div>
             <h1>
               {mechanics ? d.resistance : t.editor.thermal}
               {identity?.element && <> · <span data-cover-field={d.element}>{identity.element}</span></>}
             </h1>
-            <p>
-              {identity?.project && <span data-cover-field={d.project}>{identity.project}</span>}
-              {identity?.project && identity.author && ' · '}
-              {identity?.author && <span data-cover-field={d.author}>{identity.author}</span>}
+            <p className="report-description">
+              {identity?.project && <span className="report-project"><span data-cover-field={d.project}>{identity.project}</span>　/　</span>}
+              {state.template === 'rect'
+                ? state.dims.b + ' × ' + state.dims.h + ' mm'
+                : t.builder.templates[state.template] + ' · ' +
+                  DIM_KEYS[state.template].map(key => key + ' = ' + state.dims[key] + ' mm').join(' · ')}
+              {slab && ' · ' + d.width}　/　ISO 834 · {faces} {lang === 'es' ? face + ' ' + exposed : exposed + ' ' + face}　/　{r.minutes} min
             </p>
-            <p>
-              {t.builder.templates[state.template]} ·{' '}
-              {DIM_KEYS[state.template].map((key) => key + ' = ' + state.dims[key] + ' mm').join(' · ')} · ISO
-              834 {slab && ' · ' + d.width}
+            <p className="report-byline">
+              {identity?.author && <><span data-cover-field={d.author}>{identity.author}</span> · </>}
+              {date.toLocaleDateString(lang)} · Calcina v{__APP_VERSION__}
             </p>
             {mechanics && (
-              <p data-cover-field={t.editor.reinforcement}>
+              <p className="report-reinforcement" data-cover-field={t.editor.reinforcement}>
                 {rowsOf(reinforcement)
                   .map(
                     ({ face, row }) =>
@@ -353,7 +233,7 @@ function Document({
                 {stirrups &&
                   ' · ' +
                     t.editor.stirrups +
-                    ' Ø' +
+                    ' ' + stirrups.legs + 'Ø' +
                     stirrups.diameter_mm +
                     ' / ' +
                     stirrups.spacing_mm +
@@ -361,13 +241,19 @@ function Document({
               </p>
             )}
             <dl className="metrics">
-              {metrics.map(([label, value]) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>{value}</dd>
+              {metrics.map(metric => (
+                <div key={metric.label} className={metric.primary ? 'report-primary' : ''}>
+                  <dt>
+                    {metric.primary && <span className="report-first">
+                      {labels.global} · {first.global === 'shear' ? labels.shear : labels.isotherm500}
+                    </span>}
+                    <span>{metric.label}</span>
+                  </dt>
+                  <dd className={metric.failed ? 'exceeded' : ''}>{metric.value}</dd>
                 </div>
               ))}
             </dl>
+            {thermalOnly && <p>{copy.notChecked}</p>}
             {problem && (
               <p role="status" className="notice">
                 {(incomplete || (inspection && !inspection.ok) || unsupported || check === null) && (
@@ -388,10 +274,13 @@ function Document({
             )}
             {mechanics && (
               <>
-                <h2>
-                  {flex || shear ? d.checks : labels.capacity} · {minute} min
+                <h2 className="report-checks">
+                  {flex || shear ? d.checks : labels.capacity} {labels.at} {minute} min
+                  {flex && <small>{mechanics.isotherm500.demand.status === 'checked' &&
+                    (mechanics.isotherm500.demand.bending === 'sagging' ? labels.positive : labels.negative)}
+                    {shear && ' · ' + labels.shear}</small>}
                 </h2>
-                <div className="scroll-table">
+                <div className="scroll-table report-results" data-simple={rows.length === 3 && !!shear && !!flex}>
                   <table>
                     <thead>
                       <tr>
@@ -404,34 +293,24 @@ function Document({
                       {rows.map((row) => {
                         const ratio = row.comparison?.ratio
                         return (
-                          <tr key={row.key} className={row === selected ? 'selected' : ''}>
+                          <tr key={row.key} data-method={row.method}
+                            className={detail && row === selected ? 'selected' : ''}
+                            onClick={() => showDetail(row.key)}>
                             <th>
-                              <button
-                                aria-pressed={row === selected}
-                                onClick={() => {
-                                  select(row.key)
-                                  if (matchMedia('(max-width:800px)').matches)
-                                    root.current?.querySelector('aside')?.scrollIntoView({ block: 'center' })
-                                }}
-                              >
-                                {labels[row.method]}{' '}
-                                {row.direction ? (row.direction === 'sagging' ? '(+)' : '(−)') : ''}
+                              <button aria-pressed={detail && row === selected}>
+                                {row.method === 'zones' ? labels.reference : labels[row.method]}{' '}
+                                {rows.length > 3 && row.direction ? (row.direction === 'sagging' ? '(+)' : '(−)') : ''}
                               </button>
                             </th>
-                            <td>{row.comparison ? fmt(row.comparison.action) + ' ' + row.unit : '—'}</td>
-                            <td>
+                            <td data-label={labels.action}>{row.comparison ? fmt(row.comparison.action) + ' ' + row.unit : '—'}</td>
+                            <td data-label={labels.capacity}>
                               <b>
                                 {row.capacity == null ? labels.unknown : fmt(row.capacity) + ' ' + row.unit}
                               </b>
                             </td>
-                            <td>
-                              {ratio == null ? (
-                                '—'
-                              ) : (
-                                <span className={ratio > 1 ? 'exceeded' : ''}>
-                                  <meter min="0" max="1" value={Math.min(ratio, 1)} /> {fmt(100 * ratio)} %
-                                </span>
-                              )}
+                            <td data-label="E/R">
+                              {ratio == null ? '—' :
+                                <span className={ratio > 1 ? 'exceeded' : ''}>{fmt(100 * ratio)}%</span>}
                             </td>
                           </tr>
                         )
@@ -447,7 +326,12 @@ function Document({
                       : !flex || !shear
                         ? labels.partial
                         : null}{' '}
-                  {labels.scope}
+                  {rows.map(({ key, comparison: c, method, unit }) =>
+                    c && c.capacity !== null && (c.ratio ?? 0) > 1 && <span key={key} className="report-deficit">
+                      {copy.overload(method === 'zones' ? labels.reference : labels[method],
+                        fmt(Math.abs(c.action) - Math.abs(c.capacity)) + ' ' + unit)}{' '}
+                    </span>)}
+                  {flex?.rating ? copy.scope('R' + flex.rating) : labels.scope}
                 </p>
                 {rows.some(
                   (row) =>
@@ -455,13 +339,6 @@ function Document({
                     row.direction &&
                     mechanics[row.method].points[minute][row.direction].status.startsWith('no_'),
                 ) && <p className="notice">{d.loss}</p>}
-                {rows
-                  .filter((row) => (row.comparison?.ratio ?? 0) > 1)
-                  .map((row) => (
-                    <p className="notice" key={row.key}>
-                      {labels[row.method]} · {d.overload}
-                    </p>
-                  ))}
                 {curves?.gaps && <p className="notice">{labels.gap}</p>}
                 {rows
                   .filter((row) => row.capacity === null)
@@ -478,9 +355,16 @@ function Document({
                   ))}
               </>
             )}
-            <p className="notice">
-              <b>{d.notice}</b> {t.spallingShort} {mechanics && d.limits}
+            <p className="notice report-scope">
+              <b>{d.notice}</b> <span>{t.spallingShort} {mechanics && d.limits}</span>
             </p>
+            {/* Screen-only controls are excluded from the static print snapshot. */}
+            <div className="trace-details" lang={ui}>
+              <DocumentLanguage lang={ui}>
+                {sections.includes('F') && <WorkedLink language={lang} count={count} onClick={goWorked} />}
+                {thermalOnly && <ThermalActions {...{ report, update, available, count }} />}
+              </DocumentLanguage>
+            </div>
           </section>
           {sections.includes('history') && (
             <section id="history">
@@ -559,15 +443,9 @@ function Document({
               </section>
             ))}
         </article>
-        {preview && !count && <p role="status">{d.preparing}</p>}
         <div className="report-pages" ref={sheets} />
+        {preview && !count && <p role="status">{d.preparing}</p>}
       </div>
-      <ReportInspector
-        {...{ rows, selected, select, trace, r, bars, minute, fmt }}
-        governing={governing}
-        jump={(id) => go(id)}
-        annexes={sections}
-      />
     </div>
   )
 }

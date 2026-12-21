@@ -1,4 +1,5 @@
 import { useT } from './i18n'
+import { Icon } from './Icon'
 import type { Bar } from './reinforcement'
 import type { Direction } from './resistance'
 import { legSamples, type FlexureTrace, input, type Format, type ReportRow, type Trace } from './reportData'
@@ -54,10 +55,7 @@ export function ReportInspector({
     </div>
   )
   return (
-    <aside className="review-detail">
-      <div className="folio">
-        {d.detail} · {minute} min
-      </div>
+    <div className="review-detail">
       {selected && (
         <select
           className="lab-field"
@@ -75,8 +73,8 @@ export function ReportInspector({
       <figure>
         <SectionGraphic {...{ r, bars, flex, legs }} shear={selected?.method === 'shear'} />
         <figcaption>
-          {flex?.retained_contours_m ? t.results.layers : t.section} · {fmt(w * 1000, 1)} ×{' '}
-          {fmt(height * 1000, 1)} mm
+          {flex?.retained_contours_m ? t.results.layers : t.section} · {fmt(w * 1000, 0)} ×{' '}
+          {fmt(height * 1000, 0)} mm
         </figcaption>
       </figure>
       <dl className="specs">
@@ -116,7 +114,7 @@ export function ReportInspector({
       {selected && !trace && <p role="status">{trace === null ? d.unavailable : t.computing}</p>}
       {selected && annexes.includes(annex) && (
         <button
-          className="lab-button lab-primary mt-3 w-full"
+          className="lab-button mt-3 w-full"
           onClick={() =>
             jump(
               'detail-' +
@@ -127,10 +125,10 @@ export function ReportInspector({
           }
           disabled={!trace}
         >
-          {d.jump} {annex} →
+          <Icon name="back" size={16} />{d.jump} {annex}
         </button>
       )}
-    </aside>
+    </div>
   )
 }
 

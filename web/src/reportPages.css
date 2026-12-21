@@ -1,60 +1,4 @@
-.report-column {
-  position: relative;
-  min-width: 0;
-}
-.review-views {
-  display: flex;
-}
-.review-views button:first-child {
-  border-radius: 8px 0 0 8px;
-}
-.review-views button:last-child {
-  border-radius: 0 8px 8px 0;
-}
-.review-tools > span {
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.review-tools button {
-  white-space: nowrap;
-}
-@media (max-width: 1080px) {
-  .review-tools > strong {
-    display: none;
-  }
-}
-@media (max-width: 800px) {
-  .review-tools {
-    flex-wrap: wrap;
-    justify-content: center;
-  }
-  .review-tools > label {
-    justify-content: center;
-  }
-  .review-tools button {
-    padding-inline: 8px;
-  }
-}
-@media (max-width: 600px) {
-  .review-tools {
-    gap: 5px;
-  }
-  .review-tools > label {
-    flex: 1 0 100%;
-  }
-  .review-tools input[type='range'] {
-    width: 45%;
-  }
-  .review-tools button {
-    font-size: 12px;
-    padding-inline: 6px;
-  }
-  .review section,
-  .review .sheet-frame {
-    scroll-margin-top: 114px;
-  }
-}
+.report-column { position: relative; min-width: 0; }
 @media screen {
   .review:not(.preview) .report-pages,
   .preview .continuous-report {
@@ -67,34 +11,52 @@
     overflow: hidden;
     height: 0;
   }
+  .preview {
+    background: var(--control);
+    /* Hidden source edits must not move the reader to a different sheet. */
+    overflow-anchor: none;
+  }
+  .preview .report-column {
+    --page-width: min(210mm, 100% - 32px, max(360px, (100cqh - 40px) * 210 / 297));
+    overflow: clip;
+    padding-top: 20px;
+  }
   .preview .continuous-report {
+    width: var(--page-width);
+    padding-inline: 8px;
     z-index: -1;
     clip-path: inset(100%);
   }
-  .preview .report-column {
-    overflow: clip;
-  }
-  .review .sheet-block {
-    scroll-margin-top: 114px;
-  }
-  .preview .report-pages {
-    position: relative;
-    background: #edf2f8;
-  }
   .sheet-frame {
-    width: min(210mm, 100%);
+    width: var(--page-width);
     aspect-ratio: 210/297;
     margin: 0 auto 20px;
+    background: white;
     overflow: hidden;
-    box-shadow: 0 2px 6px #19345620;
-    scroll-margin-top: 90px;
+    box-shadow: var(--shadow);
+    scroll-margin-top: 20px;
   }
   .sheet-frame .a4-sheet {
     transform-origin: top left;
     transform: scale(var(--paper-scale, 1));
   }
+  .review-pager {
+    display: none;
+    pointer-events: none;
+    position: sticky;
+    top: 50%;
+    z-index: 1;
+    height: 0;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 5%;
+  }
+  .review-pager button { pointer-events: auto; }
+  .review-pager button:first-child svg { transform: rotate(180deg); }
+  @container (min-width: 640px) and (aspect-ratio > 1/1) {
+    .review-pager { display: flex; }
+  }
 }
-
 /* The same physical sheet is used for preview and printing. Only its outer
  * frame scales on screen. Inside it, dimensions never depend on viewport. */
 .review article.a4-sheet {
@@ -111,7 +73,7 @@
   font-size: 12px;
   line-height: 1.4;
 }
-.a4-sheet .masthead {
+.review .a4-sheet .masthead {
   margin: 0;
   padding-bottom: 8px;
   letter-spacing: 0;
@@ -220,13 +182,15 @@
     display: block;
     position: static;
     max-width: none;
+    height: auto;
+    overflow: visible;
+    container-type: normal;
     width: auto;
     margin: 0;
     padding: 0;
   }
-  body:has(.review) #root > :not(main),
+  .review-pager,
   main:has(.review) > :not(.review),
-  .review-tools,
   .review-index,
   .review-detail,
   .continuous-report,

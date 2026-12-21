@@ -1,16 +1,17 @@
 import { barLabel, rowsOf, type Bar } from './reinforcement'
-import { useEffect, useMemo, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   DIM_KEYS, EXPOSURES, TEMPLATES, dimLines, drawOutline, fmt, isLocked, paint, paintAll, setDim, setDuration, switchTemplate, translateError,
   type BuilderState, type DimLine, type Exposure, type Inspected, type Template,
 } from './builder'
-import { useT } from './i18n'
+import { useLang, useT } from './i18n'
+import { Icon } from './Icon'
+import { Inspector, Segmented, SidebarSlot, ToolbarSlot, useWorkspace, type ModelTab } from './Workspace'
+import { ActionSummary, ThermalButton } from './modeling'
+import { useModelText } from './modelText'
+import type { ModelDraft } from './modelDraft'
 
-const STYLE: Record<Exposure, { color: string; w: number; dash?: string }> = {
-  fire: { color: '#c2410c', w: 5 },
-  ambient: { color: '#94a3b8', w: 4 },
-  adiabatic: { color: '#334155', w: 4, dash: '7 5' },
-}
+const STYLE = { fire: 'var(--demand)', ambient: '#697991', adiabatic: '#36465a' }
 const ICON: Record<Template, string> = {
   rect: 'M6 4h12v16H6z',
   slab: 'M3 9h18v6H3z',
@@ -18,52 +19,27 @@ const ICON: Record<Template, string> = {
   i_beam: 'M5 4h14v4h-5v8h5v4H5v-4h5V8H5z',
 }
 
-const PANEL_W = 372
-const MAX_H = 360
-const M = { l: 64, r: 64, t: 40, b: 44 }
+
+function Sample({ kind }: { kind: Exposure }) {
+  return <span aria-hidden="true" className="model-sample" style={{ color: STYLE[kind], borderStyle: kind === 'adiabatic' ? 'dashed' : 'solid' }} />
+}
 
 /** Scale and screen mapping of an outline [mm] inside the drawing frame. */
-function fit(o: number[], panelWidth: number) {
+function fit(o: number[], width: number, height: number, compact: boolean, complex: boolean) {
   let W = 0, H = 0
   for (let i = 0; i < o.length; i += 2) {
     W = Math.max(W, o[i])
     H = Math.max(H, o[i + 1])
   }
-  const aw = panelWidth - M.l - M.r
-  const s = Math.min(aw / W, (MAX_H - M.t - M.b) / H)
-  const height = Math.min(MAX_H, Math.max(200, Math.round(H * s + M.t + M.b)))
-  const ox = M.l + (aw - W * s) / 2
-  const oy = M.t + (height - M.t - M.b - H * s) / 2
+  const top = compact ? 60 : complex ? 60 : 80
+  const bottom = compact && !complex ? 36 : 57
+  const margin = compact ? 96 : 139
+  const scale = Math.min(Math.max(60, width - margin * 2) / W, (height - top - bottom) / H)
+  const ox = (width - W * scale) / 2
+  const oy = top + (height - top - bottom - H * scale) / 2
   const r1 = (v: number) => Math.round(v * 10) / 10
-  return { height, X: (x: number) => r1(ox + x * s), Y: (y: number) => r1(oy + (H - y) * s) }
+  return { height, width, scale, W, H, X: (x: number) => r1(ox + x * scale), Y: (y: number) => r1(oy + (H - y) * scale) }
 }
-
-const field = 'h-11 box-border rounded-lg px-3 font-[inherit] tabular-nums'
-
-function NumberField({ id, label, unit, value, onChange, error, attrs }: {
-  id: string; label: string; unit: string; value: string; onChange: (v: string) => void; error?: string
-  attrs?: InputHTMLAttributes<HTMLInputElement>
-}) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="font-medium text-slate-700">
-        {label} <span className="font-normal text-slate-600">[{unit}]</span>
-      </label>
-      <input
-        id={id}
-        type="number"
-        inputMode="numeric"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-invalid={!!error}
-        aria-describedby={error ? `err-${id}` : undefined}
-        className={`${field} ${error ? 'border-2 border-danger' : 'border border-slate-300'}`}
-        {...attrs}
-      />
-    </div>
-  )
-}
-
 
 type Scene = NonNullable<ReturnType<typeof fit>>
 const pt = (o: number[], s: Scene, i: number): [number, number] => [s.X(o[2 * i]), s.Y(o[2 * i + 1])]
@@ -97,52 +73,60 @@ function dimPath(l: DimLine, s: Scene): string {
 const dimCenter = (l: DimLine, s: Scene): [number, number] =>
   l.orient === 'h' ? [(s.X(l.from) + s.X(l.to)) / 2, s.Y(l.at) + l.offset] : [s.X(l.at) + l.offset, (s.Y(l.from) + s.Y(l.to)) / 2]
 
-export function SectionPanel({ bars, selected, select, state, setState, insp, wasmFailed, last, meshOn, setMeshOn, projectBar, message, onDismiss }: {
+
+export function SectionPanel({ bars, selected, select, state, setState, insp, wasmFailed, last, meshOn, setMeshOn, draft }: {
   bars: Bar[]
   selected?: string
   select: (id: string) => void
   state: BuilderState
   setState: (s: BuilderState) => void
-  /** Inspection of the current state; null until the wasm module has loaded. */
   insp: Inspected | null
-  /** The wasm module failed to load. */
   wasmFailed: boolean
-  /** Latest inspection that had an outline (drawn faded while the dimensions are invalid). */
   last: Inspected | null
   meshOn: boolean
   setMeshOn: (on: boolean) => void
-  /** Open / save / link buttons, next to the title. */
-  projectBar: ReactNode
-  /** Error of the last open / link action (null = none). */
-  message: string | null
-  onDismiss: () => void
+  draft?: ModelDraft
 }) {
   const t = useT()
   const b = t.builder
-  const [more, setMore] = useState(false)
+  const { lang } = useLang()
+  const text = useModelText()
+  const { area, modelTab, setModelTab, compact, setInspectorOpen, setNavOpen, selectedBar, selectBar, problem } = useWorkspace()
+  const [dimensions, showDimensions] = useState(true)
+  const [boundary, showBoundary] = useState(true)
+  const [reinforced, showReinforced] = useState(true)
+  const [expanded, expand] = useState(false)
   const [brush, setBrush] = useState<Exposure>('fire')
   const [hover, setHover] = useState(-1)
   const [focus, setFocus] = useState<string | null>(null)
-  const [cotasOpen, setCotasOpen] = useState(false)
   const { template } = state
-
+  const complex = template === 'tee' || template === 'i_beam'
+  const section = modelTab === 'section'
+  const editing = modelTab === 'reinforcement'
+  const slab = template === 'slab'
   const faded = !!insp && insp.outline.length === 0
   const geom = insp && insp.outline.length > 0 ? insp : last
   const defaults = geom?.defaults ?? []
   const exposure = state.exposure ?? defaults
   const outline = useMemo(() => (geom ? drawOutline(template, geom.outline) : []), [geom, template])
   const frame = useRef<HTMLDivElement>(null)
-  const [panelWidth, setPanelWidth] = useState(PANEL_W)
+  const [size, setSize] = useState({ width: 0, height: 0 })
   useEffect(() => {
+    if (!frame.current) return
     const observer = new ResizeObserver(([entry]) => {
-      const w = entry.contentRect.width
-      if (w) setPanelWidth(Math.min(PANEL_W, Math.max(288, Math.floor(w) - 2)))
+      const { width, height } = entry.contentRect
+      if (width && height) setSize({ width, height })
     })
-    observer.observe(frame.current!)
+    observer.observe(frame.current)
     return () => observer.disconnect()
-  }, [])
-  const scene = useMemo(() => (outline.length ? fit(outline, panelWidth) : null), [outline, panelWidth])
-  const lines = useMemo(() => (outline.length ? dimLines(template, outline) : []), [outline, template])
+  }, [area])
+  const scene = useMemo(() => outline.length && size.width ? fit(outline, size.width, size.height, compact, complex) : null,
+    [outline, size, compact, complex])
+  const lines = useMemo(() => scene ? dimLines(template, outline).map(l => {
+    if (l.key === 'b') return { ...l, at: scene.H, offset: compact ? -30 : -40 }
+    if (!l.offset) return l
+    return { ...l, offset: Math.sign(l.offset) * (l.orient === 'v' ? compact ? 50 : complex ? 54 : 74 : 30) }
+  }) : [], [scene, outline, template, compact, complex])
   const n = outline.length / 2
   const steel = state.mechanical?.reinforcement
   const active = rowsOf(steel).find(x => x.id === selected)
@@ -156,12 +140,10 @@ export function SectionPanel({ bars, selected, select, state, setState, insp, wa
   // A blank field is "incomplete": the calculation stays blocked, but no error shows while it has focus.
   const blank = (key: string) => (key === 'duration' ? state.duration : (state.dims[key] ?? '')).trim() === ''
   const quiet = (key: string) => blank(key) && focus === key
-  const durationErr = err?.fields.includes('duration') && !quiet('duration') ? err.message : undefined
-  const banner = err && !err.fields.includes('duration') && !(err.fields.length > 0 && err.fields.every(quiet)) ? fmt(b.invalid, { message: err.message }) : null
-  const bad = (key: string) => !!err?.fields.includes(key) && !quiet(key)
-  const dimErr = !!err && err.fields.some((k) => k !== 'duration' && bad(k))
-  const hv = hover < n ? hover : -1
 
+  const bad = (key: string) => !!err?.fields.includes(key) && !quiet(key)
+  const banner = err && (!err.fields.length || err.fields.some(bad)) ? err.message : undefined
+  const hv = hover < n ? hover : -1
   const edgeText = (i: number) => {
     const text = fmt(b.edgeLine, { n: i + 1, name: names[i] ?? '', exposure: b.brushShort[exposure[i] ?? 'fire'] })
     return isLocked(template, i) ? fmt(b.edgeLocked, { text }) : text
@@ -178,76 +160,161 @@ export function SectionPanel({ bars, selected, select, state, setState, insp, wa
     return d
   }, [scene, insp, meshOn, template])
 
-  const chip = (on: boolean) =>
-    `inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border px-4 text-[13px] font-semibold ${on ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white text-slate-700'}`
-  const hit = 'cursor-pointer'
 
-  return (
-    <section aria-labelledby="sec-title" className="box-border flex w-full min-w-0 flex-none flex-col gap-4 rounded-xl border border-slate-200 bg-white p-3 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="sec-title" className="m-0 text-[15px] font-semibold">{t.section}</h2>
-        {projectBar}
+  if (area !== 'model') return null
+
+  const changeTab = (next: ModelTab) => {
+    setModelTab(next)
+    expand(false)
+    if (next === 'reinforcement') showReinforced(true)
+    if (next === 'section') showDimensions(true)
+    setInspectorOpen(!compact || next !== 'reinforcement')
+  }
+  const layers = [
+    { label: b.cotas, on: dimensions, toggle: showDimensions },
+    { label: text.exposure, on: boundary, toggle: showBoundary },
+    ...(steel ? [{ label: t.editor.reinforcement, on: reinforced, toggle: showReinforced }] : []),
+    { label: text.mesh, on: meshOn, toggle: setMeshOn },
+  ]
+  const nodeCount = insp?.ok ? insp.nodes.toLocaleString(lang) : '—'
+  const meshToggle = <label className="model-check">
+    <input type="checkbox" checked={meshOn} onChange={event => setMeshOn(event.target.checked)} />{b.meshToggle}
+  </label>
+  const edges = <div className="model-edges" style={{ gridTemplateRows: `repeat(${complex && !compact ? n / 2 : n}, auto)` }}>
+    {Array.from({ length: n }, (_, i) => {
+      const kind = exposure[i] ?? 'fire'
+      return <button key={i} disabled={isLocked(template, i) || faded}
+        aria-label={edgeText(i)} onClick={() => { showBoundary(true); doPaint(i) }}
+        onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(-1)}
+        onFocus={() => setHover(i)} onBlur={() => setHover(-1)}
+        className={hv === i ? 'is-highlighted' : undefined}>
+        <Sample kind={kind} /><span>{i + 1} · {names[i]}</span><span>{b.brushShort[kind]}</span>
+      </button>
+    })}
+  </div>
+  const field = (key: string, drawing = false) => {
+    const duration = key === 'duration'
+    const unit = duration ? 'min' : 'mm'
+    const caption = duration ? text.duration : b.dims[key as keyof typeof b.dims]
+    return <label className="model-label">
+      {!drawing && (complex && !duration ? caption.replace(/ [bh]_\w+$/, '') : caption)}
+      <span className={'model-number' + (focus === key ? ' is-linked' : '')}>
+        <input aria-label={caption + ' [' + unit + ']'} type="number" inputMode={duration ? 'numeric' : 'decimal'}
+          step={duration ? 15 : 'any'} min={duration ? 15 : undefined} max={duration ? 240 : undefined}
+          value={duration ? state.duration : state.dims[key] ?? ''}
+          onChange={event => setState(duration ? setDuration(state, event.target.value) : setDim(state, key, event.target.value))}
+          aria-invalid={bad(key)} aria-describedby={bad(key) ? 'builder-banner' : undefined}
+          onFocus={() => setFocus(key)} onBlur={() => setFocus(null)} />
+        <span>{unit}</span>
+      </span>
+    </label>
+  }
+  const previous = problem && draft && insp?.ok ? draft : undefined
+  const currentBar = editing && reinforced && !problem ? selectedBar : undefined
+  const axis = active && scene && editing && reinforced && dimensions && (!problem || focus === 'axis')
+  const a = active && Number.isFinite(active.row.a_mm) ? active.row.a_mm : 0
+  const axisY = active && scene ? scene.Y(active.face === 'bottom' ? a : scene.H - a) : 0
+  const faceY = scene ? scene.Y(active?.face === 'bottom' ? 0 : scene.H) : 0
+  const selectOnDrawing = (bar: Bar) => {
+    expand(false)
+    select(bar.row)
+    selectBar(bar)
+    if (!compact) setInspectorOpen(true)
+  }
+
+  return <>
+    <ToolbarSlot>
+      <Segmented<ModelTab> label={t.editor.model} value={modelTab} onChange={changeTab}
+        options={(['section', 'reinforcement', 'materials', 'actions'] as const).map(value =>
+          ({ value, label: value === 'section' ? t.section : t.editor[value] }))} />
+    </ToolbarSlot>
+    <SidebarSlot>
+      <div className="model-side">
+        <h3>{t.shell.layers}</h3>
+        {layers.map(({ label, on, toggle }) => <label key={label} className="model-check">
+          <input type="checkbox" checked={on} onChange={event => toggle(event.target.checked)} />{label}
+        </label>)}
+        <section className="model-summary">
+          <h3>{t.section}</h3>
+          <dl>
+            {!slab && <div><dt>{text.width}</dt><dd>{scene && !faded ? scene.W + ' mm' : '—'}</dd></div>}
+            <div><dt>{text.height}</dt><dd>{state.dims.h ? state.dims.h + ' mm' : '—'}</dd></div>
+            <div><dt>{text.nodes}</dt><dd>{nodeCount}</dd></div>
+          </dl>
+        </section>
+        <ActionSummary actions={state.mechanical?.actions} slab={slab} sidebar />
+        <section>
+          <h3>{t.hypTitle}</h3><p>{t.spallingShort}</p>
+          <details><summary className="model-link">{t.shell.details}</summary><p>{t.hyp}</p>
+            <strong>{t.spallingTitle}</strong><p>{t.spallingLong}</p>
+          </details>
+        </section>
       </div>
-      {message && (
-        <div role="alert" className="flex items-start justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-[13px] font-medium text-red-800">
-          <span>{message}</span>
-          <button type="button" onClick={onDismiss} aria-label={b.project.dismiss} className="-my-2 -mr-2 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center border-0 bg-transparent text-red-800 focus-visible:outline-2 focus-visible:outline-accent">
-            <span aria-hidden="true">✕</span>
-          </button>
+    </SidebarSlot>
+    {section && <Inspector>
+      <div className="model-panel model-section">
+        <h2>{b.templateGroup}</h2>
+        <div className="model-templates" role="group" aria-label={b.templateGroup}>
+          {TEMPLATES.map(k => <button key={k} type="button" aria-pressed={template === k} aria-label={b.templates[k]}
+            onClick={() => { setHover(-1); setState(switchTemplate(state, k)) }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d={ICON[k]} /></svg>
+            {k === 'rect' ? 'Rect.' : b.templates[k]}
+          </button>)}
         </div>
-      )}
-
-      <div role="group" aria-label={b.templateGroup} className="flex flex-wrap gap-2">
-        {TEMPLATES.map((k) => (
-          <button key={k} type="button" aria-pressed={template === k} className={chip(template === k)} onClick={() => { setHover(-1); setState(switchTemplate(state, k)) }}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><path d={ICON[k]} /></svg>
-            {b.templates[k]}
-          </button>
-        ))}
+        <hr />
+        <div className="model-columns">
+          {DIM_KEYS[template].map(key => <div key={key}>{field(key)}</div>)}
+        </div>
+        {field('duration')}
+        {banner && <p className="model-error">{banner}</p>}
+        <hr />
+        <section>
+          <div className="model-line"><h3>{text.exposure}</h3>
+            <button type="button" className="model-link" disabled={!geom || faded}
+              onClick={() => { showBoundary(true); setState(paintAll(state, defaults, brush)) }}>{b.applyAll}</button>
+          </div>
+          <p>{text.brush}</p>
+          <div className="model-brush" role="group" aria-label={b.brushGroup}>
+            {EXPOSURES.map(kind => <button key={kind} type="button" aria-pressed={brush === kind}
+              onClick={() => { setBrush(kind); showBoundary(true) }}>
+              <Sample kind={kind} />{b.brushes[kind]}{brush === kind && <Icon name="check" size={16} />}
+            </button>)}
+          </div>
+        </section>
+        <hr />
+        {(!complex || compact) && n > 0 && <section><h4>{b.edgesTitle}</h4>{edges}</section>}
+        {(complex || compact) && <div className="model-summary">
+          {meshToggle}<dl><div><dt>{text.nodes}</dt><dd>{nodeCount}</dd></div></dl>
+        </div>}
+        <footer><ThermalButton disabled={!insp?.ok} /></footer>
       </div>
+    </Inspector>}
 
-      <div role="group" aria-label={b.brushGroup} className="flex flex-wrap items-center gap-2">
-        {EXPOSURES.map((k) => (
-          <button
-            key={k}
-            type="button"
-            aria-pressed={brush === k}
-            onClick={() => setBrush(k)}
-            className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 text-[13px] ${brush === k ? 'border-2 border-accent bg-blue-50' : 'border border-slate-300 bg-white'}`}
-          >
-            <svg width="26" height="10" aria-hidden="true"><line x1="2" y1="5" x2="24" y2="5" stroke={STYLE[k].color} strokeWidth={STYLE[k].w} strokeDasharray={STYLE[k].dash} strokeLinecap="round" /></svg>
-            {b.brushes[k]}
-          </button>
-        ))}
-        <button type="button" onClick={() => setState(paintAll(state, defaults, brush))} disabled={!geom || faded}
-          className="min-h-11 cursor-pointer rounded-lg border border-slate-900 bg-slate-900 px-3.5 text-[13px] font-medium text-white disabled:opacity-50">{b.applyAll}</button>
-      </div>
-
-      <div ref={frame} className="overflow-x-auto">
-      {scene && geom ? (
-        <div className="relative mx-auto box-border max-w-full flex-none rounded-lg border border-slate-200 bg-slate-50" style={{ width: panelWidth, minWidth: panelWidth, height: scene.height + 2 }}>
-          <svg role="group" aria-label={b.drawing} width={panelWidth} height={scene.height} className="block overflow-visible">
-            <defs>
-              <clipPath id="clip-sec"><path d={pathOf(outline, scene)} /></clipPath>
-            </defs>
-            <g style={{ opacity: faded ? 0.35 : 1 }}>
-              <path d={pathOf(outline, scene)} fill="#e2e8f0" />
-              {mesh && <path d={mesh} clipPath="url(#clip-sec)" stroke="#64748b" strokeOpacity={0.5} strokeWidth={0.5} fill="none" />}
-              {template === 'slab' && <path d={zigzag(outline, scene)} fill="none" stroke="#334155" strokeWidth={1.5} />}
-              {Array.from({ length: n }, (_, i) => {
-                const [x1, y1, x2, y2] = seg(outline, scene, i)
-                const kind = exposure[i] ?? 'fire'
-                const st = STYLE[kind]
-                const locked = isLocked(template, i)
-                return (
-                  <g key={i}>
-                    <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={st.color} strokeWidth={st.w + (hv === i ? 2 : 0)} strokeDasharray={st.dash} strokeLinecap="round" />
-                    <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="transparent" strokeWidth={18} className={locked || faded ? '' : hit}
-                      onClick={() => !faded && doPaint(i)} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(-1)} />
-                  </g>
-                )
-              })}
-              {stirrup && !faded && insp?.ok && Number.isFinite(stirrup.legs) && (() => {
+    <div className={'model-canvas drawing-surface' + (expanded ? ' is-large' : '')} ref={frame}>
+      {scene && geom ? <>
+        <svg role="group" aria-label={b.drawing} width={scene.width} height={scene.height}>
+          <g opacity={faded ? .35 : 1}>
+            <path d={pathOf(outline, scene)} fill="#e4ebf6" stroke="#697991" strokeWidth={2} />
+            {mesh && <path d={mesh} stroke="#768bad" strokeOpacity={.6} strokeWidth={.55} fill="none" />}
+            {slab && <path d={zigzag(outline, scene)} fill="none" stroke="#334155" strokeWidth={1.5} />}
+            {boundary && Array.from({ length: n }, (_, i) => {
+              const [x1, y1, x2, y2] = seg(outline, scene, i)
+              const kind = exposure[i] ?? 'fire'
+              const locked = isLocked(template, i) || faded
+              return <g key={i}>
+                <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={STYLE[kind]}
+                  strokeWidth={hv === i ? 6 : 4} strokeDasharray={kind === 'adiabatic' ? '7 5' : undefined} />
+                <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="transparent" strokeWidth={compact ? 30 : 18}
+                  cursor={locked ? 'default' : 'pointer'} onClick={() => !locked && doPaint(i)}
+                  onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(-1)}><title>{edgeText(i)}</title></line>
+                {hv === i && <g transform={`translate(${(x1+x2)/2},${(y1+y2)/2})`} pointerEvents="none">
+                  <rect x={-15} y={-13} width={30} height={26} rx={7} fill="white" stroke="var(--focus)" strokeWidth={2}/>
+                  <text fill="var(--focus)" textAnchor="middle" y={5}>{i + 1}</text>
+                </g>}
+              </g>
+            })}
+            <g opacity={previous ? .48 : 1}>
+              {reinforced && (!problem || previous) && stirrup && !faded && insp?.ok && Number.isFinite(stirrup.legs) && (() => {
                 const a = stirrup.cover_mm + stirrup.diameter_mm / 2
                 const span = (web - 2 * a) * sx
                 if (!(span > 0 && height > 2 * a && a > 0 && stirrup.legs >= 2 && stirrup.legs * stirrup.diameter_mm < web)) return null
@@ -263,133 +330,84 @@ export function SectionPanel({ bars, selected, select, state, setState, insp, wa
                   })}
                 </g>
               })()}
-              {bars.map(bar => <circle key={bar.key} cx={scene.X(bar.x * sx)} cy={scene.Y(bar.y)}
-                r={Math.max(4, (scene.X(bar.diameter) - scene.X(0)) / 2)}
-                fill={bar.row === selected ? '#1d4ed8' : '#334155'} stroke="white" strokeWidth={1}
-                role="button" tabIndex={0} aria-label={barLabel(bar, t.editor)} aria-pressed={bar.row === selected}
-                className="cursor-pointer" onClick={() => select(bar.row)}
-                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(bar.row) } }}>
-                <title>{barLabel(bar, t.editor)}</title>
-              </circle>)}
+
+              {reinforced && (previous?.bars ?? bars).map(bar => {
+                const r = Math.max(4, scene.scale * bar.diameter / 2)
+                const x = scene.X(bar.x * sx), y = scene.Y(bar.y)
+                const accent = editing && !previous && bar.row === selected
+                const label = barLabel(bar, t.editor)
+                const ring = currentBar?.key === bar.key
+                return <g key={bar.key} transform={`translate(${x},${y})`}>
+                  <circle r={r} fill={accent ? 'var(--selection)' : '#334155'} stroke="white" strokeWidth={1} />
+                  {ring && <circle r={r + 3} fill="none" stroke="var(--selection)" strokeWidth={2} />}
+                  {!previous && <circle r={Math.max(r, compact ? 15 : 10)} fill="transparent" role="button" tabIndex={0}
+                    aria-label={label} aria-pressed={ring} className="model-bar" onClick={() => selectOnDrawing(bar)}
+                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectOnDrawing(bar) } }}>
+                    <title>{label}</title>
+                  </circle>}
+                </g>
+              })}
             </g>
-            <g style={{ opacity: faded ? 0.35 : 1 }} fill="none" stroke="#475569" strokeWidth={1}>
-              {lines.filter((l) => !l.noLine).map((l) => <path key={l.key} d={dimPath(l, scene)} />)}
-            </g>
-          </svg>
-          {active && <label className="absolute left-1 flex items-center gap-1 rounded bg-slate-50 text-xs font-semibold text-accent"
-            style={{ top: active.face === 'bottom' ? scene.height - 38 : 4 }}>
-            <span>a</span>
-            <input aria-label={t.editor.axis + ' [mm]'} type="number" step="any"
-              className="h-8 w-14 rounded-lg border border-accent bg-white px-1 text-center"
+          </g>
+          <g opacity={faded ? .35 : 1} fill="none" pointerEvents="none" stroke="#697991" strokeWidth={1}>
+            {dimensions && lines.filter(l => !l.noLine).map(l => <path key={l.key} d={dimPath(l, scene)} />)}
+            {axis && <path d={`M${scene.X(scene.W)} ${axisY}h18V${faceY}h-18`} />}
+          </g>
+        </svg>
+        {currentBar && <div className="model-bar-label" style={{
+          top: compact ? '54%' : Math.max(124, Math.min(scene.height - 98,
+            scene.Y(currentBar.y) + (currentBar.face === 'bottom' ? -80 : 80))) }}>
+          <strong>{t.editor[currentBar.face]} {currentBar.layer + 1} · {t.editor.bar} {currentBar.index + 1}</strong>
+          <span>({+currentBar.x.toFixed(2)}, {+currentBar.y.toFixed(2)}) mm{!compact && ' · Ø' + currentBar.diameter}</span>
+        </div>}
+        {previous && reinforced && <div className="model-bar-label">
+          <span>{text.last}</span><strong>{previous.row.n} × Ø{previous.row.diameter_mm}</strong>
+        </div>}
+        {dimensions && lines.map(l => {
+          const [cx, cy] = dimCenter(l, scene)
+          return <div key={l.key} className="model-anchor" style={{ left: cx, top: cy }}>
+            {field(l.key, true)}
+            {l.noLine && <span className="model-no-web">{b.noWeb}</span>}
+          </div>
+        })}
+        {axis && active && <div className="model-anchor model-axis" style={{
+          left: Math.min(scene.width - 48, scene.X(scene.W) + 70),
+          top: Math.min(scene.height - 28, Math.max(28, (axisY + faceY) / 2)) }}>
+          <label className="model-number">a
+            <input aria-label={t.editor.axis + ' [mm]'} type="number" step="any" inputMode="decimal"
+              onFocus={() => setFocus('axis')} onBlur={() => setFocus(null)}
               value={Number.isFinite(active.row.a_mm) ? active.row.a_mm : ''}
-              onChange={e => {
-                const a_mm = e.currentTarget.valueAsNumber
-                const rows = steel![active.face]!.map(r => r === active.row ? { ...r, a_mm } : r)
+              onChange={event => {
+                const a_mm = event.currentTarget.valueAsNumber
+                const rows = steel![active.face]!.map(row => row === active.row ? { ...row, a_mm } : row)
                 setState({ ...state, mechanical: { ...state.mechanical, reinforcement: { ...steel, [active.face]: rows } } })
               }} />mm
-          </label>}
-          {lines.map((l) => {
-            const [cx, cy] = dimCenter(l, scene)
-            return (
-              <div key={l.key} className="contents">
-              <input
-                type="number"
-                inputMode="decimal"
-                aria-label={`${b.dims[l.key as keyof typeof b.dims]} [mm]`}
-                value={state.dims[l.key] ?? ''}
-                onChange={(e) => setState(setDim(state, l.key, e.target.value))}
-                aria-invalid={bad(l.key)}
-                aria-describedby={bad(l.key) ? 'builder-banner' : undefined}
-                className={`absolute box-border h-9 w-16 -translate-x-1/2 -translate-y-1/2 rounded-lg bg-white px-1 text-center text-xs font-medium tabular-nums ${bad(l.key) ? 'border-2 border-danger' : 'border border-slate-400'}`}
-                style={{ left: cx, top: cy }}
-                onFocus={() => setFocus(l.key)}
-                onBlur={() => setFocus(null)}
-              />
-              {l.noLine && <span className="pointer-events-none absolute -translate-x-1/2 whitespace-nowrap text-[11px] text-slate-600" style={{ left: cx, top: cy + 20 }}>{b.noWeb}</span>}
-              </div>
-            )
-          })}
-        </div>
-      ) : (
-        <div role={wasmFailed ? 'alert' : 'status'} className={`flex h-[200px] items-center justify-center rounded-lg border bg-slate-50 px-4 text-center text-[13px] ${wasmFailed ? 'border-red-200 text-red-800' : 'border-slate-200 text-slate-600'}`}>{wasmFailed ? b.loadError : b.loading}</div>
-      )}
-      </div>
-
-      <p aria-live="polite" className="m-0 -mt-2 min-h-5 text-[13px] text-slate-700">{hv >= 0 ? edgeText(hv) : ''}</p>
-      {banner && <div id="builder-banner" role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-[13px] font-medium text-red-800">{banner}</div>}
-      {state.notice && <div role="status" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-[13px] text-blue-900">{b.notice}</div>}
-      {template === 'slab' && <p className="m-0 text-[13px] text-slate-700">{bars.length ? t.editor.slab : b.slabNote}</p>}
-
-      <div className="flex items-center gap-3">
-        <button type="button" aria-pressed={meshOn} onClick={() => setMeshOn(!meshOn)} className={chip(meshOn)}>{b.meshToggle}</button>
-        {meshOn && insp && insp.nodes > 0 && <span className="text-[13px] text-slate-700">{fmt(b.nodes, { n: insp.nodes })}</span>}
-      </div>
-
-      {n > 0 && (
-        <div>
-          <div className="mb-2 font-medium text-slate-700">{b.edgesTitle} <span className="font-normal text-slate-600">· {b.edgesHint}</span></div>
-          <ul className="m-0 grid list-none grid-cols-1 gap-1.5 p-0 sm:grid-cols-2">
-            {Array.from({ length: n }, (_, i) => {
-              const st = STYLE[exposure[i] ?? 'fire']
-              const locked = isLocked(template, i)
-              return (
-                <li key={i}>
-                  <button
-                    type="button"
-                    disabled={locked || faded}
-                    aria-label={edgeText(i)}
-                    onClick={() => doPaint(i)}
-                    onMouseEnter={() => setHover(i)}
-                    onMouseLeave={() => setHover(-1)}
-                    onFocus={() => setHover(i)}
-                    onBlur={() => setHover(-1)}
-                    className={`flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs leading-tight disabled:cursor-not-allowed disabled:bg-slate-100 ${hv === i ? 'border-2 border-accent' : 'border border-slate-300'} bg-white`}
-                  >
-                    <svg width="22" height="10" aria-hidden="true" className="flex-none"><line x1="2" y1="5" x2="20" y2="5" stroke={st.color} strokeWidth={4} strokeDasharray={st.dash} strokeLinecap="round" /></svg>
-                    <span>{edgeText(i)}</span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      )}
-
-      <details open={cotasOpen || dimErr} onToggle={(e) => { if (!dimErr) setCotasOpen(e.currentTarget.open) }} className="rounded-lg border border-slate-200 px-3 py-2">
-        <summary className="min-h-8 cursor-pointer font-medium text-slate-700">{b.cotas}</summary>
-        <div className="grid grid-cols-2 gap-3 pt-3">
-          {DIM_KEYS[template].map((k) => (
-            <div key={k} className="flex flex-col gap-1">
-              <NumberField id={`in-${k}`} label={b.dims[k as keyof typeof b.dims]} unit="mm" value={state.dims[k] ?? ''}
-                onChange={(v) => setState(setDim(state, k, v))} error={bad(k) ? err?.message : undefined} attrs={{ onFocus: () => setFocus(k), onBlur: () => setFocus(null) }} />
-              {bad(k) && <p id={`err-in-${k}`} className="m-0 text-[13px] text-danger">{err?.message}</p>}
-            </div>
-          ))}
-        </div>
-      </details>
-
-      <NumberField id="in-d" label={t.duration} unit="min" value={state.duration} onChange={(v) => setState(setDuration(state, v))} error={durationErr} attrs={{ step: 15, min: 15, max: 240, onFocus: () => setFocus('duration'), onBlur: () => setFocus(null) }} />
-      {durationErr && <p id="err-in-d" role="alert" className="-mt-2 m-0 text-[13px] text-danger">{durationErr}</p>}
-
-      <div className="flex flex-col gap-1 border-t border-slate-200 pt-4">
-        <span className="text-xs font-semibold text-slate-700">{t.hypTitle}</span>
-        <span className="text-xs leading-relaxed text-slate-600">{t.hyp}</span>
-      </div>
-
-      <div role="note" className="flex gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
-        <span aria-hidden="true" className="text-base leading-none">⚠</span>
-        <div className="flex flex-col gap-1">
-          <strong>{t.spallingTitle}</strong>
-          <span id="spalling-text">{more ? t.spallingLong : t.spallingShort}</span>
-          <button
-            type="button"
-            aria-expanded={more}
-            aria-controls="spalling-text"
-            onClick={() => setMore(!more)}
-            className="min-h-8 w-fit cursor-pointer border-0 bg-transparent p-0 text-left text-xs font-semibold text-amber-900 underline focus-visible:outline-2 focus-visible:outline-accent"
-          >{more ? t.spallingLess : t.spallingMore}</button>
-        </div>
-      </div>
-    </section>
-  )
+          </label>
+        </div>}
+      </> : <div role={wasmFailed ? 'alert' : 'status'} className="model-loading">{wasmFailed ? b.loadError : b.loading}</div>}
+      {!compact && <div className="model-caption">
+        <h2>{text.shape[template]}</h2>
+        {scene && !faded && <p>{!slab && scene.W + ' × '}{scene.H} mm</p>}
+      </div>}
+      {!compact && boundary && !complex && <div className="model-legend">
+        {EXPOSURES.filter(kind => exposure.includes(kind)).map(kind =>
+          <span key={kind}><Sample kind={kind} />{b.brushes[kind]}</span>)}
+      </div>}
+      {compact && <button className="icon-button model-layers" aria-label={t.shell.layers} onClick={() => setNavOpen(true)}><Icon name="layers" /></button>}
+      {!compact && (modelTab === 'materials' || meshOn) && <div className="model-mesh">
+        {meshToggle}<p>{fmt(b.nodes, { n: nodeCount })}{!slab && ' · T3'}</p>
+      </div>}
+      <button className="icon-button model-expand" aria-label={expanded ? text.compact : t.shell.expand}
+        title={expanded ? text.compact : t.shell.expand} aria-pressed={expanded} onClick={() => expand(!expanded)}>
+        <Icon name={expanded ? 'close' : 'expand'} />
+      </button>
+    </div>
+    {banner && <div role="alert" id="builder-banner" className="model-banner model-error">{banner}</div>}
+    {state.notice && <div role="status" className="model-banner">{b.notice}</div>}
+    {slab && <p className="model-banner">{bars.length ? t.editor.slab : b.slabNote}</p>}
+    {section && complex && !compact && !expanded && <section className="model-bottom model-boundaries">
+      <div className="model-line"><h2>{text.edges}</h2>{!active && <p>{text.emptyShort}</p>}</div>
+      {edges}
+    </section>}
+  </>
 }

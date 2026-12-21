@@ -1,6 +1,6 @@
 import { ReportPanel } from './ReportPanel'
 import { MechanicalEditor } from './MechanicalEditor'
-import { complete, fieldLabel, placedBars, rowsOf, type MechanicalFields } from './reinforcement'
+import { complete, fieldLabel, placedBars, rowsOf } from './reinforcement'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { LangProvider, useLang, useT } from './i18n'
 import { MapPanel } from './MapPanel'
@@ -12,27 +12,9 @@ import { MAX_BYTES, decodeProject, encodeProject } from './share'
 import { SectionPanel } from './SectionPanel'
 import { useSolver } from './useSolver'
 import { useInspect } from './wasm'
-
-function Header() {
-  const t = useT()
-  const { lang, setLang } = useLang()
-  const btn = (l: 'es' | 'en') =>
-    `min-h-11 min-w-11 cursor-pointer border-0 px-3.5 text-[13px] font-semibold ${lang === l ? 'bg-slate-900 text-white' : 'bg-white text-slate-700'}`
-  return (
-    <header className="flex flex-wrap items-center gap-4 border-b border-slate-200 bg-white px-8 py-4">
-      <div className="flex items-center gap-2 text-lg">
-        <img src={`${import.meta.env.BASE_URL}calcina-logo-light.svg`} alt="Calcina" className="block h-6 w-auto" />
-        <span className="text-slate-600">·</span>
-        <span className="font-medium">Fire Lab</span>
-      </div>
-      <a href={t.badgeHref} target="_blank" rel="noopener noreferrer" className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent border border-slate-300 bg-slate-100 px-2.5 py-[3px] text-xs font-medium text-slate-700 hover:bg-slate-200">{t.badge}</a>
-      <div role="group" aria-label={t.langLabel} className="flex overflow-hidden rounded-lg border border-slate-300">
-        <button type="button" aria-pressed={lang === 'es'} className={btn('es')} onClick={() => setLang('es')}>ES</button>
-        <button type="button" aria-pressed={lang === 'en'} className={btn('en')} onClick={() => setLang('en')}>EN</button>
-      </div>
-    </header>
-  )
-}
+import { useModelDraft } from './modelDraft'
+import { Shell, type Area, type ModelTab } from './Workspace'
+import { Icon } from './Icon'
 
 /** Last failed open / link action, kept untranslated so a language switch retranslates it. */
 type Msg = { kind: 'open'; code: string; params: Record<string, unknown> } | { kind: 'fileTooBig' | 'fileRead' | 'linkBad' | 'copyFailed' | 'linkInvalid' }
@@ -56,11 +38,12 @@ function Lab() {
   const [meshOn, setMeshOn] = useState(false)
   const [last, setLast] = useState<Inspected | null>(null)
   const json = useMemo(() => solverProject(state), [state])
-  const [workspace, setWorkspace] = useState<'model' | 'thermal' | 'resistance' | 'report'>('model')
+  const [workspace, setWorkspace] = useState<Area>('model')
   const reporting = workspace === 'report'
   const resistance = workspace === 'resistance'
-  const [tab, setTab] = useState<keyof MechanicalFields>('reinforcement')
+  const [tab, setTab] = useState<ModelTab>('section')
   const [selection, select] = useState('')
+  const [barKey, setBarKey] = useState<string | null>(null)
   const thermalJson = thermalProject(state)
   // Inspect geometry separately so reinforcement errors never invalidate the thermal mesh.
   // A throw must not unmount the tree: it becomes a generic failed inspection.
@@ -91,7 +74,9 @@ function Lab() {
       const next = r.state
       setState({ ...next, report: next.report ?? readReport({}, Number(next.duration), lang) })
       setOpened(n => n + 1)
-      setTab('reinforcement')
+      setTab(rowsOf(next.mechanical?.reinforcement).length ? 'reinforcement' : 'section')
+      select('')
+      setBarKey(null)
       setWorkspace('model')
       setMsg(null)
       setHeld(false)
@@ -148,6 +133,7 @@ function Lab() {
   const valid = !!checked?.ok
   const reinforcement = state.mechanical?.reinforcement
   const bars = useMemo(() => placedBars(reinforcement, checked?.barPositions), [reinforcement, checked])
+  const draft = useModelDraft(state, bars)
   const rows = rowsOf(reinforcement)
   const selected = rows.find(row => row.id === selection) ?? rows[0]
   const errorPath = String(checked?.params.path ?? '')
@@ -155,7 +141,7 @@ function Lab() {
     ? translateError(checked.code, { ...checked.params, path: fieldLabel(errorPath, t.editor, state.template === 'slab') }, t, state.template).message
     : null
   const available = valid && bars.length > 0
-  const mapActive = workspace === 'thermal' || (resistance && available)
+  const mapActive = workspace === 'thermal' || resistance
   const { result, computing, error, check, trace } = useSolver(insp?.ok ? thermalJson : null, (resistance || reporting) && available ? json : null, reporting ? report.minute : null)
   const current = result?.input === thermalJson && insp?.ok ? result : null
   const tracked = useMemo(() => {
@@ -228,52 +214,57 @@ function Lab() {
     : msg.kind === 'open' ? fmt(p.openFailed, { message: translateError(msg.code, msg.params, t, state.template).message })
     : p[msg.kind]
 
+  const rowBars = bars.filter(bar => bar.row === selected?.id)
+  const selectedBar = barKey === '' ? undefined : rowBars.find(bar => bar.key === barKey) ?? rowBars[Math.floor((rowBars.length - 1) / 2)]
+  const exposed = (state.exposure ?? insp?.defaults)?.filter(x => x === 'fire').length
+  const side = exposed === 1 ? t.shell.face : t.shell.faces
+  const label = exposed === 1 ? t.shell.exposedOne : t.shell.exposed
+  const fire = ['ISO 834', insp?.ok && state.duration + ' min'].filter(Boolean).join('  ·  ')
+  const exposure = lang === 'es' ? side + ' ' + label : label + ' ' + side
+  const subtitle = <>{fire}{exposed != null && <span className="app-exposure">{'  ·  ' + exposed + ' '}
+    <span>{exposure}</span><span>{side}</span>
+  </span>}</>
+  const identity = report.identity
+  const geometryError = wasmFailed ? t.builder.loadError : insp && !insp.ok
+    ? translateError(insp.code, insp.params, t, state.template).message : null
   return (
-    <main className="mx-auto box-border max-w-[1440px] px-3 py-5 sm:px-8">
-      <nav className="mb-5 flex flex-wrap gap-2">
-        {(['model', 'thermal', 'resistance', 'report'] as const).map(key =>
-          <button key={key} className="lab-button" aria-pressed={workspace === key} onClick={() => setWorkspace(key)}>{t.editor[key]}</button>)}
-      </nav>
-      {problem && <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-danger">
-        <strong>{problem}</strong> {t.editor.draft}
-      </div>}
-      <div className={workspace !== 'model' ? 'hidden' : 'grid items-start gap-5 lg:grid-cols-[420px_minmax(0,1fr)]'}>
-      <SectionPanel bars={bars} selected={selected?.id} select={id => { select(id); setTab('reinforcement') }} state={state} setState={edit} insp={insp} wasmFailed={wasmFailed} last={last} meshOn={meshOn} setMeshOn={setMeshOn}
-        projectBar={<ProjectBar disabled={!inspect} linkDisabled={!valid} saveDisabled={!isSavable(state)} copied={copied} onOpen={(f) => void onOpen(f)} onSave={onSave} onCopy={() => void onCopy()} />}
-        message={message} onDismiss={() => setMsg(null)} />
-      <MechanicalEditor state={state} selected={selected?.id} select={select} tab={tab} setTab={setTab}
-        errorPath={errorPath} update={mechanical => edit({ ...state, mechanical })}
-        accepts={candidate => {
-          if (!inspect || !insp?.ok) return false
-          const next = { ...state, mechanical: { ...state.mechanical, reinforcement: candidate } }
-          return readInspection(inspect(solverProject(next), false)).ok
-        }} />
+    <Shell area={workspace} navigate={setWorkspace} element={identity?.element || identity?.project} subtitle={subtitle}
+      problem={problem} modelTab={tab} setModelTab={setTab} selectedBar={selectedBar}
+      selectBar={bar => { if (bar) select(bar.row); setBarKey(bar?.key ?? '') }}
+      project={compact => <ProjectBar disabled={!inspect} linkDisabled={!valid} saveDisabled={!isSavable(state)}
+        compact={compact} title={[identity?.project, identity?.element].filter(Boolean).join(' · ')} copied={copied}
+        onOpen={f => void onOpen(f)} onSave={onSave} onCopy={() => void onCopy()} />}
+      message={message && <div role="alert" className="app-alert">{message}
+        <button aria-label={p.dismiss} onClick={() => setMsg(null)}><Icon name="close" /></button>
+      </div>}>
+      <div hidden={workspace !== 'model'} className="model-work" key={'model' + opened}>
+        <SectionPanel draft={draft} bars={bars} selected={selected?.id} select={id => { select(id); setTab('reinforcement') }}
+          state={state} setState={edit} insp={insp} wasmFailed={wasmFailed} last={last} meshOn={meshOn} setMeshOn={setMeshOn} />
+        <MechanicalEditor thermalReady={!!insp?.ok} draft={draft} saveDraft={onSave} state={state} selected={selected?.id} select={id => { select(id); setBarKey(null) }}
+          tab={tab === 'section' ? 'reinforcement' : tab} setTab={setTab}
+          errorPath={errorPath} update={mechanical => edit({ ...state, mechanical })}
+          accepts={candidate => {
+            if (!inspect || !insp?.ok) return false
+            const next = { ...state, mechanical: { ...state.mechanical, reinforcement: candidate } }
+            return readInspection(inspect(solverProject(next), false)).ok
+          }} />
       </div>
-      {resistance && !available && <div role="status" className="rounded-xl border border-slate-200 bg-white p-6">
-        <p className="mb-4">{!valid ? t.results.invalid : t.results.noBars}</p>
-        <button className="lab-button lab-primary" onClick={() => setWorkspace('model')}>{t.editor.model}</button>
-      </div>}
       {reporting && (current
         ? <ReportPanel state={state} report={report} update={next => edit({ ...state, report: next })}
             seek={setMinute} r={current} bars={valid ? bars : []} check={check} trace={trace}
             incomplete={!filled} inspection={checked} />
-        : <p role="status">{wasmFailed || error ? t.errSolver : insp && !insp.ok
-          ? translateError(insp.code, insp.params, t, state.template).message : t.computing}</p>)}
-      <div hidden={!mapActive}>
+        : <p className="app-status" role="status">{geometryError || (error ? t.errSolver : t.computing)}</p>)}
+      <div hidden={!mapActive} className="map-work">
         <MapPanel active={mapActive} key={opened} r={current} minute={report.minute} setMinute={setMinute}
-          tracked={tracked} setPins={pins => edit({ ...state, report: { ...report, pins } })} computing={computing} error={error}
-          resistance={resistance && available} check={check} bars={valid ? bars : null} />
+          tracked={tracked} setPins={pins => edit({ ...state, report: { ...report, pins } })} computing={computing}
+          pendingOutline={insp?.ok ? insp.outline : undefined} pendingSlab={state.template === 'slab'}
+          duration={insp?.ok ? Number(state.duration) : undefined}
+          error={geometryError || error} resistance={resistance} check={check} bars={valid ? bars : null} />
       </div>
-    </main>
+    </Shell>
   )
 }
 
 export default function App() {
-  return (
-    <LangProvider>
-      <Header />
-      <Lab />
-      <footer className="px-8 pb-6 text-xs text-slate-500">Calcina v{__APP_VERSION__}</footer>
-    </LangProvider>
-  )
+  return <LangProvider><Lab /></LangProvider>
 }
