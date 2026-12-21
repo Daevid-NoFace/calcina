@@ -1,4 +1,12 @@
 export const es = {
+  shell: {
+    showNav: 'Mostrar navegación', hideNav: 'Ocultar navegación', validation: 'Alcance de validación',
+    showInspector: 'Abrir inspector', hideInspector: 'Cerrar inspector', untitled: 'Sin título',
+    beam: 'Viga', slab: 'Losa', face: 'cara', faces: 'caras', exposed: 'expuestas', exposedOne: 'expuesta',
+    previous: 'Minuto anterior', next: 'Minuto siguiente', minute: 'Minuto seleccionado',
+    overview: 'Conjunto', curves: 'Curvas', history: 'Historial', layers: 'Capas', expand: 'Ampliar sección',
+    views: 'Vista', close: 'Cerrar', drawing: 'Sección térmica', details: 'Ver detalles',
+  },
   badge: 'EN 1992-1-2:2004 · validado: losa y viga del Anejo A',
   badgeHref: 'https://github.com/Daevid-NoFace/calcina/blob/main/docs/validation/ec2_annex_a/README.md',
   langLabel: 'Idioma',
@@ -213,6 +221,13 @@ export const es = {
     compare: 'B.2 solo como comparación numérica',
   },
   results: {
+    shortScope: 'La clase R solo corresponde a flexión por isoterma de 500 °C. Zonas es una referencia numérica.',
+    selected: 'Serie seleccionada', difference: 'Diferencia', deficit: 'Déficit', margin: 'Margen',
+    utilization: 'Aprovechamiento a', annex: 'Anejo D', reference: 'Zonas · referencia',
+    rating: 'Clase · solo 500 °C', cutoff: 'Isoterma de corte', depth: 'Profundidad en el eje',
+    viewReport: 'Ver memoria', editLoads: 'Editar acciones', noDemand: 'Sin acciones aplicadas',
+    noDemandHint: 'Introduce una acción para comprobar el aprovechamiento y el primer fallo.',
+    positive: 'Flexión positiva', negative: 'Flexión negativa', at: 'a',
     invalid: 'Corrige el proyecto en Modelado para calcular la resistencia.',
     noBars: 'Añade armadura longitudinal en Modelado para calcular la resistencia.',
     calculating: 'Calculando la resistencia…',

@@ -1,6 +1,14 @@
 import type { es } from './es'
 
 export const en: typeof es = {
+  shell: {
+    showNav: 'Show navigation', hideNav: 'Hide navigation', validation: 'Validation scope',
+    showInspector: 'Show inspector', hideInspector: 'Close inspector', untitled: 'Untitled',
+    beam: 'Beam', slab: 'Slab', face: 'side', faces: 'sides', exposed: 'exposed', exposedOne: 'exposed',
+    previous: 'Previous minute', next: 'Next minute', minute: 'Selected minute',
+    overview: 'Overview', curves: 'Curves', history: 'History', layers: 'Layers', expand: 'Enlarge section',
+    views: 'View', close: 'Close', drawing: 'Thermal section', details: 'View details',
+  },
   badge: 'EN 1992-1-2:2004 · validated: Annex A slab and beam',
   badgeHref: 'https://github.com/Daevid-NoFace/calcina/blob/main/docs/validation/ec2_annex_a/README.md',
   langLabel: 'Language',
@@ -215,6 +223,13 @@ export const en: typeof es = {
     compare: 'B.2 for numerical comparison only',
   },
   results: {
+    shortScope: 'The R rating applies only to 500 °C isotherm bending. Zones are a numerical reference.',
+    selected: 'Selected series', difference: 'Difference', deficit: 'Deficit', margin: 'Margin',
+    utilization: 'Utilization at', annex: 'Annex D', reference: 'Zones · reference',
+    rating: 'Rating · 500 °C only', cutoff: 'Cut-off temperature', depth: 'Centreline depth',
+    viewReport: 'View calculation report', editLoads: 'Edit loads', noDemand: 'No applied demand',
+    noDemandHint: 'Enter a demand to check utilization and first failure.',
+    positive: 'Positive bending', negative: 'Negative bending', at: 'at',
     invalid: 'Fix the project in Modeling to calculate resistance.',
     noBars: 'Add longitudinal bars in Modeling to calculate resistance.',
     calculating: 'Calculating resistance…',

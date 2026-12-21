@@ -434,7 +434,7 @@ export default function DerivationAnnex({
         .map((row) => {
           if (row.method === 'shear')
             return trace.shear.directions.map((s) => (
-              <div className="mechanics-case" key={s.bending}>
+              <div className="mechanics-case" key={s.bending} id={'detail-worked-' + s.bending}>
                 <h3>
                   {d.E} · {t.results[s.bending]}
                 </h3>
@@ -452,7 +452,7 @@ export default function DerivationAnnex({
             ))
           const f = trace[row.method].find((f) => f.bending === row.direction)
           return (
-            <div className="mechanics-case" key={row.key}>
+            <div className="mechanics-case" key={row.key} id={'detail-worked-' + row.key}>
               <h3>
                 {t.results[row.method]} · {t.results[row.direction!]}
               </h3>
