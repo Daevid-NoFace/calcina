@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M4.9 (`PYRO-43`), legacy SCBEAM regression tests.
+**Current step:** M4.10 (`PYRO-44`), GFRP validation.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -622,8 +622,10 @@ planning session of 2026-12-18:
    survives cooling and missing samples. Imposed fields and a hot ASTM
    E119 span with cool ends confirm the warning is separate from flexure
    and shear. CLI and WASM inputs remain with PYRO-46.
-9. [ ] **Legacy SCBEAM tests** (`PYRO-43`). The 7 bugs in the legacy
-   CLAUDE.md, one test each or a recorded reason.
+9. [x] **[SCBEAM regressions](validation/frp/README.md#scbeam-regressions)**
+   (`PYRO-43`). Nine Rust tests cover all seven entries in SCBEAM's
+   `CLAUDE.md`. The reference notes record Java outputs at `662eca5`,
+   independent checks and differences between the two design methods.
 10. [ ] **Validation** (`PYRO-44`). Numerical comparisons for thesis flexure
     (305×533, 8Ø16 GFRP, ASTM E119, 125.6 vs 129.5 kN·m at 70 min) and
     Table 18 shear beams vs Saafi. Yu and Kodur predict 70 min for beam IV.

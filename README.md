@@ -322,6 +322,10 @@ Calcina is the successor of **SCBEAM**, the author's 2021 undergraduate thesis
 (Ingeniería Informática, CUJAE) on bending and shear checks of FRP-reinforced
 concrete beams under fire.
 
+[Nine regression tests](docs/validation/frp/README.md#scbeam-regressions)
+cover the seven known SCBEAM calculation issues. Run them with
+`cargo test -p calcina-core --test scbeam`. They require only Rust.
+
 ## License
 
 AGPL-3.0-or-later. See [LICENSE](LICENSE).

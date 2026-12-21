@@ -456,6 +456,77 @@ without end fields. Two 20 °C ends give `below_tg`. Imposing 120 °C at
 one end only at minute 5 gives `reached` at minute 5. Removing T_g leaves
 both mechanical demand checks unchanged.
 
+## SCBEAM regressions
+
+PYRO-43. The [nine Rust tests](../../../crates/core/tests/scbeam.rs) follow
+the seven entries in SCBEAM's `CLAUDE.md` lines 47–53. Run
+`cargo test -p calcina-core --test scbeam` from the repository root.
+The numerical checks use the SI references above and the EC2 clauses
+below. The Java results identify the defects. They are separate from
+the validation of the thesis beams in PYRO-44.
+
+### Historical setup
+
+The legacy observations came from running the original `Calculos` and
+`Estructura` classes at commit `662eca5ed9c98c307499f27c43a503481b23ccee`
+under JDK 21 with JavaFX Base 21.0.5. A temporary driver constructed
+the following inputs directly, without the UI or the synthetic CSVs.
+
+- Use a 30 × 50 cm rectangle and 60 × 100 cells at 0.5 cm pitch.
+  At key 0.0 set each cell and longitudinal bar to 20 °C unless stated.
+  Use exposure `p`, glass type `v`, longitudinal modulus 50000 MPa and
+  Ø0.8 cm stirrups at 15 cm with modulus 50000 MPa. Set the clear cover
+  to the bottom axis distance less stirrup diameter and half the bar diameter.
+- Enter 1000 MPa in SCBEAM. Its exposure multiplier gives 800 MPa.
+  Supply 800 MPa directly as the GFRP design strength in Calcina. The
+  Rust tests use Saafi with the thesis cold endpoint. The illustrative
+  GFRP bend strength is 400 MPa. Calcina uses 15 mm maximum aggregate
+  size so the 20 mm clear gap in case 3 fits.
+- Call `bendingMethod` for cases 1–3. For case 4 call
+  `calculateEffectiveHeight(42, 8)` and `cuttingMethod(beam, 'p')`.
+  For cases 5–6 impose the temperatures below at cell centres and
+  call the named geometry and material methods. For case 7 use steel
+  stirrups of type `s`, 500 MPa and 200000 MPa with longitudinal GFRP.
+
+### Observations and reference checks
+
+Dimensions below are in mm. The common full depth is 500 mm.
+The [flexure checks](#numerical-checks) give the independent Whitney
+quadratic and rupture integration. The [shear checks](#shear-hand-checks)
+explain the transformed section, leg forces and units.
+
+| Issue | SCBEAM observation | Reference and Calcina result |
+| --- | --- | --- |
+| 1a. Whitney factor | At 35 MPa, 4Ø20 at d = 460, `bendingMethod` resets β₁ to 0.85 and returns 303.011712 kN·m. | ACI 440.11-22 Table 22.2.2.4.3 gives 0.80. Equilibrium gives c = 97.787466 mm and 293.862972 kN·m. |
+| 1b. Moment units | At 35 MPa, 2Ø16 at d = 460, the rupture branch stores 13512.319675 kN·cm. Only the crushing branch converts to kN·m. | Both Rust branches return N·m. The rupture reference is 141.755850 kN·m and the R22.3.1.1 comparison is 138.635375 kN·m. |
+| 1c. Iteration limit | The rupture loop at `Calculos.java:157` has no upper bound. This is a source observation. The preceding run converged. | The solver allows 128 bisections. A deliberately discontinuous test block skips equilibrium. The test counts evaluations including two possible bracket probes and requires `DidNotConverge`. |
+| 2. Layer index | With 2Ø16 followed by 1Ø16, `calculateDFs` reads index 1 of a one-bar row and throws `IndexOutOfBoundsException` at line 325. | At 35 MPa with axes at 40 and 81, the active area centroid gives d = (2 × 460 + 419)/3 = 446.333333 mm. Calcina computes positive shear resistance. |
+| 3. Bar depths | At 28 MPa, two rows of 4Ø10 at d = 460 and 430, `tensionXBarra` uses 460 for every stress. The moment is 197.431648 kN·m. | ACI §§22.2.1.1–2 and 20.2.2.1 give tensile stress magnitudes 761.167709 and 701.743728 MPa at c = 75.727003 mm. Summing the forces at their own depths gives 190.004982 kN·m. |
+| 4. Fixed modulus | At 28 MPa, 4Ø20 at d = 420, changing E_f from 50 to 70 GPa leaves V_c at 48.325739 kN and the rounded effective height at 140 mm. | R22.5.5.1(a,b) gives k_cr = 0.181204 and 0.210530. Table 22.5.5.1 gives V_c = 50.742026 and 58.953829 kN. The two ultimate axes place P at 133.421724 and 128.288153 mm above the bottom. |
+| 5. Width restoration | Three hot cells reduce the width to 285. `setOriginalWidth` restores only 10 of the 15 mm lost, leaving 295. | Each 500 °C cut starts from the original mesh. Cold, heated and cold frames give widths of 300, 285 and 300 mm and equal first and last resistances. |
+| 6. Concrete reduction | `calculoDeKc` gives 0.54 at both 600 and 650 °C and 0.30 at 700 °C. For the vertical ramp below it applies 0.85 to the whole section. | [EC2 Table 3.1](https://www.phd.eng.br/wp-content/uploads/2015/12/en.1992.1.2.2004.pdf#page=22) gives 0.45, 0.375 and 0.30 for siliceous aggregate with linear interpolation. The ramp leaves 0.12 m² at the original 35 MPa under [Annex B.1](https://www.phd.eng.br/wp-content/uploads/2015/12/en.1992.1.2.2004.pdf#page=74). |
+| 7. Steel | With 4Ø20 GFRP at d = 460 and 35 MPa concrete, steel stirrups give zero from `getFuerzaDeTensionActual` and zero transverse contribution. | At 20 and 500 °C [EC2 Fig. 4.2a](https://www.phd.eng.br/wp-content/uploads/2015/12/en.1992.1.2.2004.pdf#page=34) curve 3 gives 500 and 285 MPa. Calcina's hybrid rule gives 154.147480 and 87.864063 kN. |
+
+### Differences between methods
+
+- Converting the historical rupture result to 135.123197 kN·m fixes
+  only its units. SCBEAM applies k_f(20) = 0.95 and a different concrete
+  law. In case 4 its shear coefficient and its axis for locating P also
+  differ. The regression checks sensitivity to E_f in both calculations.
+- In cases 5 and 6 use x from the left and y from the bottom in metres.
+  The lateral field `max(20, 650 − 10000x)` reaches 500 °C at x = 0.015 m.
+  The vertical field `620 − 1200y` averages 320 °C and reaches 500 °C
+  at y = 0.1 m. The EC2 steel calculation checks the retained concrete
+  separately from the pointwise material law. The thesis's linear rule
+  and compression-zone average are outside this method.
+- Case 7 holds longitudinal GFRP at 20 °C and heats the legs at P.
+  The Rust test also checks [EC2 Table 3.2a](https://www.phd.eng.br/wp-content/uploads/2015/12/en.1992.1.2.2004.pdf#page=26)
+  at 500 °C. The high-strain strength and modulus factors are 0.78 and
+  0.60 for hot-rolled steel, 0.67 and 0.40 for cold-worked steel.
+
+The peak relative error against unrounded independent values was
+1.308e-9 in case 1a. The suite sets a group limit of 1.64e-9.
+
 ## Validation candidates — PYRO-44
 
 The search covered the names in PYRO-35 and followed references from the
