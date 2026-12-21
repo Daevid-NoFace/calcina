@@ -41,10 +41,12 @@ export function Quantity({ label, caption, value, change, invalid, compact, opti
   label: string; caption?: string; value?: number; change: (v: number) => void; invalid?: boolean; compact?: boolean; optional?: boolean
 }) {
   const t = useT().editor
-  const unit = /\[([^\]]*)]$/.exec(label)?.[1]
+  const open = label.endsWith(']') ? label.lastIndexOf('[') : -1
+  const unit = open >= 0 ? label.slice(open + 1, -1) : undefined
+  const name = open > 0 && label[open - 1] === ' ' ? label.slice(0, open - 1) : label
   const bad = invalid || (!optional && !Number.isFinite(value))
   return <label className="model-label">
-    {!compact && (caption ?? label.replace(/ \[[^\]]*]$/, ''))}
+    {!compact && (caption ?? name)}
     <span className="model-number">
       <input type="number" step="any" inputMode={label.endsWith(t.n) || label === t.legs ? 'numeric' : 'decimal'}
         aria-label={label} aria-invalid={bad} value={Number.isFinite(value) ? value : ''}
