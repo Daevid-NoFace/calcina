@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M4.5 (`PYRO-39`), elastic-brittle bars in the equilibrium engine.
+**Current step:** M4.6 (`PYRO-40`), ACI 440.11-22 flexure on the reduced section.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -594,10 +594,13 @@ planning session of 2026-12-18:
    ASTM E119. V2 steel CSV and trace survive migration byte for byte.
    GFRP projects are thermal-only until the mechanical methods land.
    The editor stays on v1/v2 until it can preserve v3 inputs.
-5. [ ] **Elastic-brittle bars in the equilibrium engine** (`PYRO-39`).
-   Generalize `SteelBar` to a bar law; handle FRP-rupture-controlled
-   sections (concrete strain below ε_cu). Check: hand calculations for
-   compression- and rupture-controlled GFRP sections and a hybrid one.
+5. [x] **Elastic-brittle bars in the equilibrium engine** (`PYRO-39`).
+   `solve_with_laws` checks concrete crushing, first GFRP rupture and
+   simultaneous failure with a strain-dependent equivalent block.
+   [Hand checks](validation/frp/README.md#hand-checks) cover both bending
+   signs, a change in governing layer and steel outside the retained face.
+   Peak relative depth and moment errors were 7.451e-10. The reference
+   parabola is confined to tests. The production law belongs to PYRO-40.
 6. [ ] **Flexure, ACI 440.11-22 on the reduced section** (`PYRO-40`).
    M_n,fi(t), t_fail, trace. Check: uniform 20 °C = cold ACI result (1e-6).
 7. [ ] **Shear, ACI 440.11-22** (`PYRO-41`). V_c with reduced width, GFRP

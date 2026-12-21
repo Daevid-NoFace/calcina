@@ -8,7 +8,8 @@ pub mod isotherm500;
 pub mod zones;
 
 pub use equilibrium::{
-    BarResult, Bending, ConcreteResult, Convergence, Equilibrium, EquilibriumError, SteelBar, solve,
+    BarLaw, BarResult, Bending, CompressionBlock, ConcreteResult, Convergence, Equilibrium,
+    EquilibriumError, LimitState, SteelBar, solve, solve_with_laws,
 };
 pub use flexure::shear;
 pub use geometry::{AreaMoments, ReducedSection};

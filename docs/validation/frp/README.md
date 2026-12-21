@@ -146,6 +146,59 @@ bytes). With E119 on the same mesh the hottest node at 120 min reached
 1009.13 °C versus 1048.14 °C under ISO 834. This checks curve selection.
 Experimental validation of E119 heating remains open.
 
+## Section equilibrium — PYRO-39
+
+`mechanics::solve_with_laws` takes fixed effective properties for each bar,
+an ultimate concrete strain and a function returning the equivalent block
+stress and depth factor at the current concrete strain. Compression is
+positive. For neutral axis depth `c > 0` and bar depths `d_i` measured from
+the retained compression face, the limiting curvature is
+
+```text
+κ = min(ε_cu / c, min_i [(f_fu,i / E_i) / (d_i − c)])
+ε_c = κ c
+ε_i = κ (c − d_i)
+```
+
+Only active tensile GFRP bars (`d_i > c`, positive strength and modulus)
+enter the inner minimum. Compressed GFRP contributes no force. Steel can
+yield in either direction. The search first checks the largest positive
+balanced depth `d_i ε_cu / (ε_cu + f_fu,i / E_i)` for simultaneous failure.
+Below that depth the controlling bar can change during bisection. At the
+zero-depth endpoint, GFRP may still limit curvature and keep steel elastic
+even outside the retained face. The engine stops at first rupture.
+
+### Hand checks
+
+These tests use a 300 mm wide rectangle and a **test-only parabola** with
+`σ = 30 (2u − u²)` MPa and `u = ε / 0.003`. At the extreme fibre let
+`r = ε_c / 0.003`. Integration over depth gives mean stress
+`30 (r − r²/3)` MPa and a resultant at
+`c (r/3 − r²/12) / (r − r²/3)`. The test block matches both quantities.
+The equivalence assumes constant width. PYRO-40 owns the production
+concrete law and the separate ACI commentary comparison.
+
+GFRP modulus is 50 GPa and steel modulus is 200 GPa. Each layer below
+lists material, depth [mm], area [mm²] and effective strength [MPa].
+
+| Case | Layers | c [mm] | ε_c [–] | Concrete force [kN] | Moment [kN·m] |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Crushing | GFRP 450/3000/600 and 40/500/600 | 150 | 0.003 | 900 | 354.375 |
+| Rupture, both directions | GFRP 450/312.5/600 | 50 | 0.0015 | 187.5 | ±81.09375 |
+| Balanced | Two GFRP bars, each 450/450/600 | 90 | 0.003 | 540 | 224.775 |
+| Hybrid, changing governing layer | GFRP 375/250/300 and 450/250/380, steel 150/375/434.783 | 75 | 0.0015 | 281.25 | 79.8046875 |
+| Hybrid, reduced face | GFRP 360/812.5/600, steel −5/1000/500 | 40 | 0.0015 | 150 | 175.0875 |
+
+In the first hybrid case the deeper GFRP has the larger balanced depth
+(127.36 vs 125 mm). At equilibrium the shallower bar reaches 300 MPa
+while the deeper one reaches 375 MPa. The three tensile forces are
+75, 93.75 and 112.5 kN. In the reduced section, compression steel supplies
+337.5 kN in addition to the concrete force.
+
+Maximum relative errors in depth and moment were each 7.451 × 10⁻¹⁰
+(limit 9.4 × 10⁻¹⁰). Maximum normalized force residual was 7.078 × 10⁻¹⁰
+(limit 10⁻⁹). These are numerical checks of the equilibrium engine.
+
 ## Anchorage temperature — PYRO-42
 
 [Rosa et al. (2023), “Anchorage zones”, Figs. 9–10](https://www.pure.ed.ac.uk/ws/portalfiles/portal/354472262/Manuscript_JCC_State_of_the_art_fire_GFRP_RC.pdf)
