@@ -5,6 +5,22 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-21
+
+### Changed
+
+- The web app adapts Modeling, Thermal analysis, Resistance and Report to
+  desktop, tablet and phone screens. Navigation and inspector panels can
+  collapse to give the section drawing and charts more space.
+- The temperature map and resistance curves share a playback timeline.
+  The selected minute, tracked points and bar selection carry across views.
+- Resistance separates the first failure time from demand, resistance
+  and utilization at the selected minute. The report view keeps the
+  calculation summary, annex settings and A4 preview together.
+
+The solver and project format are unchanged. Existing v1 and v2 projects
+still open.
+
 ## [0.3.0] - 2026-12-18
 
 ### Added
@@ -91,7 +107,8 @@ All notable changes to this project are documented here, following
   pinned points, ES/EN interface, spalling note.
 - Deploy of the web app to GitHub Pages from CI on pushes to `main`.
 
-[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Daevid-NoFace/calcina/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Daevid-NoFace/calcina/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Daevid-NoFace/calcina/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Daevid-NoFace/calcina/releases/tag/v0.2.0
