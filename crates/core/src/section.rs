@@ -12,8 +12,8 @@ use crate::standards::ec2_2004::Ec2Concrete;
 use crate::thermal2d::Boundary;
 use serde::{Deserialize, Serialize};
 
-/// Convection coefficient on exposed faces, ISO 834 [W/(m²·K)]; radiation is added separately.
-/// EN 1992-1-2:2004 Annex A, A(2).
+/// Convection coefficient on exposed faces [W/(m²·K)], with radiation added separately.
+/// EN 1992-1-2:2004 Annex A, A(2) for ISO 834. Calcina assumes the same value for E119.
 pub const H_EXPOSED: f64 = 25.0;
 /// Convection coefficient on unexposed faces [W/(m²·K)]: 4 plus radiation (EN 1991-1-2 §3.1).
 /// The 9 W/(m²·K) alternative lumps radiation in and is not used.
@@ -37,7 +37,7 @@ pub const DEFAULT_CONCRETE: Ec2Concrete = Ec2Concrete {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Exposure {
-    /// ISO 834 fire: h = 25 W/(m²·K), ε = 0.7
+    /// Fire exposure with h = 25 W/(m²·K) and ε = 0.7
     Fire,
     /// Ambient air at 20 °C: h = 4 W/(m²·K), ε = 0.7
     Ambient,
@@ -481,14 +481,20 @@ impl Section {
         Mesh::orthogonal(&outline, cell)
     }
 
-    /// Boundary conditions for [`crate::thermal2d::solve`], in edge order; adiabatic edges are not listed.
+    /// ISO 834 boundary conditions for [`crate::thermal2d::solve`].
     pub fn boundaries(&self) -> Vec<(usize, Boundary)> {
+        self.boundaries_for(Gas::Iso834)
+    }
+
+    /// Boundary conditions in edge order. Only fire edges use `fire`.
+    /// Ambient edges stay at 20 °C and adiabatic edges have no boundary term.
+    pub fn boundaries_for(&self, fire: Gas) -> Vec<(usize, Boundary)> {
         self.edges
             .iter()
             .enumerate()
             .filter_map(|(i, e)| {
                 let (h, gas) = match e.exposure {
-                    Exposure::Fire => (H_EXPOSED, Gas::Iso834),
+                    Exposure::Fire => (H_EXPOSED, fire),
                     Exposure::Ambient => (H_UNEXPOSED, Gas::Constant(T_AMBIENT)),
                     Exposure::Adiabatic => return None,
                 };

@@ -23,6 +23,7 @@
 mod report;
 pub use report::Report;
 
+use crate::fire::Gas;
 use crate::reinforcement::{
     Actions, Bar, Materials, MechanicalInputError, PlacedRow, Reinforcement,
 };
@@ -116,6 +117,19 @@ pub enum Fire {
     /// ISO 834 standard fire
     #[serde(rename = "iso834")]
     Iso834,
+    /// ASTM E119 standard fire. Available in memory only until project v3.
+    #[serde(skip)]
+    AstmE119,
+}
+
+impl Fire {
+    /// Gas curve to pass to [`Section::boundaries_for`] for the exposed edges.
+    pub fn gas(self) -> Gas {
+        match self {
+            Self::Iso834 => Gas::Iso834,
+            Self::AstmE119 => Gas::AstmE119,
+        }
+    }
 }
 
 /// A simulation project as stored in the JSON file.
@@ -252,11 +266,13 @@ impl Project {
         Ok(p)
     }
 
-    /// Pretty-printed JSON of the project.
+    /// Pretty-printed JSON of a project supported by the current file format.
+    ///
+    /// # Panics
+    /// If called on an in-memory [`Fire::AstmE119`] project. Versions 1 and 2
+    /// support ISO 834 only. Use `serde_json::to_string_pretty` for fallible export.
     pub fn to_json(&self) -> String {
-        // Serialization cannot fail. Non-finite lengths are written as `null`, which `from_json`
-        // rejects; such a project is invalid anyway (`section()` rejects it).
-        serde_json::to_string_pretty(self).expect("project serialization cannot fail")
+        serde_json::to_string_pretty(self).expect("project requires a supported fire curve")
     }
 
     /// Builds the validated [`Section`]: template geometry (errors as
@@ -457,6 +473,41 @@ mod tests {
     }
 
     const TEE: &str = r#"{"version":1,"section":{"tee":{"bf":480,"hf":160,"bw":160,"h":480}},"fire":"iso834","duration_min":120}"#;
+
+    #[test]
+    fn astm_e119_is_unavailable_in_v1_and_v2_files() {
+        for version in [1, 2] {
+            let mut file: serde_json::Value = serde_json::from_str(TEE).unwrap();
+            file["version"] = version.into();
+            file["fire"] = "astm_e119".into();
+            assert!(matches!(
+                Project::from_json(&file.to_string()),
+                Err(ProjectError::Json(_))
+            ));
+        }
+        let mut p = Project::from_json(TEE).unwrap();
+        p.fire = Fire::AstmE119;
+        assert!(serde_json::to_string(&p).is_err());
+    }
+
+    #[test]
+    fn fire_selection_changes_only_the_exposed_gas_curve() {
+        use crate::thermal2d::Boundary;
+
+        let mut p = proj(Shape::Slab { h: 200.0 }, None);
+        let section = p.section().unwrap();
+        let initial = section.boundaries_for(p.fire.gas());
+        assert_eq!(initial, section.boundaries());
+        p.fire = Fire::AstmE119;
+        let astm = section.boundaries_for(p.fire.gas());
+        assert_eq!(astm.len(), 2);
+        assert_eq!(astm[1], initial[1]);
+        let Boundary::Convection { h, emissivity, gas } = astm[0].1 else {
+            panic!("expected convection on the exposed slab face");
+        };
+        assert_eq!((h, emissivity), (25.0, 0.7));
+        assert_eq!(gas.temperature(60.0 * 60.0), 927.0);
+    }
 
     #[test]
     fn errors() {
