@@ -3,6 +3,7 @@
 use calcina_core::mechanics::Bending;
 use calcina_core::mechanics::aci_flexure::{AciFlexure, DemandCheck, FailureTime};
 use calcina_core::mechanics::anchorage::{Anchorage, EndFields, Status};
+use calcina_core::mechanics::comparison::{Comparison, Governing, Parameter, Row};
 use calcina_core::mechanics::shear::Shear;
 use calcina_core::mesh::Mesh;
 use calcina_core::project::Project;
@@ -38,6 +39,112 @@ fn hybrid_span() -> (Project, Mesh, Vec<Vec<f64>>) {
     )
     .unwrap();
     (project, mesh, frames)
+}
+
+#[test]
+fn each_sweep_matches_a_separate_hybrid_check_on_the_same_astm_history() {
+    let (project, mesh, frames) = hybrid_span();
+    let original = project.clone();
+    let study = Comparison::new(&project, &mesh, &frames).unwrap();
+    let bottom = Row::Bottom(0);
+    for (parameter, value) in [
+        (Parameter::AxisDistanceMm(bottom), 50.0),
+        (Parameter::DiameterMm(bottom), 18.0),
+        (Parameter::BarCount(bottom), 4.0),
+        (Parameter::ConcreteStrengthMpa, 40.0),
+        (Parameter::GfrpStrengthMpa(bottom), 800.0),
+    ] {
+        let mut single = project.clone();
+        let row = &mut single.reinforcement.as_mut().unwrap().bottom[0];
+        match parameter {
+            Parameter::AxisDistanceMm(_) => row.a_mm = 50.0,
+            Parameter::DiameterMm(_) => row.diameter_mm = 18.0,
+            Parameter::BarCount(_) => row.n = 4,
+            Parameter::ConcreteStrengthMpa => single.materials.as_mut().unwrap().f_ck_mpa = 40.0,
+            Parameter::GfrpStrengthMpa(_) => {
+                let ReinforcementMaterial::Gfrp { f_fu_mpa, .. } = &mut row.material else {
+                    unreachable!()
+                };
+                *f_fu_mpa = 800.0;
+            }
+        }
+        let flexure = AciFlexure::new(&single, &mesh)
+            .unwrap()
+            .series(&frames)
+            .unwrap();
+        let shear = Shear::aci(&single, &mesh).unwrap().series(&frames).unwrap();
+        let DemandCheck::Checked { failure, .. } = flexure.demand else {
+            panic!("missing bending check");
+        };
+        let results = study.sweep(parameter, &[value, -1.0, value]);
+        assert_eq!(results.len(), 3);
+        assert!(results[1].result.is_err());
+        assert_eq!(results[0], results[2]);
+        let times = results[0].result.as_ref().unwrap();
+        // Identical numerical operations on the same f64 fields must agree exactly.
+        assert_eq!(times.flexure, Some(failure));
+        assert_eq!(times.shear, shear.failure);
+        eprintln!("{parameter:?} = {value}: {times:?}");
+    }
+    assert_eq!(project, original);
+}
+
+#[test]
+fn model_comparison_changes_both_bars_and_stirrups_and_reports_signed_time_delta() {
+    let (project, mesh, frames) = hybrid_span();
+    let original = project.clone();
+    let models = Comparison::new(&project, &mesh, &frames)
+        .unwrap()
+        .models()
+        .unwrap();
+    for (selected, variant) in [(FrpModel::Bisby, &models.a), (FrpModel::Saafi, &models.b)] {
+        // The example starts with Saafi bars and Bisby stirrups. Change both explicitly.
+        let mut single = project.clone();
+        let layout = single.reinforcement.as_mut().unwrap();
+        for material in [
+            &mut layout.bottom[0].material,
+            &mut layout.stirrups.as_mut().unwrap().material,
+        ] {
+            let ReinforcementMaterial::Gfrp { model, .. } = material else {
+                unreachable!()
+            };
+            *model = selected;
+        }
+        let flexure = AciFlexure::new(&single, &mesh)
+            .unwrap()
+            .series(&frames)
+            .unwrap();
+        let shear = Shear::aci(&single, &mesh).unwrap().series(&frames).unwrap();
+        assert_eq!(variant.flexure, flexure);
+        let calculated = variant.shear.as_ref().unwrap();
+        for (point, reference) in calculated.points.iter().zip(&shear.points) {
+            assert_eq!(point.resistance_n, reference.resistance_n);
+        }
+        let DemandCheck::Checked {
+            failure: FailureTime::Failed { minute: m },
+            ..
+        } = flexure.demand
+        else {
+            panic!("expected bending failure");
+        };
+        let Some(FailureTime::Failed { minute: v }) = shear.failure else {
+            panic!("expected shear failure");
+        };
+        assert_eq!(
+            variant.times.first,
+            Some(FailureTime::Failed { minute: m.min(v) })
+        );
+    }
+    assert_eq!(models.differences.len(), frames.len());
+    assert_eq!(models.a.times.governing, Some(Governing::Shear));
+    assert_eq!(models.b.times.governing, Some(Governing::Flexure));
+    // Measured B − A = -10.11952206 min. Rounded reference error: 0.00002206 min.
+    assert!((models.failure_delta_min.unwrap() + 10.1195).abs() < 0.000028);
+    eprintln!(
+        "Bisby {:?}, Saafi {:?}, Δt {:?}",
+        models.a.times, models.b.times, models.failure_delta_min
+    );
+    assert_eq!(project, original);
 }
 
 #[test]

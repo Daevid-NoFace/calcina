@@ -2,6 +2,7 @@
 
 pub mod anchorage;
 pub mod check;
+pub mod comparison;
 mod equilibrium;
 mod flexure;
 mod geometry;

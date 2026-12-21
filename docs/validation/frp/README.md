@@ -456,6 +456,80 @@ without end fields. Two 20 °C ends give `below_tg`. Imposing 120 °C at
 one end only at minute 5 gives `reached` at minute 5. Removing T_g leaves
 both mechanical demand checks unchanged.
 
+## Mechanical comparisons
+
+PYRO-45. [Comparison](../../../crates/core/src/mechanics/comparison.rs)
+borrows a base project, its mesh and one nodal temperature field [°C] per
+minute, including minute zero. The caller supplies the history generated
+for that project. The constructor checks frame count, node count and
+finite temperatures. Each mechanical run locates its own bar centres.
+
+```rust
+use calcina_core::mechanics::comparison::{Comparison, Parameter, Row};
+
+let study = Comparison::new(&base, &mesh, &frames)?;
+let variants = study.variants(&alternative)?;
+let models = study.models()?;
+let points = study.sweep(Parameter::AxisDistanceMm(Row::Bottom(0)), &[35.0, 40.0, 50.0]);
+```
+
+- **Variants.** A is the base project. B can change reinforcement,
+  materials and actions. Both must have the same section, effective face
+  exposures, fire and duration. Explicit default exposures are equivalent
+  to omitted ones. Steel uses EC2 Annex B.1 and Annex D. Longitudinal
+  GFRP, including hybrids, uses the ACI checks. GFRP stirrups alone do
+  not qualify a steel layout for the ACI method.
+- **Models.** A sets every GFRP row and stirrup to Bisby and B sets them
+  to Saafi. Steel and the input project stay unchanged.
+- **Differences.** Subtract A from B at every minute for both signed moments
+  [N·m] and the governing shear [N]. If either value is unknown the
+  difference is absent. Each variant uses its own actions, including the
+  sign of the moment for shear. Report Δt [min] only for identical actions
+  and two established first failures.
+- **Sweeps.** Each value starts from the original project. Select a row by
+  face and zero-based index for axis distance [mm], diameter [mm], bar
+  count or GFRP design strength [MPa]. Changing diameter keeps the axis
+  fixed. Cylinder strength [MPa] applies to the whole section. Counts must
+  be positive integers. The result retains input order, duplicates and
+  individual errors, and keeps only failure times for valid points.
+
+The first failure uses active bending and shear demands. Zero and absent
+actions contribute no time. A tie identifies both checks. A gap at minute
+k leaves the first failure indeterminate unless another check has already
+failed by k − 1. Missing GFRP bend strength leaves the bending curve
+available. With positive shear demand, shear and combined failure times
+are then indeterminate from minute zero. Anchorage warnings remain separate.
+
+### Single-run checks
+
+The [integration tests](../../../crates/core/tests/aci_flexure.rs) use
+the [hybrid example](../../examples/hybrid-astm.json), 150 kN·m sagging
+and 75 kN shear, 12 mm mesh and 30 s time steps. Each comparison uses
+one 61-frame ASTM E119 history. The model check compares every resistance
+sample against independently configured calculations.
+
+| Model on all GFRP | Flexure [min] | Shear [min] | First failure |
+| --- | ---: | ---: | --- |
+| A · Bisby | 35.238 | 33.350 | Shear |
+| B · Saafi | 23.230 | 29.623 | Flexure |
+
+Δt = −10.119522 min. The regression checks the rounded −10.1195 min
+within 0.000028 min. Each sweep below retains the original mix of Saafi
+bottom bars and Bisby stirrups. The flexure and shear crossing times
+match the corresponding standalone calculation exactly before rounding.
+
+| Changed input | Flexure [min] | Shear [min] |
+| --- | ---: | ---: |
+| Bottom axis 50 mm | 31.263 | 33.959 |
+| Bottom diameter 18 mm | 27.740 | 33.350 |
+| Four bottom bars | 29.617 | 33.350 |
+| Concrete 40 MPa | 23.462 | 35.626 |
+| Bottom GFRP strength 800 MPa | 17.117 | 33.350 |
+
+Run `cargo test -p calcina-core --lib mechanics::comparison` for the
+edge cases and `cargo test -p calcina-core --test aci_flexure -- --nocapture`
+for the example.
+
 ## SCBEAM regressions
 
 PYRO-43. The [nine Rust tests](../../../crates/core/tests/scbeam.rs) follow

@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M4.11 (`PYRO-45`), comparison core.
+**Current step:** M4.12 (`PYRO-46`), WASM and CLI for GFRP and comparisons.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -631,8 +631,10 @@ planning session of 2026-12-18:
     70 min under ASTM E119. All 12 shear results exceed Table 18's Saafi column.
     Separate checks compare 18 temperatures from two Abbasi and Hogg
     furnace tests. The 70 min reference remains a prediction.
-11. [ ] **Comparison core** (`PYRO-45`). Variants, model swap and sweeps on
-    one cached thermal result. Check: a sweep point equals the single run.
+11. [x] **[Comparison core](validation/frp/README.md#mechanical-comparisons)**
+    (`PYRO-45`). A/B curves, signed differences and Bisby vs Saafi reuse
+    one thermal history. All five mechanical sweeps match standalone
+    flexure and shear times on the 61-frame ASTM E119 hybrid example.
 12. [ ] **WASM and CLI** (`PYRO-46`). Check: core vs wasm and CLI results.
 13. [ ] **Mockups** (`PYRO-47`). FRP editor and comparison workspace.
 14. [ ] **Web: FRP reinforcement editor** (`PYRO-48`).

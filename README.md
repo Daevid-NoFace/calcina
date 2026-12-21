@@ -328,6 +328,10 @@ the thermal history. Changes to geometry, exposure, fire or duration replace it.
 Commands (fmt, clippy, test, `pnpm build`, `pnpm test`) and conventions are in
 [AGENTS.md](AGENTS.md).
 
+The Rust core supports [A/B comparisons, Bisby vs Saafi and five mechanical
+sweeps](docs/validation/frp/README.md#mechanical-comparisons) on one thermal
+history. CLI and WASM access to comparisons is pending.
+
 ## Predecessor
 
 Calcina is the successor of **SCBEAM**, the author's 2021 undergraduate thesis
