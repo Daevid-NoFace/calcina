@@ -12,11 +12,13 @@ use crate::{
     mesh::Mesh,
     project::{Project, ProjectError},
     reinforcement::{Actions, BarRow, ReinforcementMaterial},
-    section::Section,
     standards::frp::FrpModel,
 };
 use serde::Serialize;
 use std::fmt;
+
+mod request;
+pub use request::ComparisonRequest;
 
 /// Mechanical methods used for a variant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -107,8 +109,43 @@ pub struct Variant {
     pub flexure: ResistanceSeries,
     /// Governing shear [N]. Absent only for GFRP links missing their bend strength.
     pub shear: Option<ShearSeries>,
+    /// Reason for a missing shear curve, omitted for a complete variant.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shear_error: Option<&'static str>,
     /// Failure times for the supplied actions [min].
     pub times: FailureTimes,
+}
+
+/// Shared preparation for single checks and comparisons with longitudinal GFRP.
+pub(super) struct AciChecks<'mesh> {
+    pub(super) flexure: AciFlexure<'mesh>,
+    pub(super) shear: Option<Shear<'mesh>>,
+    actions: Actions,
+}
+
+impl<'mesh> AciChecks<'mesh> {
+    pub(super) fn new(project: &Project, mesh: &'mesh Mesh) -> Result<Self, InputError> {
+        let flexure = AciFlexure::new(project, mesh)?;
+        let shear = match Shear::aci(project, mesh) {
+            Ok(check) => Some(check),
+            Err(InputError::MissingBendStrength) => None,
+            Err(error) => return Err(error),
+        };
+        Ok(Self {
+            flexure,
+            shear,
+            actions: project.actions.unwrap_or_default(),
+        })
+    }
+
+    pub(super) fn series(&self, frames: &[impl AsRef<[f64]>]) -> Result<Variant, InputError> {
+        Ok(Variant::new(
+            Method::Aci,
+            self.actions,
+            self.flexure.series(frames)?,
+            self.shear.as_ref().map(|s| s.series(frames)).transpose()?,
+        ))
+    }
 }
 
 /// Signed differences B − A. An unresolved operand leaves the difference absent.
@@ -210,7 +247,6 @@ pub struct SweepPoint {
 /// A borrowed mesh and temperature frames [°C] for one project.
 pub struct Comparison<'a, F> {
     base: &'a Project,
-    section: Section,
     mesh: &'a Mesh,
     frames: &'a [F],
 }
@@ -230,24 +266,13 @@ impl<'a, F: AsRef<[f64]>> Comparison<'a, F> {
                 return Err(InputError::InvalidFrame { minute }.into());
             }
         }
-        let section = base.section().map_err(InputError::Project)?;
-        Ok(Self {
-            base,
-            section,
-            mesh,
-            frames,
-        })
+        base.section().map_err(InputError::Project)?;
+        Ok(Self { base, mesh, frames })
     }
 
     /// Compare the base project A with B. Normalize default face exposures first.
     pub fn variants(&self, b: &Project) -> Result<Pair, Error> {
-        if b.duration_min != self.base.duration_min
-            || b.fire != self.base.fire
-            || b.section != self.base.section
-            || b.section().map_err(InputError::Project)? != self.section
-        {
-            return Err(Error::ThermalMismatch);
-        }
+        same_thermal_inputs(self.base, b)?;
         self.pair(self.base, b)
     }
 
@@ -293,41 +318,15 @@ impl<'a, F: AsRef<[f64]>> Comparison<'a, F> {
     }
 
     fn run(&self, project: &Project) -> Result<Variant, Error> {
-        let (method, flexure, shear) =
-            if project.reinforcement.as_ref().is_some_and(|r| r.has_gfrp()) {
-                let flexure = AciFlexure::new(project, self.mesh)?.series(self.frames)?;
-                let shear = match Shear::aci(project, self.mesh) {
-                    Ok(check) => Some(check.series(self.frames)?),
-                    Err(InputError::MissingBendStrength) => None,
-                    Err(error) => return Err(error.into()),
-                };
-                (Method::Aci, flexure, shear)
-            } else {
-                let flexure = Isotherm500::new(project, self.mesh)?.series(self.frames)?;
-                let shear = Shear::new(project, self.mesh)?.series(self.frames)?;
-                (Method::Ec2, flexure, Some(shear))
-            };
-        let flexure_time = match flexure.demand {
-            DemandCheck::Checked { failure, .. } => Some(failure),
-            DemandCheck::SlabLateralExposure => Some(unknown_from_start()),
-            DemandCheck::ZeroDemand | DemandCheck::NoDemand => None,
-        };
-        let shear_time = match &shear {
-            Some(series) => series.failure,
-            None => project
-                .actions
-                .and_then(|a| a.v_ed_fi_kn)
-                .filter(|v| *v > 0.0)
-                .map(|_| unknown_from_start()),
-        };
-        let times = FailureTimes::new(flexure_time, shear_time);
-        Ok(Variant {
-            method,
-            actions: project.actions.unwrap_or_default(),
-            flexure,
-            shear,
-            times,
-        })
+        if project.reinforcement.as_ref().is_some_and(|r| r.has_gfrp()) {
+            return Ok(AciChecks::new(project, self.mesh)?.series(self.frames)?);
+        }
+        Ok(Variant::new(
+            Method::Ec2,
+            project.actions.unwrap_or_default(),
+            Isotherm500::new(project, self.mesh)?.series(self.frames)?,
+            Some(Shear::new(project, self.mesh)?.series(self.frames)?),
+        ))
     }
 
     fn pair(&self, a: &Project, b: &Project) -> Result<Pair, Error> {
@@ -364,6 +363,48 @@ impl<'a, F: AsRef<[f64]>> Comparison<'a, F> {
             differences,
             failure_delta_min,
         })
+    }
+}
+
+fn same_thermal_inputs(a: &Project, b: &Project) -> Result<(), Error> {
+    if b.duration_min != a.duration_min
+        || b.fire != a.fire
+        || b.section != a.section
+        || b.section().map_err(InputError::Project)? != a.section().map_err(InputError::Project)?
+    {
+        return Err(Error::ThermalMismatch);
+    }
+    Ok(())
+}
+
+impl Variant {
+    fn new(
+        method: Method,
+        actions: Actions,
+        flexure: ResistanceSeries,
+        shear: Option<ShearSeries>,
+    ) -> Self {
+        let flexure_time = match flexure.demand {
+            DemandCheck::Checked { failure, .. } => Some(failure),
+            DemandCheck::SlabLateralExposure => Some(unknown_from_start()),
+            DemandCheck::ZeroDemand | DemandCheck::NoDemand => None,
+        };
+        let shear_time = match &shear {
+            Some(series) => series.failure,
+            None => actions
+                .v_ed_fi_kn
+                .filter(|v| *v > 0.0)
+                .map(|_| unknown_from_start()),
+        };
+        let times = FailureTimes::new(flexure_time, shear_time);
+        Self {
+            method,
+            actions,
+            flexure,
+            shear_error: shear.is_none().then_some("missing_bend_strength"),
+            shear,
+            times,
+        }
     }
 }
 

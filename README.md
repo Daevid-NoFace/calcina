@@ -153,11 +153,12 @@ temperature benchmark for T or I sections.
 
 - Educational use only. Calcina does not certify fire resistance.
 - Steel checks support concrete grades C20/25 to C50/60 and orthogonal
-  section templates. The Rust core also calculates GFRP and hybrid
+  section templates. The CLI and WASM also calculate GFRP and hybrid
   [flexure](docs/validation/frp/README.md#flexure-on-the-reduced-section)
   and [one-way shear](docs/validation/frp/README.md#one-way-shear-on-the-reduced-section)
-  for cylinder strengths of 21–50 MPa. The CLI accepts GFRP and hybrid
-  projects for thermal analysis only. Columns and torsion are outside scope.
+  for cylinder strengths of 21–50 MPa. GFRP stirrups require at least one
+  longitudinal GFRP row for mechanical checks. Columns and torsion are
+  outside scope.
 - The zone method samples one profile per exposed edge. Review results
   near re-entrant corners where temperatures vary along the edge.
 - Web app: at most 40 401 mesh nodes (a 2 × 2 m rectangle at 10 mm cells).
@@ -199,8 +200,8 @@ cargo run --release -p calcina-cli -- --project docs/examples/tee.json --out tee
 ### Project files
 
 Every file specifies a template with dimensions in mm, a fire curve and
-duration in minutes. Edge exposures are optional. The CLI reads all three
-versions. The web editor opens v1 and v2 and saves v2. It rejects v3 to
+duration in minutes. Edge exposures are optional. The CLI and WASM read all
+three versions. The web editor opens v1 and v2 and saves v2. It rejects v3 to
 preserve the original curve and reinforcement data.
 
 | Version | Fire | Reinforcement |
@@ -232,7 +233,7 @@ defaults to `"bisby"` and also accepts `"saafi"`. Omit `t_g_c` when the glass
 transition temperature in °C is unknown. The reader rejects unknown fields
 and GFRP properties on steel.
 
-The Rust core can [screen longitudinal GFRP anchorages](docs/validation/frp/README.md#anchorage-temperature--pyro-42)
+The CLI and WASM [screen longitudinal GFRP anchorages](docs/validation/frp/README.md#anchorage-temperature--pyro-42)
 against each row's `t_g_c`. Supply separate nodal temperature histories for
 the two ends. A span calculation alone leaves this check unevaluated.
 The warning does not verify bond capacity or change mechanical failure times.
@@ -299,38 +300,96 @@ cargo run --release -p calcina-cli -- --project docs/examples/reinforced-120.jso
   --out thermal.csv --check mechanical.csv --trace trace.json --trace-minute 105
 ```
 
-Both mechanical options require `--project` and work independently.
-If any row or stirrup uses GFRP, requesting either option stops the run
-before any output file is opened. Omit both options to export temperatures.
-`--out` still selects the thermal CSV destination (stdout by default).
-`--every` and `--points` affect only the thermal CSV. Use distinct file paths.
+All mechanical outputs require `--project`. Use distinct paths for input and
+output files. `--out` selects the thermal CSV destination (stdout by default).
+`--every` and `--points` affect only that CSV. The CLI performs one thermal
+solve. Requesting `--results` or `--compare` retains all nodal temperatures
+at each minute in memory (8 bytes per node per minute, including minute zero).
+CSV and trace alone can stream without storing earlier frames.
 
-- `--check mechanical.csv` writes one row per minute, including minute zero.
-  Columns give signed sagging and hogging moments for the 500 °C and zone
-  methods (kN·m), shear resistance (kN), and the supplied design moment and
-  shear in the same units. Empty cells indicate unavailable resistance or
-  omitted demand. A known zero is written as zero.
-- `--trace trace.json` writes the final minute by default. Select any integer
-  minute from zero through the duration with `--trace-minute N`. The JSON
-  includes both bending directions per method and the required shear
-  directions, with clause references and units.
+| CLI output | WASM method on a retained `Simulation` | Contents |
+| --- | --- | --- |
+| `--check mechanical.csv` | | One row per minute, signed moments in kN·m and shear in kN, followed by design actions. Empty cells mean unavailable resistance or omitted demand. Known zeros remain zero. |
+| `--results results.json` | `check(projectJson, endFieldsJson?)` | Curves, demand checks, failure times and bar and stirrup temperatures. GFRP results include anchorage warnings. |
+| `--trace trace.json` | `trace(projectJson, minute)` | Both bending directions and the required shear directions with clause references and units. The CLI defaults to the final minute. Use `--trace-minute N` to choose another integer minute, including zero. |
+| `--compare request.json --comparison pair.json` | `compare(projectJson, requestJson)` | A/B results or the requested sweep samples. |
 
-The worker retains one WASM simulation with double-precision nodal
-temperatures. Only display copies use single precision. On that simulation,
-`check(projectJson)` returns JSON with the curves, demand checks, failure
-times, applicable classification and bar and stirrup temperatures.
-`trace(projectJson, minute)` returns the same JSON format as the CLI trace.
-Moment and shear resistances in JSON use N·m and N. Mechanical edits reuse
-the thermal history. Changes to geometry, exposure, fire or duration replace it.
+The WASM methods accept projects and requests as JSON strings and return
+the same JSON format as the CLI.
+Resistance units in JSON are N·m and N. Mechanical edits reuse the retained
+double-precision span temperatures. A change to geometry, exposure, fire or
+duration requires a new simulation.
+
+Steel retains its 500 °C isotherm, zone and Annex D outputs. With at least
+one longitudinal GFRP row the CSV reports nominal ACI sagging and hogging
+moments and shear. The full ACI result contains `method: "aci"`, `actions`,
+`flexure`, `shear`, `times`, `bar_temperatures_c` and `anchorage`.
+The trace uses `aci` in sagging, hogging order. Missing `f_fb_mpa` on GFRP
+stirrups leaves `shear` null and `shear_error` set to `missing_bend_strength`.
+An active shear demand then makes the combined failure time indeterminate.
+
+#### Anchorage fields
+
+Pass `--end-fields ends.json` with `--results`, or supply the same JSON as
+the optional second argument of `check`. Each supplied `start` or `end`
+array has exactly `duration_min + 1` entries. Each entry is either `null`
+for a gap or one temperature in °C per mesh node. Use the same section and
+cell size as the span. Node order follows the full thermal CSV at one
+minute or `inspect(projectJson, true).mesh_nodes` (flat x, y pairs in m).
+An omitted end stays unknown. The span never supplies missing end fields.
+
+For the 60-minute hybrid beam, this synthetic observation at the start
+anchorage triggers the warning without changing failure times.
+
+```js
+const mesh = inspect(projectJson, true)
+const start = Array(61).fill(null)
+start[43] = Array(mesh.nodes_count).fill(125)
+mesh.free()
+const results = JSON.parse(simulation.check(projectJson, JSON.stringify({ start })))
+// results.anchorage.bottom[0].first_minute is 43
+```
+
+#### Mechanical comparisons
+
+Run both GFRP models and export the original project's results in one solve.
+
+```sh
+printf '%s\n' '{"kind":"models"}' > models.json
+cargo run --release -p calcina-cli -- --project docs/examples/hybrid-astm.json \
+  --out hybrid.csv --results results.json --compare models.json --comparison pair.json
+```
+
+The [comparison rules](docs/validation/frp/README.md#mechanical-comparisons)
+apply to all three request types.
+
+- `{"kind":"models"}` sets every GFRP row and stirrup to Bisby in A and Saafi in B.
+- For `"kind":"variants"`, set `project` to the complete project B object
+  with the same thermal inputs as A. Each side selects EC2 isotherm and Annex D
+  for steel or ACI for longitudinal GFRP. Both pair requests return `a`, `b`,
+  signed minute differences B − A and `failure_delta_min`. The time difference
+  is available only for identical actions and two known first failures.
+- `{"kind":"sweep","parameter":"n","face":"bottom","row":0,"values":[3,2.5,4]}`
+  returns ordered `{value, times, error}` samples. Here 2.5 fails the integer
+  check and the third sample still runs. Use `a_mm`, `diameter_mm`, `n` or
+  `f_fu_mpa` with a zero-based row on `bottom` or `top`. For `f_ck_mpa` omit
+  both `face` and `row`. Supply nonzero actions in the base project to obtain
+  failure times. The hybrid example omits actions.
+
+For example, compare the hybrid beam with a second layout that moves
+the first bottom row to 50 mm from the bottom and sides.
+
+```js
+const projectB = JSON.parse(projectJson)
+projectB.reinforcement.bottom[0].a_mm = 50
+const requestJson = JSON.stringify({ kind: 'variants', project: projectB })
+const pair = JSON.parse(simulation.compare(projectJson, requestJson))
+```
 
 ## Development
 
 Commands (fmt, clippy, test, `pnpm build`, `pnpm test`) and conventions are in
 [AGENTS.md](AGENTS.md).
-
-The Rust core supports [A/B comparisons, Bisby vs Saafi and five mechanical
-sweeps](docs/validation/frp/README.md#mechanical-comparisons) on one thermal
-history. CLI and WASM access to comparisons is pending.
 
 ## Predecessor
 

@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M4.12 (`PYRO-46`), WASM and CLI for GFRP and comparisons.
+**Current step:** M4.13 (`PYRO-47`), mockups for the FRP editor and comparison workspace.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -593,7 +593,6 @@ planning session of 2026-12-18:
 4. [x] **[Project v3](examples/hybrid-astm.json)** (`PYRO-38`). Explicit steel
    or GFRP per row and stirrup. The CLI reads v1–v3 and solves ISO 834 or
    ASTM E119. V2 steel CSV and trace survive migration byte for byte.
-   GFRP projects are thermal-only until the mechanical methods land.
    The editor stays on v1/v2 until it can preserve v3 inputs.
 5. [x] **Elastic-brittle bars in the equilibrium engine** (`PYRO-39`).
    `solve_with_laws` checks concrete crushing, first GFRP rupture and
@@ -608,20 +607,19 @@ planning session of 2026-12-18:
    The cold Whitney check matched the analytical solution within 1.31e-9
    relative error (target 1e-6). At earlier rupture Calcina normalizes a
    parabola-rectangle block to Whitney and reports the R22.3.1.1 comparison
-   separately for intact, singly reinforced rectangles. The web and CLI
-   integration remains with PYRO-46 and the subsequent editor work.
+   separately for intact, singly reinforced rectangles.
 7. [x] **[One-way shear on the reduced section](validation/frp/README.md#one-way-shear-on-the-reduced-section)**
    (`PYRO-41`). The Rust core solves cracked elastic equilibrium for V_c
    and samples each GFRP or steel leg at P. GFRP stirrups require the design
    bend strength `f_fb_mpa` for shear. Hand checks gave 131.429 kN at 20 °C,
    88.108 kN with imposed temperatures and 188.619 kN with steel stirrups
-   in the same hot field. CLI and WASM integration remains with PYRO-46.
+   in the same hot field.
 8. [x] **[Anchorage / T_g check](validation/frp/README.md#anchorage-temperature--pyro-42)**
    (`PYRO-42`). Independent end fields on the section mesh track the
    hottest bar in each longitudinal GFRP row. The first observed reach
    survives cooling and missing samples. Imposed fields and a hot ASTM
    E119 span with cool ends confirm the warning is separate from flexure
-   and shear. CLI and WASM inputs remain with PYRO-46.
+   and shear.
 9. [x] **[SCBEAM regressions](validation/frp/README.md#scbeam-regressions)**
    (`PYRO-43`). Nine Rust tests cover all seven entries in SCBEAM's
    `CLAUDE.md`. The reference notes record Java outputs at `662eca5`,
@@ -635,7 +633,11 @@ planning session of 2026-12-18:
     (`PYRO-45`). A/B curves, signed differences and Bisby vs Saafi reuse
     one thermal history. All five mechanical sweeps match standalone
     flexure and shear times on the 61-frame ASTM E119 hybrid example.
-12. [ ] **WASM and CLI** (`PYRO-46`). Check: core vs wasm and CLI results.
+12. [x] **[WASM and CLI](../README.md#mechanical-results)** (`PYRO-46`).
+    Shared JSON exposes GFRP checks, independent end fields, traces and
+    comparisons. Tests compare both interfaces with the core and check
+    the compiled WASM against native hybrid beam results. Steel keeps its
+    CSV and JSON formats. The editor still protects v3 files.
 13. [ ] **Mockups** (`PYRO-47`). FRP editor and comparison workspace.
 14. [ ] **Web: FRP reinforcement editor** (`PYRO-48`).
 15. [ ] **Web: comparison workspace** (`PYRO-49`).

@@ -87,9 +87,9 @@ impl fmt::Display for InputError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Project(e) => write!(f, "{e}"),
-            Self::UnsupportedGfrp => f.write_str(
-                "GFRP mechanical checks are not yet supported. Thermal analysis remains available.",
-            ),
+            Self::UnsupportedGfrp => {
+                f.write_str("EC2 checks require steel reinforcement throughout")
+            }
             Self::MissingLongitudinalGfrp => f.write_str("ACI checks require longitudinal GFRP"),
             Self::MissingBendStrength => {
                 f.write_str("Shear with GFRP stirrups requires reinforcement.stirrups.f_fb_mpa")

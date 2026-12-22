@@ -10,8 +10,9 @@ faer = { version = "0.24", default-features = false, features = ["std", "sparse-
 # Project file format (derive Serialize/Deserialize).
 serde = { version = "1", features = ["derive"] }
 # Project file JSON; float_roundtrip because default parsing can be 1 ULP off and we
-# need a lossless round trip.
-serde_json = { version = "1", features = ["float_roundtrip"] }
+# need a lossless round trip. raw_value keeps nested comparison projects intact
+# for the versioned project reader, including duplicate keys.
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 
 [dev-dependencies]
 libm = "0.2.16"

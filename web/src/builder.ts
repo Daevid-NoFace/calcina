@@ -128,7 +128,7 @@ const SCHEMA_CODES = ['json', 'unsupported_version', 'exposure_count', 'invalid_
 
 export type OpenResult = { ok: true; state: BuilderState } | { ok: false; code: string; params: Record<string, unknown> }
 
-/** The open filter: the Rust reader (via `inspect`) decides; schema errors are rejected, the rest is loaded. */
+/** The Rust reader validates the schema. This editor can only round-trip versions 1 and 2. */
 export function openProject(text: string, inspect: (json: string, withMesh: boolean) => RawInspection, language?: Lang): OpenResult {
   let i: Inspected
   try {
@@ -138,6 +138,9 @@ export function openProject(text: string, inspect: (json: string, withMesh: bool
   }
   if (SCHEMA_CODES.includes(i.code)) return { ok: false, code: i.code, params: i.params }
   try {
+    // Saving a v3 project as v2 would discard its fire curve and reinforcement materials.
+    const { version } = JSON.parse(text)
+    if (version > 2) return { ok: false, code: 'unsupported_version', params: { version } }
     return { ok: true, state: projectToState(text, language) }
   } catch {
     return { ok: false, code: 'internal', params: {} }

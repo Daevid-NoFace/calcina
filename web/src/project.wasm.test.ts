@@ -72,6 +72,56 @@ it('reuses one thermal solve across mechanical edits and invalidates thermal cha
   last.free()
 })
 
+it('checks v3 on the retained WASM mesh and keeps the v2 editor closed to it', () => {
+  const project = JSON.parse(readFileSync(new URL('../../docs/examples/hybrid-astm.json', import.meta.url), 'utf8'))
+  project.actions = { m_ed_fi_knm: 150, v_ed_fi_kn: 75 }
+  const input = JSON.stringify(project)
+  expect(openProject(input, inspect)).toEqual({ ok: false, code: 'unsupported_version', params: { version: 3 } })
+  const mesh = inspect(input, true)
+  const sim = simulate(input)
+  try {
+    expect(mesh.ok).toBe(true)
+    expect(JSON.parse(sim.thermal_metadata()).fire).toBe('astm_e119')
+    const cold = JSON.parse(sim.check(input))
+    expect(cold.anchorage.bottom[0].status).toBe('unevaluated')
+    const start = Array(project.duration_min + 1).fill(null)
+    start[43] = Array(mesh.nodes_count).fill(125)
+    const checked = JSON.parse(sim.check(input, JSON.stringify({ start })))
+    expect(checked.anchorage.bottom[0]).toMatchObject({ status: 'reached', first_minute: 43 })
+    expect(checked.times).toEqual(cold.times)
+    // Native CLI on the same 10 mm mesh, default time step and actions above.
+    expect(checked.times.first.minute).toBeCloseTo(23.8609347186, 7)
+    expect(checked.times.shear.minute).toBeCloseTo(32.7609737873, 7)
+    expect(checked.flexure.points[60].sagging.moment).toBeCloseTo(22896.069839, 4)
+    expect(checked.shear.points[60].resistance_n).toBeCloseTo(27657.308335, 4)
+    expect(JSON.parse(sim.trace(input, 43)).aci).toHaveLength(2)
+    const compare = (request: unknown) => JSON.parse(sim.compare(input, JSON.stringify(request)))
+    const models = compare({ kind: 'models' })
+    expect(models.differences).toHaveLength(61)
+    expect(models.b.flexure).toEqual(checked.flexure)
+    const iso = { ...project, fire: 'iso834' }
+    expect(sim.matchesThermalInputs(JSON.stringify(iso))).toBe(false)
+    expect(() => compare({ kind: 'variants', project: iso })).toThrow(/thermal inputs/)
+    expect(() => sim.check(input, '{"start":[null]}')).toThrow(/including zero/)
+    const sweep = compare({ kind: 'sweep', parameter: 'n', face: 'bottom', row: 0, values: [3, 2.5, 3] })
+    expect(sweep[0].times).toEqual(checked.times)
+    expect(sweep[1].error).toMatch(/positive integer/)
+    expect(sweep[2]).toEqual(sweep[0])
+
+    delete project.reinforcement.stirrups.f_fb_mpa
+    const partial = JSON.stringify(project)
+    const result = JSON.parse(sim.check(partial))
+    expect(result.flexure).toEqual(checked.flexure)
+    expect(result.shear).toBeNull()
+    expect(result.shear_error).toBe('missing_bend_strength')
+    expect(result.times.first).toEqual({ status: 'indeterminate', first_unknown_min: 0 })
+    expect(JSON.parse(sim.trace(partial, 43)).shear_error).toBe(result.shear_error)
+  } finally {
+    mesh.free()
+    sim.free()
+  }
+})
+
 describe('open filter', () => {
   const ok = JSON.parse(buildProject(initialState))
   const open = (o: unknown) => openProject(typeof o === 'string' ? o : JSON.stringify(o), inspect)
