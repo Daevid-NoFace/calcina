@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M4.13 (`PYRO-47`), mockups for the FRP editor and comparison workspace.
+**Current step:** M4.14 (`PYRO-48`), web reinforcement editor for GFRP and hybrid layouts.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -638,7 +638,10 @@ planning session of 2026-12-18:
     comparisons. Tests compare both interfaces with the core and check
     the compiled WASM against native hybrid beam results. Steel keeps its
     CSV and JSON formats. The editor still protects v3 files.
-13. [ ] **Mockups** (`PYRO-47`). FRP editor and comparison workspace.
+13. [x] **[Mockups](design/m4-13/README.md)** (`PYRO-47`). The maintainer
+    selected C for both workspaces. Edit reinforcement on the section and
+    compare equal-scale details in a dedicated workspace. Desktop, tablet
+    and phone frames cover variants, models, sweeps and partial results.
 14. [ ] **Web: FRP reinforcement editor** (`PYRO-48`).
 15. [ ] **Web: comparison workspace** (`PYRO-49`).
 16. [ ] **Web: report** (`PYRO-50`). GFRP trace, T_g check, comparison annex.
