@@ -53,7 +53,8 @@ fn section_fail(e: SectionError) -> Fail {
         | SectionError::TooFewEdges
         | SectionError::NoFireEdge
         | SectionError::WebWiderThanFlange
-        | SectionError::FlangesTooTall => json!({}),
+        | SectionError::FlangesTooTall
+        | SectionError::DetailTooSmall => json!({}),
         SectionError::NotOrthogonal { edge } => json!({ "edge": edge }),
         SectionError::SelfIntersecting { a, b } => json!({ "a": a, "b": b }),
         SectionError::InvalidDimension { name } => json!({ "name": name }),
@@ -67,6 +68,7 @@ fn section_fail(e: SectionError) -> Fail {
         SectionError::InvalidDimension { .. } => "invalid_dimension",
         SectionError::WebWiderThanFlange => "web_wider_than_flange",
         SectionError::FlangesTooTall => "flanges_too_tall",
+        SectionError::DetailTooSmall => "detail_too_small",
     };
     fail(code, params, e)
 }
@@ -194,7 +196,7 @@ impl Inspection {
     /// Stable snake_case failure code; empty when `ok`. Codes: `json`, `unsupported_version`,
     /// `exposure_count`, `invalid_duration`, `non_finite`, `too_few_edges`, `not_orthogonal`,
     /// `self_intersecting`, `no_fire_edge`, `invalid_dimension`, `web_wider_than_flange`,
-    /// `flanges_too_tall`, `duration_range`, `too_many_nodes`, `mechanical_value`,
+    /// `flanges_too_tall`, `detail_too_small`, `duration_range`, `too_many_nodes`, `mechanical_value`,
     /// `concrete_strength`, `reinforcement_outside`, `reinforcement_spacing`.
     #[wasm_bindgen(getter)]
     pub fn error_code(&self) -> String {
@@ -1121,7 +1123,7 @@ mod tests {
 
     #[test]
     fn unreachable_section_errors_map() {
-        // All 8 variants, checked directly (some are unreachable from JSON: no NaN, orthogonal templates).
+        // All 9 variants, checked directly (some are unreachable from JSON: no NaN, orthogonal templates).
         for (e, code, params) in [
             (SectionError::NonFinite, "non_finite", json!({})),
             (SectionError::TooFewEdges, "too_few_edges", json!({})),
@@ -1147,9 +1149,48 @@ mod tests {
                 json!({}),
             ),
             (SectionError::FlangesTooTall, "flanges_too_tall", json!({})),
+            (SectionError::DetailTooSmall, "detail_too_small", json!({})),
         ] {
             let f = section_fail(e);
             assert_eq!((f.code, f.params), (code, params));
+        }
+    }
+
+    #[test]
+    fn tiny_sections_and_slivers_never_panic_or_stay_cold() {
+        let rect = |b: f64, h: f64| format!("{{\"rect\":{{\"b\":{b:e},\"h\":{h:e}}}}}");
+        let tee = |bf: f64, hf: f64, bw: f64, h: f64| {
+            format!("{{\"tee\":{{\"bf\":{bf:e},\"hf\":{hf:e},\"bw\":{bw:e},\"h\":{h:e}}}}}")
+        };
+        let i_beam = |bft: f64, hft: f64, bw: f64, bfb: f64, hfb: f64, h: f64| {
+            format!(
+                "{{\"i_beam\":{{\"bft\":{bft:e},\"hft\":{hft:e},\"bw\":{bw:e},\"bfb\":{bfb:e},\"hfb\":{hfb:e},\"h\":{h:e}}}}}"
+            )
+        };
+        let mut sections = Vec::new();
+        // Whole sections of size `s` [mm].
+        for s in [1.0, 1e-3, 1e-6, 1e-14, 1e-16, 1e-24, 1e-96, 1e-160, 1e-300] {
+            sections.push(rect(s, s));
+            sections.push(format!("{{\"slab\":{{\"h\":{s:e}}}}}"));
+            sections.push(tee(3.0 * s, s, s, 3.0 * s));
+            sections.push(i_beam(3.0 * s, s, s, 3.0 * s, s, 3.0 * s));
+        }
+        // Slivers `d` [mm] in normal-size sections: bf-bw, h-hf, hf, bft-bfb.
+        for d in [1e-9, 1e-13] {
+            sections.push(tee(100.0, 20.0, 100.0 - d, 100.0));
+            sections.push(tee(100.0, 100.0 - d, 50.0, 100.0));
+            sections.push(tee(100.0, d, 50.0, 100.0));
+            sections.push(i_beam(100.0 + d, 20.0, 50.0, 100.0, 20.0, 100.0));
+        }
+        for section in sections {
+            let json = proj(&section, "", 15);
+            if !inspect_project(&json, false).ok {
+                assert_eq!(code(&json).0, "detail_too_small", "{section}");
+                continue;
+            }
+            let s = run(&json).unwrap_or_else(|e| panic!("{section}: {e}"));
+            let peak = s.frames().into_iter().fold(0.0, f32::max);
+            assert!(peak > 400.0, "{section}: peak {peak}");
         }
     }
 

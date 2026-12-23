@@ -116,7 +116,7 @@ describe('translateError', () => {
 
   it('es and en have their own message for every Rust error code, never the fallback', () => {
     const codes = ['json', 'unsupported_version', 'exposure_count', 'invalid_duration', 'non_finite', 'too_few_edges', 'not_orthogonal',
-      'self_intersecting', 'no_fire_edge', 'invalid_dimension', 'web_wider_than_flange', 'flanges_too_tall', 'duration_range', 'too_many_nodes',
+      'self_intersecting', 'no_fire_edge', 'invalid_dimension', 'detail_too_small', 'web_wider_than_flange', 'flanges_too_tall', 'duration_range', 'too_many_nodes',
       'mechanical_value', 'concrete_strength', 'reinforcement_outside', 'reinforcement_spacing']
     for (const dict of [es, en]) {
       for (const code of codes) {

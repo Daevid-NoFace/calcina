@@ -13,7 +13,7 @@ calculations.
 
 [Try the hybrid beam](docs/examples/hybrid-astm.json) · [Compare variants](#mechanical-comparisons) · [Reproduce a report](#reproducible-reports)
 
-[Open Calcina](https://daevid-noface.github.io/calcina/) · [What's new in v0.4.1](CHANGELOG.md) · [Validation](#validation)
+[Open Calcina](https://daevid-noface.github.io/calcina/) · [What's new in v0.4.2](CHANGELOG.md) · [Validation](#validation)
 
 ## Worked example — which check fails first?
 
@@ -319,9 +319,12 @@ reproduction settings.
 Open the ZIP with the project picker. Calcina accepts stored archives up to
 256 MiB, checks SHA-256 digests and prompts before recalculation if the app
 version differs. Digests detect corruption and do not authenticate the author.
-A separate worker recalculates before replacing the open project. The report
+A separate worker recalculates before replacing the open project. Cancel, any
+edit or opening another file stops it and keeps the open project. The report
 shows differences at import, including the largest nodal temperature deviation.
 Absolute tolerances default to 0.1 °C, 0.01 kN·m, 0.01 kN and 0.01 min.
+A ZIP carries its own tolerances, and the report flags them when they differ from
+the defaults.
 Modes and statuses must match exactly.
 
 ### Mechanical results
@@ -422,7 +425,8 @@ apply to all three request types.
   check and the third sample still runs. Use `a_mm`, `diameter_mm`, `n` or
   `f_fu_mpa` with a zero-based row on `bottom` or `top`. For `f_ck_mpa` omit
   both `face` and `row`. Supply nonzero actions in the base project to obtain
-  failure times. The hybrid example omits actions.
+  failure times. The hybrid example omits actions. A sweep accepts up to
+  10,000 values.
 
 For example, compare the hybrid beam with a second layout that moves
 the first bottom row to 50 mm from the bottom and sides.

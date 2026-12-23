@@ -7,6 +7,9 @@ use super::{
 use crate::{mesh::Mesh, project::Project};
 use serde::{Deserialize, Serialize};
 
+/// Most values accepted in one sweep, a count [–]. The web app uses the same limit.
+pub const MAX_SWEEP_VALUES: usize = 10_000;
+
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Request {
@@ -111,6 +114,12 @@ impl ComparisonRequest {
             } => {
                 if values.is_empty() {
                     return Err("a sweep needs at least one value".into());
+                }
+                if values.len() > MAX_SWEEP_VALUES {
+                    return Err(format!(
+                        "a sweep accepts at most {MAX_SWEEP_VALUES} values, got {}",
+                        values.len()
+                    ));
                 }
                 Operation::Sweep(parameter.parameter(face, row)?, values)
             }
@@ -242,5 +251,19 @@ mod tests {
         ] {
             assert!(ComparisonRequest::from_json(input).is_err(), "{input}");
         }
+    }
+
+    #[test]
+    fn sweep_length_is_limited() {
+        let parse = |n| {
+            let request = json!({"kind":"sweep", "parameter":"f_ck_mpa", "values":vec![25; n]});
+            ComparisonRequest::from_json(&request.to_string())
+        };
+        assert!(parse(10_000).is_ok());
+        let error = parse(10_001).err().expect("10,001 values must be rejected");
+        assert!(
+            error.contains("10000") && error.contains("10001"),
+            "{error}"
+        );
     }
 }

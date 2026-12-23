@@ -19,6 +19,7 @@ import { modeLabel, differences, download, timeLabel, type Compare, type Pair, t
 import { PairResults } from './PairResults'
 import { VariantEditor } from './VariantEditor'
 import { Sweep } from './Sweep'
+import { MAX_BYTES } from './share'
 import './comparison.css'
 
 type Props = {
@@ -255,6 +256,7 @@ export function Comparison({ initialB,b,setB,capture,restored,state, active, rea
     warn('')
   }
   async function load(file: File) {
+    if (file.size > MAX_BYTES) return warn(t.builder.project.fileTooBig)
     const node = input.current
     try {
       const opened = openProject(await file.text(), inspect)

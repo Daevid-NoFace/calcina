@@ -1,7 +1,18 @@
 /** Shareable link payload: base64url(deflate-raw(project JSON)), using the browser's native streams. */
 
+import { maxBytes } from './reportBundle'
+
 /** Largest project text accepted (file or decompressed link) [bytes]. */
 export const MAX_BYTES = 64 * 1024
+
+/**
+ * Largest anchorage fields file accepted [bytes]: nodes × (minutes + 1) × 2 ends numbers at 64 bytes each (indented JSON takes about 32),
+ * between MAX_BYTES and the ZIP limit, since an exported package must hold the file.
+ */
+export function fieldLimit(nodes: number, minutes: number): number {
+  const bytes = nodes * (minutes + 1) * 2 * 64
+  return Number.isFinite(bytes) ? Math.min(maxBytes, Math.max(MAX_BYTES, bytes)) : MAX_BYTES
+}
 
 async function pipe(bytes: Uint8Array<ArrayBuffer>, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {
   const reader = new Blob([bytes]).stream().pipeThrough(stream).getReader()

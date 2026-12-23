@@ -72,3 +72,24 @@ it('replays only observed samples and selects endpoints, extrema and invalid cas
   expect(relevant(samples!).map((s) => s.value)).toEqual([1, 2, 4, 5, 7])
   await expect(pack({ ...input, configs: { sweep: { ...config, count: 9 } } }, reference, 'test')).rejects.toThrow()
 })
+
+it('reports sweep progress up to the total and only for sweeps', async () => {
+  const compare = async (_: string, request: unknown) => JSON.stringify(JSON.parse(String(request)).values ?? {})
+  const run = async (count: number) => {
+    const seen: [number, number][] = []
+    const config: StudyConfig = { base: 'A', values: [1, 2, 3, 4, 5, 6, 7, 8], count }
+    await calculateStudy('sweep', config, a, undefined, compare, (done, total) => seen.push([done, total]))
+    return seen
+  }
+  expect(await run(7)).toEqual([
+    [4, 7],
+    [7, 7],
+  ])
+  expect(await run(8)).toEqual([
+    [4, 8],
+    [8, 8],
+  ])
+  const unused: number[] = []
+  await calculateStudy('models', { base: 'A' }, a, undefined, compare, (done) => unused.push(done))
+  expect(unused).toEqual([])
+})

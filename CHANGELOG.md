@@ -5,6 +5,43 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-23
+
+### Added
+
+- The report flags a restored ZIP whose reproduction tolerances differ from the
+  defaults.
+- Restoring a ZIP shows its progress and can be cancelled.
+- The published web app has a Content Security Policy. It blocks injected scripts
+  and connections to other sites.
+
+### Changed
+
+- Text cells in exported CSV files that a spreadsheet would run as a formula start
+  with a single quote. Numbers are unchanged.
+- The CLI and the solver reject sweeps with more than 10,000 values, the limit
+  the web app already had.
+
+### Fixed
+
+- Sections with a detail thinner than 0.001 mm are now rejected with a clear
+  message instead of failing with `unreachable` or, at some sizes, reporting
+  20 °C throughout. A failed factorization is now an error instead of a crash.
+- An unexpected error while showing the page no longer leaves it blank. The app
+  explains what happened and offers to try again or start over.
+- Anchorage fields and variant B files now have a size limit, like project files.
+  The limit for anchorage fields follows the section mesh and the fire duration.
+- Closing the ZIP notice, editing or opening another file while a ZIP was being
+  checked left the calculation running. After closing the notice, the ZIP still
+  replaced the open project.
+- Editing, opening a file or pasting another link while a project link was
+  loading stopped the address from following the project for that session.
+- Progress bars use the app colours.
+- The CLI checks the 1,000,000 node limit on the real mesh, not only on an
+  estimate.
+
+The calculation methods and the project format are unchanged from v0.4.1.
+
 ## [0.4.1] - 2026-12-23
 
 ### Fixed
@@ -151,7 +188,8 @@ still open.
   pinned points, ES/EN interface, spalling note.
 - Deploy of the web app to GitHub Pages from CI on pushes to `main`.
 
-[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Daevid-NoFace/calcina/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/Daevid-NoFace/calcina/compare/v0.3.0...v0.3.1

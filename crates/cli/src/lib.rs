@@ -70,9 +70,10 @@ pub struct Args {
     /// Fire duration [min], at most 1440
     #[arg(long, required_unless_present = "project")]
     pub minutes: Option<u32>,
-    /// Target mesh cell size [mm]; (width/cell + 1)(height/cell + 1) of the bounding box must
-    /// not exceed 1,000,000 nodes. Each interval between vertex coordinates gets at least 4
-    /// cells, so thin parts (a T web) are refined automatically
+    /// Target mesh cell size [mm]. The mesh must not exceed 1,000,000 nodes, nor may the
+    /// estimate (width/cell + 1)(height/cell + 1) of the bounding box. Each interval between
+    /// vertex coordinates gets at least 4 cells, so thin parts (a T web) are refined
+    /// automatically and can raise the real count above the estimate
     #[arg(long, default_value_t = 10.0, allow_negative_numbers = true)]
     pub cell: f64,
     /// Thermal CSV output interval [min]
@@ -207,6 +208,8 @@ fn check_numbers(
             w.min(h)
         ));
     }
+    // Estimate from the bounding box, to avoid allocating an absurd mesh. It can fall short of
+    // the real node count, which `validate` checks once the mesh is built.
     let nodes = (w / args.cell + 1.0) * (h / args.cell + 1.0);
     if nodes > MAX_NODES {
         return Err(format!(
@@ -326,6 +329,12 @@ fn validate(args: &Args) -> Result<Case, String> {
         return Err(format!("--trace-minute must be between 0 and {minutes}"));
     }
     let mesh = section.mesh(args.cell / 1000.0);
+    if mesh.nodes.len() as f64 > MAX_NODES {
+        return Err(format!(
+            "mesh has {} nodes, above the limit of {MAX_NODES}; use a larger --cell or thicker details",
+            mesh.nodes.len()
+        ));
+    }
     let points = match args.points.as_deref() {
         None => None,
         Some(s) => {
@@ -727,6 +736,30 @@ mod tests {
             .unwrap();
             assert!(validate(&a).is_err(), "{b} {h} {m} {c} {e}");
         }
+    }
+
+    #[test]
+    fn real_mesh_above_the_node_limit_is_rejected() {
+        // Estimate (200000 + 1)(1 + 1) = 400002 passes, but the single height interval gets
+        // 4 cells: (200000 + 1) * 5 = 1000005 nodes.
+        let a = args(&[
+            "--fire",
+            "bottom",
+            "--b",
+            "200000",
+            "--h",
+            "1",
+            "--cell",
+            "1",
+            "--minutes",
+            "10",
+        ])
+        .unwrap();
+        // Not `unwrap_err`: on failure it would print every node of the accepted case.
+        let Err(e) = validate(&a) else {
+            panic!("a mesh of 1000005 nodes was accepted");
+        };
+        assert!(e.contains("1000005 nodes"), "{e}");
     }
 
     #[test]

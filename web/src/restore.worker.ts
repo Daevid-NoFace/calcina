@@ -3,7 +3,18 @@ import { openProject, readInspection, solverProject } from './builder'
 import { differences } from './comparison'
 import { rowsOf } from './reinforcement'
 import { calculateStudy, kinds, type Studies } from './studies'
-import { deviations, referenceResults, type Loaded, type Restored } from './reportBundle'
+import { deviations, referenceResults, type Loaded, type RestoreMessage } from './reportBundle'
+
+const post = (message: RestoreMessage) => self.postMessage(message)
+
+// At most one progress message per 100 ms, plus always the final one.
+let posted = -Infinity
+function progress(done: number, total: number) {
+  const now = performance.now()
+  if (done < total && now - posted < 100) return
+  posted = now
+  post({ kind: 'progress', done, total })
+}
 
 self.onmessage = async ({ data }: MessageEvent<Loaded>) => {
   try {
@@ -36,8 +47,13 @@ self.onmessage = async ({ data }: MessageEvent<Loaded>) => {
           (!b || differences(state, b, readInspection(inspect(aJson, false)).defaults).length)
         )
           throw Error('Incompatible B')
-        studies[k] = await calculateStudy(k, c, aJson, bJson, async (json, request) =>
-          sim.compare(json, String(request)),
+        studies[k] = await calculateStudy(
+          k,
+          c,
+          aJson,
+          bJson,
+          async (json, request) => sim.compare(json, String(request)),
+          progress,
         )
       }
       const diff = deviations(
@@ -45,19 +61,14 @@ self.onmessage = async ({ data }: MessageEvent<Loaded>) => {
         { frames: sim.frames, results: referenceResults(check, studies) },
         options.tolerances,
       )
-      self.postMessage({
-        a: data.a,
-        b: data.b,
-        fields,
-        options,
-        studies,
-        version,
-        differences: diff,
-      } satisfies Restored)
+      post({
+        kind: 'done',
+        restored: { a: data.a, b: data.b, fields, options, studies, version, differences: diff },
+      })
     } finally {
       sim.free()
     }
   } catch (e) {
-    self.postMessage({ error: String(e) })
+    post({ kind: 'error', message: String(e) })
   }
 }

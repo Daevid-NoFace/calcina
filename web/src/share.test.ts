@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildProject, initialState, switchTemplate } from './builder'
-import { MAX_BYTES, decodeProject, encodeProject } from './share'
+import { maxBytes } from './reportBundle'
+import { MAX_BYTES, decodeProject, encodeProject, fieldLimit } from './share'
 
 describe('share link', () => {
   it('round-trips projects', async () => {
@@ -26,5 +27,14 @@ describe('share link', () => {
     const edge = 'x'.repeat(MAX_BYTES)
     expect(await decodeProject(await encodeProject(edge))).toBe(edge)
     await expect(decodeProject('A'.repeat(2 * MAX_BYTES + 1))).rejects.toThrow()
+  })
+})
+
+describe('anchorage fields limit', () => {
+  it('follows the section and duration within its bounds', () => {
+    expect(fieldLimit(0, 60)).toBe(MAX_BYTES)
+    expect(fieldLimit(1581, 60)).toBe(1581 * 61 * 2 * 64)
+    expect(fieldLimit(1_000_000, 240)).toBe(maxBytes)
+    expect(fieldLimit(1581, NaN)).toBe(MAX_BYTES)
   })
 })

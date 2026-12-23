@@ -33,6 +33,12 @@ pub const DEFAULT_CONCRETE: Ec2Concrete = Ec2Concrete {
     rho_20: 2300.0,
 };
 
+/// Smallest distance allowed between two distinct vertex coordinates on the same axis [m]
+/// (0.001 mm). In 2D the element conductance does not depend on size, while the film and
+/// capacity terms shrink with it and are lost to round-off: the factorization fails, the
+/// field stays at its initial value or Picard stalls. Failures start near 1e-12 m.
+pub const MIN_GAP: f64 = 1e-6;
+
 /// What a face is exposed to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -90,6 +96,8 @@ pub enum SectionError {
     WebWiderThanFlange,
     /// The flanges are taller than the section
     FlangesTooTall,
+    /// Two distinct vertex coordinates are closer than [`MIN_GAP`]
+    DetailTooSmall,
 }
 
 impl std::fmt::Display for SectionError {
@@ -107,6 +115,7 @@ impl std::fmt::Display for SectionError {
             }
             Self::WebWiderThanFlange => write!(f, "the web is wider than a flange"),
             Self::FlangesTooTall => write!(f, "the flanges are taller than the section"),
+            Self::DetailTooSmall => write!(f, "the section has a detail thinner than 0.001 mm"),
         }
     }
 }
@@ -324,12 +333,14 @@ impl Section {
     ///    merged, also across the last-to-first wrap.
     /// 4. [`SectionError::TooFewEdges`] below 4 edges.
     /// 5. [`SectionError::NotOrthogonal`] if an edge is not exactly horizontal or vertical.
-    /// 6. Counter-clockwise orientation (exposures stay on their geometric edge).
-    /// 7. Translation so the bounding-box minimum is the origin.
-    /// 8. Rotation so edge 0 starts at the lowest vertex (ties: lowest x).
-    /// 9. [`SectionError::SelfIntersecting`] if two edges intersect, touch or overlap
-    ///    (adjacent edges doubling back included).
-    /// 10. [`SectionError::NoFireEdge`] if no edge is exposed to fire.
+    /// 6. [`SectionError::DetailTooSmall`] if two distinct x (or y) coordinates are closer
+    ///    than [`MIN_GAP`], the overall width and height included.
+    /// 7. Counter-clockwise orientation (exposures stay on their geometric edge).
+    /// 8. Translation so the bounding-box minimum is the origin.
+    /// 9. Rotation so edge 0 starts at the lowest vertex (ties: lowest x).
+    /// 10. [`SectionError::SelfIntersecting`] if two edges intersect, touch or overlap
+    ///     (adjacent edges doubling back included).
+    /// 11. [`SectionError::NoFireEdge`] if no edge is exposed to fire.
     pub fn new(mut edges: Vec<Edge>) -> Result<Section, SectionError> {
         if edges.iter().any(|e| !e.start.iter().all(|c| c.is_finite())) {
             return Err(SectionError::NonFinite);
@@ -351,6 +362,13 @@ impl Section {
             let (p, q) = (edges[i].start, edges[(i + 1) % n].start);
             if p[0] != q[0] && p[1] != q[1] {
                 return Err(SectionError::NotOrthogonal { edge: i });
+            }
+        }
+        for axis in 0..2 {
+            let mut c: Vec<f64> = edges.iter().map(|e| e.start[axis]).collect();
+            c.sort_by(f64::total_cmp);
+            if c.windows(2).any(|w| w[1] > w[0] && w[1] - w[0] < MIN_GAP) {
+                return Err(SectionError::DetailTooSmall);
             }
         }
         // Shoelace relative to the first vertex: far-from-origin outlines keep the sign.
@@ -896,6 +914,46 @@ mod tests {
             Section::tee(0.3, 0.6, 0.1, 0.5),
             Err(SectionError::FlangesTooTall)
         );
+        // DetailTooSmall
+        assert_eq!(Section::rect(1e-7, 0.5), Err(SectionError::DetailTooSmall));
+    }
+
+    #[test]
+    fn details_thinner_than_min_gap_are_rejected() {
+        let bad = [
+            // Tiny sections, down to where the area underflows.
+            Section::rect(1e-17, 1e-17),
+            Section::rect(1e-163, 1e-163),
+            Section::slab(1e-17),
+            Section::slab(1e-163),
+            Section::tee(3e-17, 1e-17, 1e-17, 5e-17),
+            Section::tee(3e-163, 1e-163, 1e-163, 5e-163),
+            Section::i_beam(3e-17, 1e-17, 1e-17, 3e-17, 1e-17, 5e-17),
+            Section::i_beam(3e-163, 1e-163, 1e-163, 3e-163, 1e-163, 5e-163),
+            // Slivers in normal-size sections: bf-bw, h-hf, thin hf, bft-bfb.
+            Section::tee(0.48, 0.1, 0.48 - 1e-16, 0.5),
+            Section::tee(0.3, 0.5 - 1e-16, 0.1, 0.5),
+            Section::tee(0.3, 1e-16, 0.1, 0.5),
+            Section::i_beam(0.3 + 1e-16, 0.1, 0.1, 0.3, 0.1, 0.5),
+        ];
+        for (i, got) in bad.into_iter().enumerate() {
+            assert_eq!(got, Err(SectionError::DetailTooSmall), "case {i}");
+        }
+    }
+
+    #[test]
+    fn details_from_min_gap_up_and_exact_equalities_are_accepted() {
+        let good = [
+            Section::rect(1e-5, 1e-5),
+            Section::tee(0.3, 1e-5, 0.1, 0.5),
+            // Exact equality: bw == bf, hf == h, zero web.
+            Section::tee(0.3, 0.1, 0.3, 0.5),
+            Section::tee(0.3, 0.5, 0.1, 0.5),
+            Section::i_beam(0.3, 0.25, 0.1, 0.3, 0.25, 0.5),
+        ];
+        for (i, got) in good.into_iter().enumerate() {
+            assert!(got.is_ok(), "case {i}: {got:?}");
+        }
     }
 
     #[test]

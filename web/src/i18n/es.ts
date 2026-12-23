@@ -385,6 +385,7 @@ export const es = {
       self_intersecting: 'Las aristas {a} y {b} se cruzan.',
       no_fire_edge: 'Al menos una arista debe estar expuesta al fuego.',
       invalid_dimension: 'La cota {name} debe ser un número mayor que 0.',
+      detail_too_small: 'La sección tiene un detalle de menos de 0,001 mm. Revisa las cotas y sus diferencias.',
       web_wider_than_flange: 'El alma es más ancha que un ala.',
       flanges_too_tall: 'Las alas son más altas que la sección.',
       duration_range: 'La duración debe estar entre {min} y {max} min (ahora {got}).',
