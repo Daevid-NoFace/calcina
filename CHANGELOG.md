@@ -13,6 +13,8 @@ All notable changes to this project are documented here, following
 
 ### Changed
 
+- Text cells in exported CSV files that a spreadsheet would run as a formula start
+  with a single quote. Numbers are unchanged.
 - The CLI and the solver reject sweeps with more than 10,000 values, the limit
   the web app already had.
 

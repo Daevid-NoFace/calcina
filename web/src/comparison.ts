@@ -97,7 +97,9 @@ export function download(name: string, blob: Blob) {
 }
 
 export function csv(rows: unknown[][]) {
-  return rows.map((row) => row.map((x) => '"' + String(x ?? '').replaceAll('"', '""') + '"').join(',')).join('\r\n')
+  // Spreadsheets run quoted text starting with these as a formula; a leading ' keeps it text. Numbers stay as they are.
+  const text = (x: unknown) => (typeof x === 'string' && /^[=+\-@\t\r]/.test(x) ? "'" + x : String(x ?? ''))
+  return rows.map((row) => row.map((x) => '"' + text(x).replaceAll('"', '""') + '"').join(',')).join('\r\n')
 }
 
 export function modeLabel(mode: string | null | undefined, es: boolean) {

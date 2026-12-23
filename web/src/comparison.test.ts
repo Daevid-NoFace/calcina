@@ -120,3 +120,9 @@ it('distinguishes survival, unknown time and no demand in exported data', () => 
   expect(timeLabel(null, true)).toBe('Sin demanda')
   expect(csv([[1, -0.23, null, 'a "quote"']])).toBe('"1","-0.23","","a ""quote"""')
 })
+
+it('neutralizes formula-like text in CSV cells but never touches numbers', () => {
+  for (const prefix of ['=', '+', '-', '@', '\t', '\r']) expect(csv([[prefix + 'x']])).toBe(`"'${prefix}x"`)
+  expect(csv([['a=b']])).toBe('"a=b"')
+  expect(csv([[-0.23, '-0.23']])).toBe(`"-0.23","'-0.23"`)
+})
