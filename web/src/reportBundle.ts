@@ -151,11 +151,11 @@ export function deviations(original: Reference, current: Reference, t: Tolerance
     const scale = /(?:^|\.)(moment|resistance_n|shear_n|sagging_nm|hogging_nm)$/.test(path) ? 1000 : 1
     const tolerance = /(temperature|_c\b)/.test(path)
       ? t.temperature
-      : /moment|_nm$/.test(path)
+      : path.includes('moment') || path.endsWith('_nm')
         ? t.moment
         : /resistance_n|shear_n/.test(path)
           ? t.shear
-          : /minute|_min$/.test(path)
+          : path.includes('minute') || path.endsWith('_min')
             ? t.time
             : 0
     const delta = numeric ? (b - a) / scale : undefined

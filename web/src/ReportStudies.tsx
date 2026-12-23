@@ -366,7 +366,7 @@ export function Reproduction({ session }: { session: Session }) {
             <Grid
               head={[
                 es ? 'Magnitud' : 'Quantity',
-                es ? 'Original' : 'Original',
+                'Original',
                 es ? 'Recálculo' : 'Recalculated',
                 'Δ',
                 '±',
