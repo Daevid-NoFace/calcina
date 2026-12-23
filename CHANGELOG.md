@@ -10,6 +10,8 @@ All notable changes to this project are documented here, following
 - Sections with a detail thinner than 0.001 mm are now rejected with a clear
   message instead of failing with `unreachable` or, at some sizes, reporting
   20 °C throughout. A failed factorization is now an error instead of a crash.
+- An unexpected error while showing the page no longer leaves it blank. The app
+  explains what happened and offers to try again or start over.
 
 ## [0.4.1] - 2026-12-23
 
