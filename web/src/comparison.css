@@ -34,7 +34,7 @@
 .compare-edit .compare-tools { margin-top: 12px; }
 .compare-edit .compare-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); align-items: end; }
 .compare-edit .compare-fields :is(hr,h2) { grid-column: 1/-1; }
-.compare-sweep progress { width: 100%; accent-color: var(--selection); }
+.compare-sweep progress { width: 100%; }
 @media (max-width: 900px) {
   .compare-grid { display: block; }
   .compare-detail { grid-template-columns: 1fr; }

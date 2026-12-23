@@ -319,7 +319,8 @@ reproduction settings.
 Open the ZIP with the project picker. Calcina accepts stored archives up to
 256 MiB, checks SHA-256 digests and prompts before recalculation if the app
 version differs. Digests detect corruption and do not authenticate the author.
-A separate worker recalculates before replacing the open project. The report
+A separate worker recalculates before replacing the open project. Cancel, any
+edit or opening another file stops it and keeps the open project. The report
 shows differences at import, including the largest nodal temperature deviation.
 Absolute tolerances default to 0.1 °C, 0.01 kN·m, 0.01 kN and 0.01 min.
 A ZIP carries its own tolerances, and the report flags them when they differ from

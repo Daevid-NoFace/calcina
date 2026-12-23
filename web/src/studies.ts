@@ -40,6 +40,7 @@ export async function calculateStudy(
   a: string,
   b: string | undefined,
   compare: Compare,
+  progress?: (done: number, total: number) => void,
 ): Promise<Study> {
   const json = config.base === 'A' ? a : b
   if (!json || (kind === 'variants' && !b)) throw Error('Missing B')
@@ -50,6 +51,7 @@ export async function calculateStudy(
     for (let i = 0; i < values.length; i += 4) {
       const text = await compare(json, JSON.stringify({ ...config.target, kind, values: values.slice(i, i + 4) }))
       samples.push(...JSON.parse(text))
+      progress?.(Math.min(i + 4, values.length), values.length)
     }
     return { key, config, samples }
   }

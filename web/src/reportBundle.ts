@@ -17,6 +17,11 @@ export type Restored = {
   differences: Difference[]
   version: string
 }
+/** What the restore worker posts back. */
+export type RestoreMessage =
+  | { kind: 'done'; restored: Restored }
+  | { kind: 'error'; message: string }
+  | { kind: 'progress'; done: number; total: number }
 export const maxBytes = 256 * 1024 * 1024
 const validNames = ['A.json', 'B.json', 'fields.json', 'settings.json', 'reference.json', 'temperatures.f32']
 function ensure(ok: unknown): asserts ok {

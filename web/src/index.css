@@ -71,6 +71,10 @@ body {
   button svg { flex: none; }
   button:active:not(:disabled) { filter: brightness(.9); }
   dialog { color: inherit; }
+  progress { appearance: none; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); }
+  progress::-webkit-progress-bar { background: var(--line); }
+  progress::-webkit-progress-value { background: var(--selection); }
+  progress::-moz-progress-bar { background: var(--selection); }
 }
 .lab-button, .icon-button {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
@@ -153,6 +157,9 @@ body {
 .app-menu > div { justify-content: space-between; }
 .app-toast { width: max-content; padding: 10px; }
 .app-alert { padding: 6px 16px; justify-content: space-between; background: var(--error-bg); color: var(--danger); }
+.app-restore { flex-wrap: wrap; justify-content: flex-start; background: var(--panel); color: var(--ink); border-bottom: 1px solid var(--line); }
+.app-restore progress { flex: 1 1 120px; min-width: 0; }
+.app-restore .lab-button { display: inline-flex; width: auto; margin-left: auto; }
 .app-status { padding: 24px; color: var(--muted); }
 
 .segmented {

@@ -9,6 +9,7 @@ All notable changes to this project are documented here, following
 
 - The report flags a restored ZIP whose reproduction tolerances differ from the
   defaults.
+- Restoring a ZIP shows its progress and can be cancelled.
 
 ### Changed
 
@@ -24,6 +25,10 @@ All notable changes to this project are documented here, following
   explains what happened and offers to try again or start over.
 - Anchorage fields and variant B files now have a size limit, like project files.
   The limit for anchorage fields follows the section mesh and the fire duration.
+- Closing the ZIP notice, editing or opening another file while a ZIP was being
+  checked left the calculation running. After closing the notice, the ZIP still
+  replaced the open project.
+- Progress bars use the app colours.
 
 ## [0.4.1] - 2026-12-23
 

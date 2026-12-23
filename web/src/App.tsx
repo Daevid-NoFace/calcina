@@ -1,6 +1,6 @@
 import {differences} from './comparison'
 import {defaults,type Studies,type Study,type Kind} from './studies'
-import {unpack,maxBytes,type Restored} from './reportBundle'
+import {unpack,maxBytes,type Restored,type RestoreMessage} from './reportBundle'
 import { Comparison } from './ComparisonWorkspace'
 import { AciPanel } from './AciPanel'
 import { ElementEditor } from './ElementEditor'
@@ -42,6 +42,8 @@ function Lab() {
   const [options,setOptions]=useState(defaults)
   const [restored,setRestored]=useState<Restored>()
   const [bundleMessage,notify]=useState('')
+  // ZIP restore in progress: null when idle, 'starting' before the first progress message.
+  const [restoring,setRestoring]=useState<'starting'|{done:number;total:number}|null>(null)
   const capture=useCallback((k:Kind,s:Study)=> {
     setStudies(prev=>({...prev,[k]:s}))
     if(k==='sweep'&&s.samples?.length!==s.config.values?.length){
@@ -90,10 +92,21 @@ function Lab() {
 
   // Latest hash read wins; any user edit or file open bumps it and so cancels a read in flight.
   const seq = useRef(0)
+  const restoreJob = useRef<{ worker: Worker; reject: (reason: Error) => void } | null>(null)
+  // Bumps `seq` and kills a running restore. Terminate, not a message: the worker is busy in synchronous WASM.
+  const stopRestore = useCallback(() => {
+    const id = ++seq.current
+    restoreJob.current?.worker.terminate()
+    restoreJob.current?.reject(Error('Restore stopped'))
+    restoreJob.current = null
+    setRestoring(null)
+    return id
+  }, [])
+  useEffect(() => () => { stopRestore() }, [stopRestore])
   // A rejected `#p=` link stays in the address bar until the user changes the builder.
   const [held, setHeld] = useState(false)
   const edit = (s: BuilderState) => {
-    seq.current++
+    stopRestore()
     notify('')
     setHeld(false)
     setState(s)
@@ -132,7 +145,7 @@ function Lab() {
     if (!inspect) return
     const read = async (initial: boolean) => {
       const m = /^#p=(.*)$/.exec(location.hash)
-      const mine = ++seq.current
+      const mine = stopRestore()
       if (m) {
         let text: string | null = null
         try {
@@ -153,7 +166,7 @@ function Lab() {
     const onHash = () => void read(false)
     addEventListener('hashchange', onHash)
     return () => removeEventListener('hashchange', onHash)
-  }, [inspect])
+  }, [inspect, stopRestore])
 
   // Live link: while the state is valid the hash follows it (replaceState: no history entries).
   const filled = complete(state.mechanical)
@@ -216,24 +229,34 @@ function Lab() {
 
   const onOpen = async (file: File) => {
     if (!inspect) return
-    const id=++seq.current
+    const id=stopRestore()
     if(file.name.toLowerCase().endsWith('.zip')){
-      notify(lang==='es'?'Verificando ZIP…':'Checking ZIP…')
+      notify('')
+      setMsg(null)
+      setRestoring('starting')
       try{
         if(file.size>maxBytes)throw Error('ZIP > 256 MiB')
         const input=await unpack(new Uint8Array(await file.arrayBuffer()))
         if(seq.current!==id)return
-        if(input.version!==__APP_VERSION__&&!confirm(input.version+' → '+__APP_VERSION__+(lang==='es'?' · ¿Recalcular?':' · Recalculate?'))){notify('');return}
+        if(input.version!==__APP_VERSION__&&!confirm(input.version+' → '+__APP_VERSION__+(lang==='es'?' · ¿Recalcular?':' · Recalculate?'))){setRestoring(null);return}
         const data=await new Promise<Restored>((resolve,reject)=>{
           const worker=new Worker(new URL('./restore.worker.ts',import.meta.url),{type:'module'})
-          worker.onmessage=({data})=>{worker.terminate();if(data.error)reject(Error(data.error));else resolve(data)}
-          worker.onerror=e=>{worker.terminate();reject(Error(e.message))}
+          restoreJob.current={worker,reject}
+          const finish=()=>{worker.terminate();restoreJob.current=null}
+          worker.onmessage=({data}:MessageEvent<RestoreMessage>)=>{
+            if(restoreJob.current?.worker!==worker)return // Queued before a stop.
+            if(data.kind==='progress')return setRestoring({done:data.done,total:data.total})
+            finish()
+            if(data.kind==='error')reject(Error(data.message));else resolve(data.restored)
+          }
+          worker.onerror=e=>{if(restoreJob.current?.worker!==worker)return;finish();reject(Error(e.message))}
           worker.postMessage(input)
         })
         if(seq.current!==id)return
         const a=openProject(data.a,inspect,lang)
         const other=data.b&&openProject(data.b,inspect,lang)
         if(!a.ok||(other&&!other.ok))throw Error('Invalid project')
+        setRestoring(null)
         apply(a)
         if(other&&other.ok)setB(other.state)
         if(data.fields)setEnds({thermalJson:thermalProject(a.state),fields:data.fields})
@@ -241,7 +264,7 @@ function Lab() {
         setStudies(data.studies)
         setRestored(data)
         setWorkspace('report')
-      }catch(e){if(seq.current===id)notify((lang==='es'?'ZIP rechazado · ':'ZIP rejected · ')+String(e))}
+      }catch(e){if(seq.current===id){setRestoring(null);notify((lang==='es'?'ZIP rechazado · ':'ZIP rejected · ')+String(e))}}
       return
     }
     if (file.size > MAX_BYTES) return setMsg({ kind: 'fileTooBig' })
@@ -302,7 +325,14 @@ function Lab() {
       project={compact => <ProjectBar disabled={!inspect} linkDisabled={!valid} saveDisabled={!isSavable(state)}
         compact={compact} title={[identity?.project, identity?.element].filter(Boolean).join(' · ')} copied={copied}
         onOpen={f => void onOpen(f)} onSave={onSave} onCopy={() => void onCopy()} />}
-      message={(bundleMessage||message) && <div role="alert" className="app-alert">{bundleMessage||message}
+      message={restoring ? <div className="app-alert app-restore">
+        <span role="status">{lang==='es'?'Verificando ZIP':'Checking ZIP'}{restoring==='starting'&&(lang==='es'?' · calculando temperaturas…':' · calculating temperatures…')}</span>
+        {restoring!=='starting'&&<>
+          <span>{restoring.done.toLocaleString(lang)} / {restoring.total.toLocaleString(lang)} {lang==='es'?'muestras':'samples'}</span>
+          <progress value={restoring.done} max={restoring.total} aria-label={lang==='es'?'Progreso de la verificación':'Verification progress'} />
+        </>}
+        <button className="lab-button" onClick={stopRestore}>{lang==='es'?'Cancelar':'Cancel'}</button>
+      </div> : (bundleMessage||message) && <div role="alert" className="app-alert">{bundleMessage||message}
         <button aria-label={p.dismiss} onClick={() => {notify('');setMsg(null)}}><Icon name="close" /></button>
       </div>}>
       <div hidden={workspace !== 'model'} className="model-work" key={'model' + opened}>
