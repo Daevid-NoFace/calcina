@@ -87,11 +87,42 @@ export function barLabel(bar: Bar, t: Dict['editor']) {
 export function complete(m?: MechanicalFields): boolean {
   const values = [m?.materials, m?.actions, m?.reinforcement?.stirrups, ...rowsOf(m?.reinforcement).map(x => x.row)]
   return values.every(group => !group || Object.entries(group).every(([key, v]) => {
-    if (key === 'material') return Object.values(v).every(x => x == null || typeof x === 'string' || Number.isFinite(x))
     if (v == null || typeof v === 'string') return true
+    if (key === 'material') return Object.values(v).every(x => x == null || typeof x === 'string' || Number.isFinite(x))
     if (!Number.isFinite(v)) return false
     return !['legs', 'n'].includes(key) || (Number.isInteger(v) && v >= 0 && v <= 0xffffffff)
   }))
+}
+
+/** Suggest a free axis on the selected face. WASM validates the full layout before insertion. */
+export function appendRow(
+  mechanical: MechanicalFields,
+  face: Face,
+  accepts: (candidate: Reinforcement) => boolean,
+  source?: Row,
+  defaults = { n: 3, diameter_mm: 16 },
+): Reinforcement | null {
+  const layout = mechanical.reinforcement ?? {}
+  const rows = layout[face] ?? []
+  const { n, diameter_mm } = source ?? defaults
+  const aggregate = mechanical.materials?.max_aggregate_mm ?? 20
+  // Seed the search with the same clearances as clear_spacing in reinforcement.rs.
+  const axes = new Set([40])
+  for (const row of rows) {
+    const clearance = Math.max(20, aggregate + 5, diameter_mm, row.diameter_mm)
+    axes.add(Math.ceil(row.a_mm + (row.diameter_mm + diameter_mm) / 2 + clearance))
+  }
+  const candidates = [...axes].sort((a, b) => a - b)
+  // Only adapt the default bar count. A duplicate must retain its properties.
+  const counts = source ? [n] : Array.from({ length: n }, (_, i) => n - i)
+  for (const count of counts) {
+    for (const a_mm of candidates) {
+      const row = { n: count, diameter_mm, a_mm, material: source?.material }
+      const next = { ...layout, [face]: [...rows, row] }
+      if (accepts(next)) return identified(next)
+    }
+  }
+  return null
 }
 
 /** Try successively simpler layouts. Rust decides whether the whole section fits. */

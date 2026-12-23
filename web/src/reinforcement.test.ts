@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { beforeAll, expect, it } from 'vitest'
 import { buildProject, initialState, isSavable, openProject, readInspection, setDim, switchTemplate, thermalProject, TEMPLATES, type BuilderState } from './builder'
 import { addPin, followBars, type Pin } from './pins'
-import { example, identified, placedBars, rowsOf, type Reinforcement } from './reinforcement'
+import { appendRow, complete, example, identified, placedBars, rowsOf, type Reinforcement } from './reinforcement'
 import { initSync, inspect } from './wasm/calcina_wasm.js'
 
 beforeAll(() => {
@@ -14,6 +14,55 @@ function layout(s: BuilderState, reinforcement: Reinforcement) {
   const check = readInspection(inspect(buildProject(state), false))
   return { state, check, bars: placedBars(reinforcement, check.barPositions) }
 }
+
+it('accepts a newly added row with undefined material and saves it as steel', () => {
+  const reinforcement = identified({ bottom: [{ n: 3, diameter_mm: 16, a_mm: 40, material: undefined }] })
+  expect(complete({ reinforcement })).toBe(true)
+  const { state, bars } = layout(initialState, reinforcement)
+  expect(bars).toHaveLength(3)
+  expect(JSON.parse(buildProject(state)).reinforcement.bottom[0].material).toEqual({ type: 'steel' })
+})
+
+it('adds distinct bottom layers without moving existing bars or changing their IDs', () => {
+  const accepts = (r: Reinforcement) => layout(initialState, r).check.ok
+  const first = appendRow({}, 'bottom', accepts)!
+  const second = appendRow({ reinforcement: first }, 'bottom', accepts)!
+  expect(appendRow({ reinforcement: second }, 'bottom', accepts, second.bottom![1])).toBeNull()
+  const third = appendRow({ reinforcement: second }, 'bottom', accepts)!
+  expect(first.bottom).toHaveLength(1)
+  expect(rowsOf(third).slice(0, 2)).toEqual(rowsOf(second))
+  expect(rowsOf(second)[0].id).toBe(rowsOf(first)[0].id)
+  expect(second.bottom?.map(row => row.a_mm)).toEqual([40, 81])
+  const { bars } = layout(initialState, third)
+  expect(bars).toHaveLength(8)
+  expect(new Set(bars.map(bar => bar.y)).size).toBe(3)
+})
+
+it('duplicates top GFRP with a fresh ID and respects the aggregate size', () => {
+  const material = { type: 'gfrp' as const, f_fu_mpa: 1000, e_f_mpa: 50000 }
+  const reinforcement = identified({ top: [{ n: 2, diameter_mm: 12, a_mm: 40, material }] })
+  const mechanical = { reinforcement, materials: { max_aggregate_mm: 32 } }
+  const accepts = (r: Reinforcement) => layout({ ...initialState, mechanical }, r).check.ok
+  const next = appendRow(mechanical, 'top', accepts, reinforcement.top![0])!
+  expect(next.top![1]).toMatchObject({ n: 2, diameter_mm: 12, a_mm: 89, material })
+  expect(rowsOf(next)[1].id).not.toBe(rowsOf(next)[0].id)
+})
+
+it('keeps the existing layout when the new layer would clash with the opposite face', () => {
+  const state = setDim(initialState, 'h', '130')
+  const row = { n: 3, diameter_mm: 16, a_mm: 40 }
+  const reinforcement = identified({ bottom: [row], top: [row] })
+  const accepts = (r: Reinforcement) => layout(state, r).check.ok
+  expect(accepts(reinforcement)).toBe(true)
+  expect(appendRow({ reinforcement }, 'bottom', accepts)).toBeNull()
+  expect(layout(state, reinforcement).bars).toHaveLength(6)
+})
+
+it('rejects unfinished GFRP properties even alongside an implicit steel row', () => {
+  const row = { n: 3, diameter_mm: 16, a_mm: 40, material: undefined }
+  const material = { type: 'gfrp' as const, f_fu_mpa: 1000, e_f_mpa: Number.NaN }
+  expect(complete({ reinforcement: { bottom: [row], top: [{ ...row, material }] } })).toBe(false)
+})
 
 it.each(TEMPLATES)('fits an example on %s without changing thermal input or actions', template => {
   const s = { ...switchTemplate(initialState, template), mechanical: { actions: { v_ed_fi_kn: 35 } } }

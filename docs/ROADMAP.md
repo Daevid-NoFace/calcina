@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M4.17 (`PYRO-51`), release v0.4.0.
+**Current step:** M4 released as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0). Next milestone is M5, parametric fire with cooling.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -545,7 +545,7 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
     Published the [120-minute beam](examples/reinforced-120.json) and its
     [English calculation report](https://github.com/Daevid-NoFace/calcina/releases/download/v0.3.0/reinforced-120.pdf).
 
-## M4: FRP and comparison (in progress)
+## M4: FRP and comparison (done)
 
 Fire resistance of beams and slabs reinforced with GFRP bars, alone or mixed
 with steel, plus comparison of variants, FRP models and parameter sweeps.
@@ -652,7 +652,7 @@ planning session of 2026-12-18:
 16. [x] **[Web: report](../README.md#reproducible-reports)** (`PYRO-50`).
     GFRP trace, anchorage temperature warnings and optional comparison annex.
     Restore reproducibility archives and compare recalculated results.
-17. [ ] **Release v0.4.0** (`PYRO-51`).
+17. [x] **[Release v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0)** (`PYRO-51`).
 
 ## Later milestones
 

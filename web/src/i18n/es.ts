@@ -282,6 +282,7 @@ export const es = {
     add: 'Añadir fila',
     example: 'Cargar armado de ejemplo',
     empty: 'Sin barras longitudinales. Añade una fila o prueba un ejemplo adaptado a la sección.',
+    rowNoFit: 'No se pudo colocar la nueva fila. Revisa las distancias al eje y la separación entre barras.',
     noFit: 'No se encontró un ejemplo compatible. Revisa la sección y los materiales.',
     duplicate: 'Duplicar',
     remove: 'Eliminar',

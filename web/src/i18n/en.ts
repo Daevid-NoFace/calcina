@@ -284,6 +284,7 @@ export const en: typeof es = {
     add: 'Add row',
     example: 'Load example reinforcement',
     empty: 'No longitudinal bars. Add a row or try an example fitted to this section.',
+    rowNoFit: 'Could not place the new row. Check the axis distances and bar spacing.',
     noFit: 'No compatible example found. Check the section and materials.',
     duplicate: 'Duplicate',
     remove: 'Delete',
