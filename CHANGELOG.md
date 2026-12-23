@@ -17,6 +17,8 @@ All notable changes to this project are documented here, following
   20 °C throughout. A failed factorization is now an error instead of a crash.
 - An unexpected error while showing the page no longer leaves it blank. The app
   explains what happened and offers to try again or start over.
+- Anchorage fields and variant B files now have a size limit, like project files.
+  The limit for anchorage fields follows the section mesh and the fire duration.
 
 ## [0.4.1] - 2026-12-23
 

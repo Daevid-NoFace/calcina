@@ -39,14 +39,16 @@ type Props = {
   load: (fields?: string) => void
   edit: () => void
   slab: boolean
+  /** Largest fields file accepted [bytes]. */
+  maxBytes?: number
 }
 
-export function AciPanel({ data, unsupported, error, minute, duration, seek, imported, load, edit, slab }: Props) {
+export function AciPanel({ data, unsupported, error, minute, duration, seek, imported, load, edit, slab, maxBytes }: Props) {
   const es = useLang().lang === 'es'
   const t = useT()
   const playback = usePlayback(true, minute, duration, seek)
   const input = useRef<HTMLInputElement>(null)
-  const [failed, setFailed] = useState(false)
+  const [failure, setFailure] = useState<'read' | 'size' | null>(null)
   const unknown = es ? 'Sin evaluar' : 'Unevaluated'
   const time = (f: Failure | null) => {
     if (!f) return es ? 'Sin demanda' : 'No demand'
@@ -101,18 +103,22 @@ export function AciPanel({ data, unsupported, error, minute, duration, seek, imp
         const file = node.files?.[0]
         if (!file) return
         node.value = ''
+        if (maxBytes != null && file.size > maxBytes) return setFailure('size')
         try {
           const text = await file.text()
           if (input.current !== node) return
           if (!text.trim()) throw new Error()
           load(text)
-          setFailed(false)
-        } catch { setFailed(true) }
+          setFailure(null)
+        } catch { setFailure('read') }
       }} />
       <button className="lab-button" onClick={() => input.current?.click()}>{es ? 'Cargar campos JSON' : 'Load JSON fields'}</button>
-      {imported && <button className="lab-button" onClick={() => load()}>{es ? 'Quitar campos' : 'Clear fields'}</button>}
+      {imported && <button className="lab-button" onClick={() => { setFailure(null); load() }}>{es ? 'Quitar campos' : 'Clear fields'}</button>}
       {data && error && <p role="alert">{es ? 'Campos rechazados' : 'Fields rejected'} · {error}</p>}
-      {failed && <p role="alert">{es ? 'No se pudo leer el archivo.' : 'Could not read the file.'}</p>}
+      {failure === 'read' && <p role="alert">{es ? 'No se pudo leer el archivo.' : 'Could not read the file.'}</p>}
+      {failure === 'size' && maxBytes != null && <p role="alert">{es
+        ? `El archivo supera el límite de ${(maxBytes / 1048576).toLocaleString('es', { maximumFractionDigits: 1 })} MB para esta sección y duración.`
+        : `The file is over the ${(maxBytes / 1048576).toLocaleString('en', { maximumFractionDigits: 1 })} MB limit for this section and duration.`}</p>}
       {data && faces.flatMap(face => data.anchorage[face].map(row =>
         <section key={face + row.row}>
           <strong>{t.editor[face]} {row.row + 1} · Tg {row.t_g_c == null ? '—' : row.t_g_c + ' °C'}</strong>

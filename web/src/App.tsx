@@ -15,7 +15,7 @@ import { buildProject, solverProject, failedInspection, fmt, initialState, openP
 import { dropOutside, followBars } from './pins'
 import { readReport } from './report'
 import { ProjectBar } from './ProjectBar'
-import { MAX_BYTES, decodeProject, encodeProject } from './share'
+import { MAX_BYTES, decodeProject, encodeProject, fieldLimit } from './share'
 import { SectionPanel } from './SectionPanel'
 import { useSolver } from './useSolver'
 import { useInspect } from './wasm'
@@ -333,6 +333,7 @@ function Lab() {
         minute={minute} seek={setMinute} />}
       {resistance && hasFrp && <AciPanel key={opened + thermalJson} data={aci} unsupported={!longitudinal}
         minute={minute} duration={current?.minutes ?? 0} seek={setMinute} slab={state.template === 'slab'}
+        maxBytes={fieldLimit(insp?.nodes ?? 0, Number(state.duration))}
         error={geometryError || problem || error || checkError} edit={() => openElement('links')}
         imported={!!ends} load={fields => setEnds(fields ? { thermalJson, fields } : undefined)} />}
       {reporting && (current
