@@ -31,6 +31,8 @@ All notable changes to this project are documented here, following
 - Editing, opening a file or pasting another link while a project link was
   loading stopped the address from following the project for that session.
 - Progress bars use the app colours.
+- The CLI checks the 1,000,000 node limit on the real mesh, not only on an
+  estimate.
 
 ## [0.4.1] - 2026-12-23
 
