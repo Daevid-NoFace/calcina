@@ -13,6 +13,11 @@ self.addEventListener('message', async (e: MessageEvent<SolverRequest | Mechanic
   try {
     await ready
     const sim = simulationFor(input)
+    if (e.data.kind === 'compare') {
+      const json = sim.compare(input, e.data.request)
+      self.postMessage({ id, ok: true, kind: 'compare', json } satisfies MechanicalResponse)
+      return
+    }
     if (e.data.kind === 'check' || e.data.kind === 'trace') {
       let json: string
       let fieldError: string | undefined

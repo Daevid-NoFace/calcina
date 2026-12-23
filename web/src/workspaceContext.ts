@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { Bar, MechanicalFields } from './reinforcement'
 
-export type Area = 'model' | 'thermal' | 'resistance' | 'report'
+export type Area = 'model' | 'thermal' | 'resistance' | 'comparison' | 'report'
 export type ModelTab = 'section' | keyof MechanicalFields
 export type Workspace = {
   area: Area

@@ -8,6 +8,7 @@ export interface SolverRequest {
 }
 
 export type MechanicalRequest = Omit<SolverRequest, 'kind'> & (
+  | { kind: 'compare'; request: string }
   | { kind: 'check'; fields?: string }
   | { kind: 'trace', minute: number }
 )

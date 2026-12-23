@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M4.14 (`PYRO-48`), web reinforcement editor for GFRP and hybrid layouts.
+**Current step:** M4.16 (`PYRO-50`), GFRP checks and comparison annex in the web report.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -642,8 +642,13 @@ planning session of 2026-12-18:
     selected C for both workspaces. Edit reinforcement on the section and
     compare equal-scale details in a dedicated workspace. Desktop, tablet
     and phone frames cover variants, models, sweeps and partial results.
-14. [ ] **Web: FRP reinforcement editor** (`PYRO-48`).
-15. [ ] **Web: comparison workspace** (`PYRO-49`).
+14. [x] **Web: FRP reinforcement editor** (`PYRO-48`). Edit materials by row
+    and stirrup, save v3 projects and inspect partial ACI results. Imported
+    anchorage histories stay in the session and clear on thermal changes.
+15. [x] **[Web: comparison workspace](../README.md#mechanical-comparisons)** (`PYRO-49`).
+    Compare compatible projects or Bisby and Saafi on one thermal history.
+    Resume parameter sweeps, promote a sample to B and export v3 projects,
+    CSV tables and PNG or SVG plots.
 16. [ ] **Web: report** (`PYRO-50`). GFRP trace, T_g check, comparison annex.
 17. [ ] **Release v0.4.0** (`PYRO-51`).
 

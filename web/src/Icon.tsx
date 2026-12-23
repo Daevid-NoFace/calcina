@@ -2,6 +2,7 @@ const paths = {
   model: 'M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5M12 12v10',
   thermal: 'M9 2c1 6 6 6 4 11-2 0-3-1-4-3-2 2-4 4-4 6a7 7 0 0 0 14-1c0-5-5-10-10-13Z',
   resistance: 'M3 3v18h18M6 14l5-6 4 4 6-7',
+  comparison: 'M3 4h18v16H3z M12 4v16 M6 8h3 M15 8h3 M6 12h3 M15 12h3',
   report: 'M5 2h10l4 4v16H5z M14 2v5h5M8 11h8m-8 4h8m-8 4h5',
   sidebar: 'M4 3h16q1 0 1 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 1-2ZM9 3v18',
   inspector: 'M4 3h16q1 0 1 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 1-2ZM15 3v18',

@@ -264,6 +264,7 @@ export const es = {
     time: 'Tiempo [min]',
   },
   editor: {
+    comparison: 'Comparación',
     model: 'Modelado',
     thermal: 'Análisis térmico',
     resistance: 'Resistencia',

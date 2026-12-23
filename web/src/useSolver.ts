@@ -1,6 +1,6 @@
 import type { AciCheck } from './AciPanel'
 import type { Trace } from './reportData'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Check } from './resistance'
 import type { MechanicalRequest, MechanicalResponse, SolverRequest, SolverResponse, SolverResult } from './types'
 
@@ -21,11 +21,27 @@ export function useSolver(input: string | null, requested: string | null, minute
   const [computing, setComputing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const enqueue = useRef<(i: string) => void>(() => {})
+  const dispatch = useRef<(input: string, request: string | number) => Promise<string>>(async () => { throw new Error('Worker unavailable') })
+  const compare = useCallback((input: string, request: string | number) => dispatch.current(input, request), [])
   const hasResult = useRef(false)
 
   useEffect(() => {
     let worker: Worker
     let nextId = 0
+    const jobs = new Map<number, { resolve: (value: string) => void; reject: (error: Error) => void }>()
+    dispatch.current = (input, request) => new Promise((resolve, reject) => {
+      const id = ++nextId
+      jobs.set(id, { resolve, reject })
+      const message: MechanicalRequest = typeof request === 'number'
+        ? { id, input, minute: request, kind: 'trace' }
+        : { id, input, request, kind: 'compare' }
+      worker.postMessage(message)
+    })
+    function stop() {
+      worker.terminate()
+      for (const job of jobs.values()) job.reject(new Error('Worker stopped'))
+      jobs.clear()
+    }
     let tracing: (TraceKey & { id: number }) | null = null
     requestTrace.current = key => {
       tracing = { ...key, id: ++nextId }
@@ -54,6 +70,13 @@ export function useSolver(input: string | null, requested: string | null, minute
     }
     const onMessage = (e: MessageEvent<SolverResponse | MechanicalResponse>) => {
       const r = e.data
+      const job = jobs.get(r.id)
+      if (job) {
+        jobs.delete(r.id)
+        if (r.ok && 'json' in r) job.resolve(r.json)
+        else job.reject(new Error(r.ok ? 'Invalid comparison' : r.error))
+        return
+      }
       if (tracing?.id === r.id) {
         setDetail({ ...tracing, data: r.ok && 'json' in r ? JSON.parse(r.json) : null })
         tracing = null
@@ -81,7 +104,7 @@ export function useSolver(input: string | null, requested: string | null, minute
       pump() // stale replies (newer input pending) are dropped
     }
     const onError = (e: ErrorEvent) => {
-      worker.terminate()
+      stop()
       if (tracing) setDetail({ ...tracing, data: null })
       tracing = null
       if (checking) setChecked({ json: checking.json, fields: checking.fields, data: null })
@@ -98,7 +121,7 @@ export function useSolver(input: string | null, requested: string | null, minute
       pending = i
       pump()
     }
-    return () => worker.terminate()
+    return stop
   }, [])
 
   useEffect(() => {
@@ -123,5 +146,5 @@ export function useSolver(input: string | null, requested: string | null, minute
     const id = setTimeout(() => requestTrace.current({ json: current, minute }), 70)
     return () => clearTimeout(id)
   }, [current, check, minute, trace])
-  return { result, computing, error, check, trace, aci, checkError: response?.error }
+  return { result, computing, error, check, trace, aci, compare, checkError: response?.error }
 }

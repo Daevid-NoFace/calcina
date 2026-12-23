@@ -354,6 +354,20 @@ const results = JSON.parse(simulation.check(projectJson, JSON.stringify({ start 
 
 #### Mechanical comparisons
 
+In the web app, open **Comparison** and duplicate the current project A
+or load a compatible project B. B stays in memory until a new project opens
+or the page reloads. Export B as a separate v3 file to keep it. Apply edits
+to B to refresh the curves. Changes to A's thermal inputs block comparison
+until you synchronize B or restore compatible inputs.
+
+**Models** compares Bisby and Saafi on A or B without changing either
+project. **Sweep** accepts an ordered list or a start, end and step, with
+up to 10,000 values. Use decimal points and separate values with spaces.
+Cancel between batches and resume with the same project and parameters.
+Triangles mark survival through the last minute. Only observed failures
+count toward the latest failure time. Export tables as CSV and plots as
+SVG or PNG. Project links contain A only.
+
 Run both GFRP models and export the original project's results in one solve.
 
 ```sh

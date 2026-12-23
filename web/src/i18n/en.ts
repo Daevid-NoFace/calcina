@@ -266,6 +266,7 @@ export const en: typeof es = {
     time: 'Time [min]',
   },
   editor: {
+    comparison: 'Comparison',
     model: 'Modeling',
     thermal: 'Thermal analysis',
     resistance: 'Resistance',

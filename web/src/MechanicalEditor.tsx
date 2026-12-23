@@ -12,7 +12,7 @@ type LocatedRow = ReturnType<typeof rowsOf>[number]
 const properties = ['n', 'diameter_mm', 'a_mm'] as const
 const invalidCount = (n: number) => !Number.isInteger(n) || n < 0 || n > 0xffffffff
 
-function FireActions({ actions, update, slab, errorPath }: { slab: boolean; actions: Actions; update: (a: Actions) => void; errorPath: string }) {
+export function FireActions({ actions, update, slab, errorPath }: { slab: boolean; actions: Actions; update: (a: Actions) => void; errorPath: string }) {
   const text = useModelText()
   const t = useT().editor
   const { m_ed_fi_knm: momentUnit, v_ed_fi_kn: shearUnit } = actionUnits(slab)
@@ -45,7 +45,7 @@ function FireActions({ actions, update, slab, errorPath }: { slab: boolean; acti
   </>
 }
 
-function Materials({ materials, change, errorPath }: {
+export function Materials({ materials, change, errorPath }: {
   materials: NonNullable<MechanicalFields['materials']>
   change: (materials: MechanicalFields['materials']) => void
   errorPath: string

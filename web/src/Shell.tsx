@@ -114,7 +114,7 @@ export function Shell({ children, area, navigate, element, subtitle, project, me
     </div>
     <nav aria-label={t.builder.project.group}>
       <h2>{t.builder.project.group}</h2>
-      {(['model', 'thermal', 'resistance', 'report'] as const).map(key =>
+      {(['model', 'thermal', 'resistance', 'comparison', 'report'] as const).map(key =>
         <button key={key} aria-pressed={area === key} onClick={() => visit(key)}><Icon name={key} />{t.editor[key]}</button>)}
     </nav>
     <div className="app-context" ref={setSidebar} />

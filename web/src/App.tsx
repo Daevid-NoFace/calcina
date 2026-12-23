@@ -1,3 +1,4 @@
+import { Comparison } from './ComparisonWorkspace'
 import { AciPanel } from './AciPanel'
 import { ElementEditor } from './ElementEditor'
 import { fireName } from './projectV3'
@@ -159,7 +160,7 @@ function Lab() {
   const hasFrp = longitudinal || reinforcement?.stirrups?.material?.type === 'gfrp'
   const mapActive = workspace === 'thermal' || (resistance && !hasFrp)
   const request = available && (hasFrp ? resistance && longitudinal : resistance || reporting)
-  const { result, computing, error, check, trace, aci, checkError } = useSolver(
+  const { result, computing, error, check, trace, aci, compare, checkError } = useSolver(
     insp?.ok ? thermalJson : null, request ? json : null, reporting && !hasFrp ? report.minute : null,
     longitudinal ? ends?.fields : undefined)
   const current = result?.input === thermalJson && insp?.ok ? result : null
@@ -279,6 +280,9 @@ function Lab() {
           const path = fieldLabel(String(validation.params.path ?? ''), t.editor, state.template === 'slab')
           return translateError(validation.code, { ...validation.params, path }, t, state.template).message
         }} />}
+      {inspect && <Comparison key={'compare' + opened} active={workspace === 'comparison'} state={state}
+        inspect={inspect} compare={compare} ready={!!current && !computing} error={geometryError || problem || error}
+        minute={minute} seek={setMinute} />}
       {resistance && hasFrp && <AciPanel key={opened + thermalJson} data={aci} unsupported={!longitudinal}
         minute={minute} duration={current?.minutes ?? 0} seek={setMinute} slab={state.template === 'slab'}
         error={geometryError || problem || error || checkError} edit={() => openElement('links')}
