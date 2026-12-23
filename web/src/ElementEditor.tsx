@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useLang, useT } from './i18n'
 import { rowPrefill, sharedProperties, type Gfrp, type Material } from './projectV3'
 import { rowsOf, type Reinforcement, type Row, type Stirrups } from './reinforcement'
+import { placeEditor } from './editorPlacement'
 import './gfrp.css'
 
 type Props = {
+  drawing?: React.RefObject<SVGSVGElement | null>
   layout: Reinforcement
   target: string
   change: (id: string) => void
@@ -15,7 +17,7 @@ type Props = {
 
 const blank = (): Gfrp => ({ type: 'gfrp', f_fu_mpa: NaN, e_f_mpa: NaN, model: 'bisby' })
 
-export function ElementEditor({ layout, target, change, validate, save, close }: Props) {
+export function ElementEditor({ drawing, layout, target, change, validate, save, close }: Props) {
   const { lang } = useLang()
   const es = lang === 'es'
   const t = useT().editor
@@ -34,11 +36,50 @@ export function ElementEditor({ layout, target, change, validate, save, close }:
   const [pending, setPending] = useState('')
   const [touched, setTouched] = useState<string[]>([])
   const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  const guide = useRef<SVGSVGElement>(null)
+  useLayoutEffect(() => {
     const node = dialog.current!
     node.showModal()
-    return () => node.close()
-  }, [])
+    const svg = drawing?.current
+    const line = guide.current
+    if (!svg || !line) return () => node.close()
+
+    const reposition = () => {
+      const outline = svg.querySelector('[data-section-outline]')?.getBoundingClientRect()
+      const element = svg.querySelector(target === 'links' ? 'g.model-bar' : 'circle.model-bar[aria-pressed="true"]')
+      const anchor = element?.getBoundingClientRect()
+      const position = outline?.width && anchor?.width && placeEditor(
+        outline, anchor, node.getBoundingClientRect(), { width: innerWidth, height: innerHeight }, target === 'links',
+      )
+      if (!position) {
+        node.removeAttribute('data-anchored')
+        node.style.removeProperty('left')
+        node.style.removeProperty('top')
+        return
+      }
+      node.dataset.anchored = ''
+      node.style.left = position.left + 'px'
+      node.style.top = position.top + 'px'
+      line.querySelector('path')!.setAttribute('d', position.path)
+      line.querySelector('circle')!.setAttribute('cx', String(position.endX))
+      line.querySelector('circle')!.setAttribute('cy', String(position.endY))
+    }
+    const observer = new ResizeObserver(reposition)
+    observer.observe(node)
+    observer.observe(svg)
+    const changes = new MutationObserver(reposition)
+    changes.observe(svg, { subtree: true, childList: true, attributes: true, attributeFilter: ['d', 'transform', 'aria-pressed'] })
+    window.addEventListener('resize', reposition)
+    window.addEventListener('scroll', reposition, true)
+    reposition()
+    return () => {
+      observer.disconnect()
+      changes.disconnect()
+      window.removeEventListener('resize', reposition)
+      window.removeEventListener('scroll', reposition, true)
+      node.close()
+    }
+  }, [drawing, target])
   const material: Material = useFrp ? frp : { type: 'steel' }
   const dirty = JSON.stringify([geometry, material, useFrp ? bend : undefined]) !==
     JSON.stringify([original, original.material ?? { type: 'steel' }, current ? undefined : layout.stirrups?.f_fb_mpa])
@@ -74,6 +115,10 @@ export function ElementEditor({ layout, target, change, validate, save, close }:
     ['diameter_mm','spacing_mm','legs','cover_mm','theta_deg'] as const
   const cancel = es ? 'Cancelar' : 'Cancel'
   return <dialog className="element-sheet" ref={dialog} onCancel={e => { e.preventDefault(); close() }} aria-label={t.reinforcement}>
+    {drawing && <svg ref={guide} className="element-guide" aria-hidden="true" width="1" height="1">
+      <path fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <circle r="3" fill="currentColor" />
+    </svg>}
     <form onSubmit={e => { e.preventDefault(); apply() }} onChange={() => setError('')}>
       <label className="model-label">{t.reinforcement}
         <select className="lab-field" value={target} onChange={e => dirty ? setPending(e.target.value) : change(e.target.value)}>

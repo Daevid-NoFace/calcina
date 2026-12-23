@@ -63,6 +63,7 @@ function Lab() {
   const [selection, select] = useState('')
   const [barKey, setBarKey] = useState<string | null>(null)
   const thermalJson = thermalProject(state)
+  const drawing = useRef<SVGSVGElement>(null)
   const [target, setTarget] = useState<string>()
   const [ends, setEnds] = useState<{ thermalJson: string; fields: string }>()
   if (ends && ends.thermalJson !== thermalJson) setEnds(undefined)
@@ -305,7 +306,7 @@ function Lab() {
         <button aria-label={p.dismiss} onClick={() => {notify('');setMsg(null)}}><Icon name="close" /></button>
       </div>}>
       <div hidden={workspace !== 'model'} className="model-work" key={'model' + opened}>
-        <SectionPanel openElement={openElement} draft={draft} bars={bars} selected={selected?.id} select={id => { select(id); setTab('reinforcement') }}
+        <SectionPanel drawing={drawing} openElement={openElement} draft={draft} bars={bars} selected={selected?.id} select={id => { select(id); setTab('reinforcement') }}
           state={state} setState={edit} insp={insp} wasmFailed={wasmFailed} last={last} meshOn={meshOn} setMeshOn={setMeshOn} />
         <MechanicalEditor openElement={openElement} thermalReady={!!insp?.ok} draft={draft} saveDraft={onSave} state={state} selected={selected?.id} select={id => { select(id); setBarKey(null) }}
           tab={tab === 'section' ? 'reinforcement' : tab} setTab={setTab}
@@ -316,7 +317,7 @@ function Lab() {
             return readInspection(inspect(solverProject(next), false)).ok
           }} />
       </div>
-      {target && reinforcement && <ElementEditor key={target} layout={reinforcement} target={target}
+      {target && reinforcement && <ElementEditor drawing={drawing} key={target} layout={reinforcement} target={target}
         change={openElement} close={() => setTarget(undefined)}
         save={next => edit({ ...state, mechanical: { ...state.mechanical, reinforcement: next } })}
         validate={candidate => {

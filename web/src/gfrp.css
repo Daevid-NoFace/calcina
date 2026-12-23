@@ -4,6 +4,21 @@ button.model-bar-label { pointer-events: auto; }
   max-height: 94dvh; border: 1px solid var(--line); border-radius: 14px;
   background: var(--panel); color: inherit; box-shadow: 0 12px 42px #121e3429;
 }
+.element-guide { display: none; }
+@media (min-width: 701px) {
+  .element-sheet:has(.element-guide) { width: clamp(300px, 50vw - 106px, 360px); }
+}
+.element-sheet[data-anchored] {
+  inset: auto; margin: 0; overflow: visible; animation: none;
+}
+.element-sheet[data-anchored] form {
+  max-height: calc(94dvh - 2px); overflow: auto; border-radius: inherit;
+}
+.element-sheet[data-anchored] .element-guide {
+  display: block; position: absolute; top: -1px; left: -1px;
+  overflow: visible; pointer-events: none; color: var(--selection);
+}
+.model-work:has(+ .element-sheet[data-anchored]) .model-bar-label { visibility: hidden; }
 .element-sheet::backdrop { background: #12203026; }
 .element-sheet form { display: grid; gap: 14px; padding: 18px; font-size: 13px; }
 .element-sheet .lab-field { min-width: 0; width: 100%; }

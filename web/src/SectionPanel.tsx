@@ -75,7 +75,8 @@ const dimCenter = (l: DimLine, s: Scene): [number, number] =>
   l.orient === 'h' ? [(s.X(l.from) + s.X(l.to)) / 2, s.Y(l.at) + l.offset] : [s.X(l.at) + l.offset, (s.Y(l.from) + s.Y(l.to)) / 2]
 
 
-export function SectionPanel({ openElement, bars, selected, select, state, setState, insp, wasmFailed, last, meshOn, setMeshOn, draft }: {
+export function SectionPanel({ drawing, openElement, bars, selected, select, state, setState, insp, wasmFailed, last, meshOn, setMeshOn, draft }: {
+  drawing?: React.RefObject<SVGSVGElement | null>
   openElement?: (id: string) => void
   bars: Bar[]
   selected?: string
@@ -302,9 +303,9 @@ export function SectionPanel({ openElement, bars, selected, select, state, setSt
 
     <div className={'model-canvas drawing-surface' + (expanded ? ' is-large' : '')} ref={frame}>
       {scene && geom ? <>
-        <svg role="group" aria-label={b.drawing} width={scene.width} height={scene.height}>
+        <svg ref={drawing} role="group" aria-label={b.drawing} width={scene.width} height={scene.height}>
           <g opacity={faded ? .35 : 1}>
-            <path d={pathOf(outline, scene)} fill="#e4ebf6" stroke="#697991" strokeWidth={2} />
+            <path data-section-outline="" d={pathOf(outline, scene)} fill="#e4ebf6" stroke="#697991" strokeWidth={2} />
             {mesh && <path d={mesh} stroke="#768bad" strokeOpacity={.6} strokeWidth={.55} fill="none" />}
             {slab && <path d={zigzag(outline, scene)} fill="none" stroke="#334155" strokeWidth={1.5} />}
             {boundary && Array.from({ length: n }, (_, i) => {
