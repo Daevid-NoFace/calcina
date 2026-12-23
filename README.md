@@ -6,11 +6,14 @@
 # Calcina
 
 Calcina calculates how fire changes the temperature, bending resistance and
-shear resistance of steel-reinforced concrete beams and slabs. The web app
-runs the Rust solver locally in WebAssembly. The native CLI uses the same
-solver for batch calculations.
+shear resistance of concrete beams and slabs reinforced with steel, glass
+fibre reinforced polymer (GFRP) or both. The web app runs the Rust solver
+locally in WebAssembly. The native CLI uses the same solver for batch
+calculations.
 
-[Open Calcina](https://daevid-noface.github.io/calcina/) · [What's new in v0.3.1](CHANGELOG.md) · [Validation](#validation)
+[Try the hybrid beam](docs/examples/hybrid-astm.json) · [Compare variants](#mechanical-comparisons) · [Reproduce a report](#reproducible-reports)
+
+[Open Calcina](https://daevid-noface.github.io/calcina/) · [What's new in v0.4.0](CHANGELOG.md) · [Validation](#validation)
 
 ## Worked example — which check fails first?
 
@@ -154,7 +157,7 @@ temperature benchmark for T or I sections.
 
 - Educational use only. Calcina does not certify fire resistance.
 - Steel checks support concrete grades C20/25 to C50/60 and orthogonal
-  section templates. The CLI and WASM also calculate GFRP and hybrid
+  section templates. The web app and CLI also calculate GFRP and hybrid
   [flexure](docs/validation/frp/README.md#flexure-on-the-reduced-section)
   and [one-way shear](docs/validation/frp/README.md#one-way-shear-on-the-reduced-section)
   for cylinder strengths of 21–50 MPa. GFRP stirrups require at least one

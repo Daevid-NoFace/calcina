@@ -5,6 +5,30 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
+### Added
+
+- ASTM E119 fire exposure and GFRP or hybrid reinforcement for beams and
+  slabs. Use the [hybrid example](docs/examples/hybrid-astm.json) to explore
+  bending, shear and the Bisby and Saafi material models.
+- Anchorage temperature histories with independent warnings when an observed
+  end temperature reaches the glass transition temperature.
+- Variant comparisons, material model comparisons and parameter sweeps in
+  the web app, CLI and WebAssembly. Compatible variants reuse the thermal
+  calculation.
+- Spanish and English reports with GFRP calculations, an optional comparison
+  annex and reproducibility archives. Importing an archive recalculates
+  results and compares them with the saved reference.
+- [GFRP benchmark comparisons](docs/validation/frp/README.md#beam-comparisons)
+  and regression tests for seven legacy SCBEAM defects. Experimental
+  validation of mechanical failure times remains open.
+
+### Changed
+
+- The web editor saves project format v3 with explicit reinforcement materials.
+  It still opens v1 and v2 projects. Older readers may reject v3 files.
+
 ## [0.3.1] - 2026-12-21
 
 ### Changed
@@ -107,7 +131,8 @@ still open.
   pinned points, ES/EN interface, spalling note.
 - Deploy of the web app to GitHub Pages from CI on pushes to `main`.
 
-[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Daevid-NoFace/calcina/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/Daevid-NoFace/calcina/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Daevid-NoFace/calcina/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Daevid-NoFace/calcina/compare/v0.2.0...v0.2.1
