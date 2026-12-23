@@ -5,6 +5,8 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-23
+
 ### Added
 
 - The report flags a restored ZIP whose reproduction tolerances differ from the
@@ -37,6 +39,8 @@ All notable changes to this project are documented here, following
 - Progress bars use the app colours.
 - The CLI checks the 1,000,000 node limit on the real mesh, not only on an
   estimate.
+
+The calculation methods and the project format are unchanged from v0.4.1.
 
 ## [0.4.1] - 2026-12-23
 
@@ -184,7 +188,8 @@ still open.
   pinned points, ES/EN interface, spalling note.
 - Deploy of the web app to GitHub Pages from CI on pushes to `main`.
 
-[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Daevid-NoFace/calcina/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/Daevid-NoFace/calcina/compare/v0.3.0...v0.3.1

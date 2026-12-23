@@ -13,7 +13,7 @@ calculations.
 
 [Try the hybrid beam](docs/examples/hybrid-astm.json) · [Compare variants](#mechanical-comparisons) · [Reproduce a report](#reproducible-reports)
 
-[Open Calcina](https://daevid-noface.github.io/calcina/) · [What's new in v0.4.1](CHANGELOG.md) · [Validation](#validation)
+[Open Calcina](https://daevid-noface.github.io/calcina/) · [What's new in v0.4.2](CHANGELOG.md) · [Validation](#validation)
 
 ## Worked example — which check fails first?
 
