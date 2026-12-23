@@ -424,7 +424,8 @@ apply to all three request types.
   check and the third sample still runs. Use `a_mm`, `diameter_mm`, `n` or
   `f_fu_mpa` with a zero-based row on `bottom` or `top`. For `f_ck_mpa` omit
   both `face` and `row`. Supply nonzero actions in the base project to obtain
-  failure times. The hybrid example omits actions.
+  failure times. The hybrid example omits actions. A sweep accepts up to
+  10,000 values.
 
 For example, compare the hybrid beam with a second layout that moves
 the first bottom row to 50 mm from the bottom and sides.

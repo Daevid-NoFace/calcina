@@ -10,6 +10,11 @@ All notable changes to this project are documented here, following
 - The report flags a restored ZIP whose reproduction tolerances differ from the
   defaults.
 
+### Changed
+
+- The CLI and the solver reject sweeps with more than 10,000 values, the limit
+  the web app already had.
+
 ### Fixed
 
 - Sections with a detail thinner than 0.001 mm are now rejected with a clear
