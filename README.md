@@ -10,7 +10,7 @@ shear resistance of steel-reinforced concrete beams and slabs. The web app
 runs the Rust solver locally in WebAssembly. The native CLI uses the same
 solver for batch calculations.
 
-[Open Calcina](https://daevid-noface.github.io/calcina/) · [What's new in v0.3.0](CHANGELOG.md) · [Validation](#validation)
+[Open Calcina](https://daevid-noface.github.io/calcina/) · [What's new in v0.3.1](CHANGELOG.md) · [Validation](#validation)
 
 ## Worked example — which check fails first?
 
@@ -30,7 +30,7 @@ already dropped below 35 kN.
 **Shear governs.** The R90 label applies only to B.1 bending. Calcina
 shows B.2 for comparison and interpolates failure times between minute samples.
 
-![Resistance at 105 minutes with shear utilization at 109.2% and both bending curves above demand](docs/screenshots/resistance.png)
+![Beam B-01 temperature map and resistance curves at 105 minutes. Shear utilization is 109.2% and the first failure occurs at 100.28 minutes.](docs/screenshots/resistance.png)
 
 The interactive link omits project identification. Open the
 [complete file](docs/examples/reinforced-120.json) to reproduce the PDF
@@ -81,10 +81,11 @@ use **Print / PDF** to save a copy.
 <details>
 <summary><strong>Worked calculations</strong> — equations and numerical substitutions</summary>
 
-In **Report → Configure**, enable Annex F and choose which methods to
-include. The example enables all three. Each calculation uses the solver
-trace at the selected minute. KaTeX displays the equations, substitutions,
-units and results alongside references to the relevant clauses.
+In **Report**, select **F · Worked calculations** in the **Configure report**
+panel. Choose which checks to show under **Annex F methods**. The example
+includes all three. Each calculation uses the solver trace at the selected
+minute. KaTeX displays the equations, substitutions, units and results
+alongside references to the relevant clauses.
 
 ![Annex F showing retained area, concrete stress and block depth at 105 minutes](docs/screenshots/worked.png)
 
