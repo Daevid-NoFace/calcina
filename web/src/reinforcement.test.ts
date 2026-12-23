@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { beforeAll, expect, it } from 'vitest'
 import { buildProject, initialState, isSavable, openProject, readInspection, setDim, switchTemplate, thermalProject, TEMPLATES, type BuilderState } from './builder'
 import { addPin, followBars, type Pin } from './pins'
-import { example, identified, placedBars, rowsOf, type Reinforcement } from './reinforcement'
+import { complete, example, identified, placedBars, rowsOf, type Reinforcement } from './reinforcement'
 import { initSync, inspect } from './wasm/calcina_wasm.js'
 
 beforeAll(() => {
@@ -14,6 +14,20 @@ function layout(s: BuilderState, reinforcement: Reinforcement) {
   const check = readInspection(inspect(buildProject(state), false))
   return { state, check, bars: placedBars(reinforcement, check.barPositions) }
 }
+
+it('accepts a newly added row with undefined material and saves it as steel', () => {
+  const reinforcement = identified({ bottom: [{ n: 3, diameter_mm: 16, a_mm: 40, material: undefined }] })
+  expect(complete({ reinforcement })).toBe(true)
+  const { state, bars } = layout(initialState, reinforcement)
+  expect(bars).toHaveLength(3)
+  expect(JSON.parse(buildProject(state)).reinforcement.bottom[0].material).toEqual({ type: 'steel' })
+})
+
+it('rejects unfinished GFRP properties even alongside an implicit steel row', () => {
+  const row = { n: 3, diameter_mm: 16, a_mm: 40, material: undefined }
+  const material = { type: 'gfrp' as const, f_fu_mpa: 1000, e_f_mpa: Number.NaN }
+  expect(complete({ reinforcement: { bottom: [row], top: [{ ...row, material }] } })).toBe(false)
+})
 
 it.each(TEMPLATES)('fits an example on %s without changing thermal input or actions', template => {
   const s = { ...switchTemplate(initialState, template), mechanical: { actions: { v_ed_fi_kn: 35 } } }

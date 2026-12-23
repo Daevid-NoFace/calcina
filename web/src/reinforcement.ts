@@ -87,8 +87,8 @@ export function barLabel(bar: Bar, t: Dict['editor']) {
 export function complete(m?: MechanicalFields): boolean {
   const values = [m?.materials, m?.actions, m?.reinforcement?.stirrups, ...rowsOf(m?.reinforcement).map(x => x.row)]
   return values.every(group => !group || Object.entries(group).every(([key, v]) => {
-    if (key === 'material') return Object.values(v).every(x => x == null || typeof x === 'string' || Number.isFinite(x))
     if (v == null || typeof v === 'string') return true
+    if (key === 'material') return Object.values(v).every(x => x == null || typeof x === 'string' || Number.isFinite(x))
     if (!Number.isFinite(v)) return false
     return !['legs', 'n'].includes(key) || (Number.isInteger(v) && v >= 0 && v <= 0xffffffff)
   }))
