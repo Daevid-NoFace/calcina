@@ -1,3 +1,4 @@
+import { fireName } from './projectV3'
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { locate } from './field'
 import { Icon } from './Icon'
@@ -5,7 +6,6 @@ import { useT } from './i18n'
 import { MAX_PINS, PIN_COLORS, type TrackedPin } from './pins'
 import type { SolverResult } from './types'
 import { useThermalText } from './thermalText'
-import { gasIso834 } from './tt'
 import { Inspector, useWorkspace } from './Workspace'
 
 export type Reading = { name: string; short: string; temperature: string; details: string; color: string }
@@ -101,12 +101,12 @@ export function ThermalInspector(props: Props) {
   const s = useThermalText()
   const { compact, setInspectorOpen } = useWorkspace()
   const first = useRef<HTMLInputElement>(null)
-  const gas = Math.round(gasIso834(minute)) + ' °C'
+  const gas = r && Math.round(r.metadata.gas_c[minute]) + ' °C'
   const high = Math.round(hi ?? 0) + ' °C', low = Math.round(lo ?? 0) + ' °C'
   const stats = r && <section className="thermal-stats">
     {!compact && <h3>{s.at} {minute} min</h3>}
     <dl>
-      <dt>{t.gas}</dt><dd>{gas}</dd>
+      <dt>{t.gas.replace('{fire}', fireName[r.metadata.fire])}</dt><dd>{gas}</dd>
       <dt>{s.maximum}</dt><dd>{high}</dd>
       <dt>{s.minimum}</dt><dd>{low}</dd>
       <dt title={t.depthNote}>{s.depth}</dt><dd>{depth}</dd>

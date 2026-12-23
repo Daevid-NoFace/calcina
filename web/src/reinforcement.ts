@@ -82,10 +82,11 @@ export function barLabel(bar: Bar, t: Dict['editor']) {
   return `${t[bar.face]} · ${t.row} ${bar.layer + 1} · ${t.bar} ${bar.index + 1} · Ø${bar.diameter} mm`
 }
 
-/** A draft can fail layout checks, but must still be readable by the v2 parser. */
+/** A draft can fail layout checks, but must still be readable by the project parser. */
 export function complete(m?: MechanicalFields): boolean {
   const values = [m?.materials, m?.actions, m?.reinforcement?.stirrups, ...rowsOf(m?.reinforcement).map(x => x.row)]
   return values.every(group => !group || Object.entries(group).every(([key, v]) => {
+    if (key === 'material') return true
     if (v == null || typeof v === 'string') return true
     if (!Number.isFinite(v)) return false
     return !['legs', 'n'].includes(key) || (Number.isInteger(v) && v >= 0 && v <= 0xffffffff)

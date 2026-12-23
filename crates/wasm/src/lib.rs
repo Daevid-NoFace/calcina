@@ -425,6 +425,9 @@ impl Simulation {
         };
         json!({
             "fire": self.fire,
+            "gas_c": (0..=self.minutes)
+                .map(|minute| self.fire.gas().temperature(minute as f64 * 60.0))
+                .collect::<Vec<_>>(),
             "initial_c": T_INITIAL,
             "ambient_c": T_AMBIENT,
             "exposed_h_w_m2_k": H_EXPOSED,
@@ -659,6 +662,8 @@ mod tests {
         let s = run(&rect_json(303.0, 500.0, BEAM, 15)).unwrap();
         let data: Value = serde_json::from_str(&s.thermal_metadata()).unwrap();
         assert_eq!(data["fire"], "iso834");
+        assert_eq!(data["gas_c"].as_array().unwrap().len(), 16);
+        assert_eq!(data["gas_c"][0], 20.0);
         assert_eq!(data["node_count"], 31 * 51);
         assert_eq!(data["triangle_count"], 2 * 30 * 50);
         assert_eq!(data["time_step_s"], DT);

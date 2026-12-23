@@ -1,3 +1,4 @@
+import { fireName } from './projectV3'
 import { useReportPages } from './useReportPages'
 import { MechanicsAnnex } from './MechanicsAnnex'
 import { useTracking } from './useTracking'
@@ -10,7 +11,6 @@ import { TemperatureAnnex, ThermalAnnex, ValidationAnnex } from './ReportAnnexes
 import { Plot } from './ResistancePanel'
 import { resistanceCurves } from './resistanceCurves'
 import { governing as governingCheck, type Check, type Failure } from './resistance'
-import { gasIso834 } from './tt'
 import type { SolverResult } from './types'
 import { ThermalActions, type Settings } from './ReportSettings'
 import { annexes, useReportLabels } from './reportLabels'
@@ -175,7 +175,7 @@ function Document({
     { label: copy.rating, value: flex?.rating ? 'R' + flex.rating : '—' },
   ] : [
     { label: t.duration, value: r.minutes + ' min' },
-    { label: t.gas, value: fmt(gasIso834(minute), 1) + ' °C' },
+    { label: t.gas.replace('{fire}', fireName[r.metadata.fire]), value: fmt(r.metadata.gas_c[minute], 1) + ' °C' },
     { label: copy.depth, value: Number.isFinite(r.d500[minute]) ? fmt(r.d500[minute], 1) + ' mm' : '—' },
   ]
   const faces = r.exposure.filter(code => code === 0).length
@@ -216,7 +216,7 @@ function Document({
                 ? state.dims.b + ' × ' + state.dims.h + ' mm'
                 : t.builder.templates[state.template] + ' · ' +
                   DIM_KEYS[state.template].map(key => key + ' = ' + state.dims[key] + ' mm').join(' · ')}
-              {slab && ' · ' + d.width}　/　ISO 834 · {faces} {lang === 'es' ? face + ' ' + exposed : exposed + ' ' + face}　/　{r.minutes} min
+              {slab && ' · ' + d.width}　/　{fireName[r.metadata.fire]} · {faces} {lang === 'es' ? face + ' ' + exposed : exposed + ' ' + face}　/　{r.minutes} min
             </p>
             <p className="report-byline">
               {identity?.author && <><span data-cover-field={d.author}>{identity.author}</span> · </>}
@@ -419,7 +419,7 @@ function Document({
                 </div>
                 <h2>{d[a]}</h2>
                 {a === 'A' && <ThermalAnnex {...{ r, report, bars, tracking, seek, fmt }} />}
-                {a === 'B' && <ValidationAnnex fmt={fmt} />}
+                {a === 'B' && <ValidationAnnex fire={r.metadata.fire} fmt={fmt} />}
                 {(a === 'D' || a === 'E') && mechanics && (
                   <MechanicsAnnex annex={a} {...{ trace, rows, bars, r, fmt, minute }} check={mechanics} />
                 )}

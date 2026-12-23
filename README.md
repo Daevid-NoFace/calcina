@@ -162,7 +162,7 @@ temperature benchmark for T or I sections.
 - The zone method samples one profile per exposed edge. Review results
   near re-entrant corners where temperatures vary along the edge.
 - Web app: at most 40 401 mesh nodes (a 2 × 2 m rectangle at 10 mm cells).
-- The web app uses ISO 834. CLI project files can also select ASTM E119.
+- The web app and CLI project files support ISO 834 and ASTM E119.
   Neither curve has a cooling phase.
 - Bars take the interpolated concrete temperature at their centres.
   The thermal mesh does not model heat conduction through reinforcement.
@@ -201,8 +201,8 @@ cargo run --release -p calcina-cli -- --project docs/examples/tee.json --out tee
 
 Every file specifies a template with dimensions in mm, a fire curve and
 duration in minutes. Edge exposures are optional. The CLI and WASM read all
-three versions. The web editor opens v1 and v2 and saves v2. It rejects v3 to
-preserve the original curve and reinforcement data.
+three versions. The web editor opens thermal and steel projects in all three versions
+and saves v3. GFRP projects still require the CLI or WASM API.
 
 | Version | Fire | Reinforcement |
 | --- | --- | --- |

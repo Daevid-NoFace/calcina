@@ -1,3 +1,5 @@
+import type { FireCurve } from './projectV3'
+
 export interface SolverRequest {
   id: number
   /** Project JSON (see the wasm `simulate`). */
@@ -19,6 +21,9 @@ export type MechanicalResponse = SolverErr | {
 
 /** Simulation.thermal_metadata(), in SI units except temperature [°C]. */
 export interface ThermalMetadata {
+  fire: FireCurve
+  /** Gas temperature [°C] at each output minute, including zero. */
+  gas_c: number[]
   ambient_c: number
   initial_c: number
   cell_x_range_m: number[]

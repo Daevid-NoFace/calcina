@@ -1,10 +1,11 @@
+import { fireName } from './projectV3'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EChartsType } from 'echarts/core'
 import { barLabel } from './reinforcement'
 import { useLang, useT } from './i18n'
 import { isSlab } from './edges'
 import { PIN_COLORS, pinLabel, type Pin } from './pins'
-import { gasIso834, series } from './tt'
+import { series } from './tt'
 import { useThermalText } from './thermalText'
 import type { SolverResult } from './types'
 import { useWorkspace } from './Workspace'
@@ -50,7 +51,7 @@ function Chart({ r, pins, minute, selected, seek }: Props) {
   }), [pins, r])
   const option = useMemo(() => {
     const { minutes } = r
-    const gas = Array.from({ length: minutes + 1 }, (_, m) => [m, gasIso834(m)])
+    const gas = r.metadata.gas_c.map((value, m) => [m, value])
     const line = { type: 'line', showSymbol: false, animation: false }
     const grid = { show: true, lineStyle: { color: '#d6dfed' } }
     const axis = { type: 'value', min: 0, splitLine: grid, axisLine: { show: false } }
@@ -69,10 +70,10 @@ function Chart({ r, pins, minute, selected, seek }: Props) {
         ...axis, max: minutes, interval: Math.max(1, Math.ceil(minutes / 4)),
         axisLabel: { ...label, formatter: (v: number) => v === minutes ? v + ' min' : String(v) },
       },
-      yAxis: { ...axis, max: Math.max(1200, Math.ceil(gasIso834(minutes) / 300) * 300), interval: 300, axisLabel: { ...label, formatter: String } },
+      yAxis: { ...axis, max: Math.max(1200, Math.ceil(r.metadata.gas_c[minutes] / 300) * 300), interval: 300, axisLabel: { ...label, formatter: String } },
       series: [
         {
-          ...line, id: 'gas', name: t.ttGas, data: gas, color: '#595e69', lineStyle: { type: 'dashed', width: 1.5 },
+          ...line, id: 'gas', name: t.ttGas.replace('{fire}', fireName[r.metadata.fire]), data: gas, color: '#595e69', lineStyle: { type: 'dashed', width: 1.5 },
           markLine: { ...marker, data: [{ yAxis: 500 }] },
         },
         ...curves.map(({ p, values }) => ({
@@ -123,7 +124,7 @@ export function TtChart(props: Props) {
     {pins.length ? <>
       <Chart {...props} />
       <ul>
-        <li><i className="thermal-dash" />ISO 834</li>
+        <li><i className="thermal-dash" />{fireName[props.r.metadata.fire]}</li>
         {pins.map(p => <li key={p.id} className={p.id === selected ? 'is-selected' : undefined}>
           <i className="thermal-dot" style={{ background: PIN_COLORS[p.color] }} />{s.pinName(p, compact)}
         </li>)}

@@ -1,3 +1,4 @@
+import { fireName } from './projectV3'
 import { barLabel, rowsOf, type Bar } from './reinforcement'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -245,7 +246,7 @@ export function SectionPanel({ bars, selected, select, state, setState, insp, wa
         <ActionSummary actions={state.mechanical?.actions} slab={slab} sidebar />
         <section>
           <h3>{t.hypTitle}</h3><p>{t.spallingShort}</p>
-          <details><summary className="model-link">{t.shell.details}</summary><p>{t.hyp}</p>
+          <details><summary className="model-link">{t.shell.details}</summary><p>{t.hyp.replace('{fire}', fireName[state.fire])}</p>
             <strong>{t.spallingTitle}</strong><p>{t.spallingLong}</p>
           </details>
         </section>
@@ -265,6 +266,11 @@ export function SectionPanel({ bars, selected, select, state, setState, insp, wa
         <div className="model-columns">
           {DIM_KEYS[template].map(key => <div key={key}>{field(key)}</div>)}
         </div>
+        <label className="model-label">{t.fireCurve}
+          <select value={state.fire} onChange={event => setState({ ...state, fire: event.target.value as keyof typeof fireName })}>
+            {Object.entries(fireName).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          </select>
+        </label>
         {field('duration')}
         {banner && <p className="model-error">{banner}</p>}
         <hr />

@@ -1,3 +1,4 @@
+import { fireName } from './projectV3'
 import { ReportPanel } from './ReportPanel'
 import { MechanicalEditor } from './MechanicalEditor'
 import { complete, fieldLabel, placedBars, rowsOf } from './reinforcement'
@@ -219,7 +220,7 @@ function Lab() {
   const exposed = (state.exposure ?? insp?.defaults)?.filter(x => x === 'fire').length
   const side = exposed === 1 ? t.shell.face : t.shell.faces
   const label = exposed === 1 ? t.shell.exposedOne : t.shell.exposed
-  const fire = ['ISO 834', insp?.ok && state.duration + ' min'].filter(Boolean).join('  ·  ')
+  const fire = [fireName[state.fire], insp?.ok && state.duration + ' min'].filter(Boolean).join('  ·  ')
   const exposure = lang === 'es' ? side + ' ' + label : label + ' ' + side
   const subtitle = <>{fire}{exposed != null && <span className="app-exposure">{'  ·  ' + exposed + ' '}
     <span>{exposure}</span><span>{side}</span>

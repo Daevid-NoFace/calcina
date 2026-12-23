@@ -11,6 +11,3 @@ export function series(frames: Float32Array, mesh: Mesh, minutes: number, x: num
   const n = mesh.nodes.length / 2
   return Array.from({ length: minutes + 1 }, (_, m) => evalAt(mesh, frames.subarray(m * n, (m + 1) * n), loc))
 }
-
-/** ISO 834 gas temperature [°C] at minute `min`: 20 + 345·log10(8·min + 1). */
-export const gasIso834 = (min: number) => 20 + 345 * Math.log10(8 * min + 1)
