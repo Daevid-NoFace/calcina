@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useLang, useT } from './i18n'
 import { FireActions, Materials } from './MechanicalEditor'
 import { ElementEditor } from './ElementEditor'
-import { defaultStirrups, faces, identified, rowsOf, type MechanicalFields, type Reinforcement } from './reinforcement'
+import { defaultStirrups, faces, appendRow, rowsOf, type MechanicalFields, type Reinforcement } from './reinforcement'
 import type { BuilderState } from './builder'
 
 type Props = {
@@ -14,13 +14,17 @@ type Props = {
 }
 
 export function VariantEditor({ draft, change, validate, apply, cancel }: Props) {
+  const [noFit, setNoFit] = useState(false)
   const [target, setTarget] = useState('')
   const t = useT().editor
   const es = useLang().lang === 'es'
   const m = draft.mechanical ?? {}
   const r = m.reinforcement ?? {}
   const update = (patch: MechanicalFields) => change({ ...draft, mechanical: { ...m, ...patch } })
-  const save = (reinforcement: Reinforcement) => update({ reinforcement })
+  const save = (reinforcement: Reinforcement) => {
+    setNoFit(false)
+    update({ reinforcement })
+  }
   const error = validate(draft)
   return (
     <section className="compare-edit">
@@ -49,7 +53,10 @@ export function VariantEditor({ draft, change, validate, apply, cancel }: Props)
             key={face}
             className="model-link"
             onClick={() => {
-              const next = identified({ ...r, [face]: [...(r[face] ?? []), { n: 2, diameter_mm: 12, a_mm: 40 }] })
+              const next = appendRow(m, face, candidate =>
+                !validate({ ...draft, mechanical: { ...m, reinforcement: candidate } }),
+                undefined, { n: 2, diameter_mm: 12 })
+              if (!next) return setNoFit(true)
               save(next)
             }}
           >
@@ -70,6 +77,7 @@ export function VariantEditor({ draft, change, validate, apply, cancel }: Props)
           </button>
         )}
       </div>
+      {noFit && <p role="alert" className="model-error">{t.rowNoFit}</p>}
       {target && (
         <ElementEditor
           key={target}

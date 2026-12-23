@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useLang, useT } from './i18n'
 import { fmt, isSavable, type BuilderState } from './builder'
-import { actionUnits, defaultStirrups, fieldLabel, example, faces, identified, rowsOf, type Actions, type MechanicalFields, type Reinforcement, type Row } from './reinforcement'
+import { actionUnits, defaultStirrups, fieldLabel, example, faces, appendRow, rowsOf, type Actions, type MechanicalFields, type Reinforcement, type Row } from './reinforcement'
 import { Icon } from './Icon'
 import { Inspector, useWorkspace } from './Workspace'
 import { ActionSummary, Quantity, ThermalButton } from './modeling'
@@ -156,21 +156,21 @@ export function MechanicalEditor({ state, update, selected, select, accepts, err
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
   }, [menu])
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<'example' | 'row' | null>(null)
   const save = (reinforcement: Reinforcement) => {
-    setFailed(false)
+    setFailed(null)
     update({ ...m, reinforcement })
   }
   const add = (source?: Row) => {
-    const row = source ?? { n: 3, diameter_mm: 16, a_mm: 40 }
-    const face = rows.find(x => x.id === selected)?.face ?? 'bottom'
-    const next = identified({ ...r, [face]: [...(r[face] ?? []), { n: row.n, diameter_mm: row.diameter_mm, a_mm: row.a_mm, material: row.material }] })
+    const face = active?.face ?? 'bottom'
+    const next = appendRow(m, face, accepts, source)
+    if (!next) return setFailed('row')
     save(next)
     editRows(rowsOf(next).filter(x => x.face === face).at(-1)!.id)
   }
   const load = () => {
     const next = example(state, accepts)
-    if (!next) return setFailed(true)
+    if (!next) return setFailed('example')
     save(next)
     editRows(rowsOf(next)[0].id)
   }
@@ -282,6 +282,7 @@ export function MechanicalEditor({ state, update, selected, select, accepts, err
           </>}
         </div> : <button className="model-link" onClick={() => editRows()}>{text.editRows}</button>)}
       </div>
+      {failed === 'row' && <p role="alert" className="model-error">{t.rowNoFit}</p>}
       {!active ? <div className="model-empty">
         <h3>{text.sectionEmpty}</h3>
         <p>{thermalReady ? text.empty : t.empty}</p>
@@ -289,7 +290,7 @@ export function MechanicalEditor({ state, update, selected, select, accepts, err
           <button className="lab-button lab-primary" onClick={load}><Icon name="layers" size={16} />{text.load}</button>
           {addButton}
         </div>
-        {failed && <p role="alert" className="model-error">{t.noFit}</p>}
+        {failed === 'example' && <p role="alert" className="model-error">{t.noFit}</p>}
       </div> : editing && !compact ? <>
         <div className="model-table">
           <table>
