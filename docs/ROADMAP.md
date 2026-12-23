@@ -494,7 +494,7 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
    solve, independently of thermal CSV sampling. Integration tests compare
    curves and selected traces against core results and verify byte-identical
    thermal CSV output.
-9. [x] **Mockups** (`PYRO-30`). The [interactive canvas](mockups/m3.html)
+9. [x] **Mockups** (`PYRO-30`). The [interactive canvas](https://github.com/Daevid-NoFace/calcina/blob/v0.4.2/docs/mockups/m3.html)
    compares A (integrated panels), B (workspaces) and C (three-column studio).
    Open the HTML file locally. It uses precomputed results for the
    [reinforced beam](examples/reinforced.json). Input edits are illustrative.
@@ -638,7 +638,7 @@ planning session of 2026-12-18:
     comparisons. Tests compare both interfaces with the core and check
     the compiled WASM against native hybrid beam results. Steel keeps its
     CSV and JSON formats. The editor still protects v3 files.
-13. [x] **[Mockups](design/m4-13/README.md)** (`PYRO-47`). The maintainer
+13. [x] **[Mockups](https://github.com/Daevid-NoFace/calcina/blob/v0.4.2/docs/design/m4-13/README.md)** (`PYRO-47`). The maintainer
     selected C for both workspaces. Edit reinforcement on the section and
     compare equal-scale details in a dedicated workspace. Desktop, tablet
     and phone frames cover variants, models, sweeps and partial results.
