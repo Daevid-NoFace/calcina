@@ -49,7 +49,7 @@ export function ProjectBar({ disabled, linkDisabled, saveDisabled, copied, onOpe
   return <>
     {!compact && <Language />}
     <div className="app-project" ref={menu} onKeyDown={e => { if (e.key === 'Escape' && open) close() }}>
-      <input ref={input} type="file" accept=".json,application/json" hidden onChange={e => {
+      <input ref={input} type="file" accept=".json,.zip,application/json,application/zip" hidden onChange={e => {
         const f = e.target.files?.[0]
         e.target.value = ''
         if (f) onOpen(f)

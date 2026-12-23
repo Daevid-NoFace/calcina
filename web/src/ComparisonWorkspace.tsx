@@ -1,3 +1,4 @@
+import {studyKey,type Kind,type Study,type StudyConfig} from './studies'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLang, useT } from './i18n'
 import {
@@ -21,6 +22,11 @@ import { Sweep } from './Sweep'
 import './comparison.css'
 
 type Props = {
+  b?:BuilderState
+  setB:(b:BuilderState)=>void
+  capture:(kind:Kind,study:Study)=>void
+  initialB:boolean
+  restored?:Study
   state: BuilderState
   active: boolean
   ready: boolean
@@ -172,13 +178,13 @@ function Detail({
   )
 }
 
-export function Comparison({ state, active, ready, error, inspect, compare, minute, seek }: Props) {
+export function Comparison({ initialB,b,setB,capture,restored,state, active, ready, error, inspect, compare, minute, seek }: Props) {
   const es = useLang().lang === 'es'
   const t = useT()
   const [mode, setMode] = useState<Mode>('variants')
-  const [b, setB] = useState<BuilderState>()
+
   const [draft, setDraft] = useState<BuilderState>()
-  const [useB, setUseB] = useState(false)
+  const [useB, setUseB] = useState(restored?restored.config.base==='B':initialB)
   const [warning, warn] = useState('')
   const [response, setResponse] = useState<{ key: string; pair?: Pair; error?: string }>()
   const input = useRef<HTMLInputElement>(null)
@@ -213,6 +219,11 @@ export function Comparison({ state, active, ready, error, inspect, compare, minu
   const key = json + '\n' + request
   const result = !blocked && response?.key === key ? response : undefined
   const pair = result?.pair
+  useEffect(()=>{
+    if(!active||!pair||mode==='sweep')return
+    const config:StudyConfig={base:models&&useB?'B':'A'}
+    capture(mode,{config,key:studyKey(mode,config,aJson,bJson),pair})
+  },[active,pair,mode,models,useB,aJson,bJson,capture])
   useEffect(() => {
     if (!active || blocked || !request || result) return
     let stale = false
@@ -437,7 +448,7 @@ export function Comparison({ state, active, ready, error, inspect, compare, minu
           )}
         </div>
       )}
-      <Sweep
+      <Sweep capture={capture} restored={restored} source={useB&&b?"B":"A"}
         active={active && mode === 'sweep' && !blocked}
         base={useB && b ? b : state}
         compare={compare}

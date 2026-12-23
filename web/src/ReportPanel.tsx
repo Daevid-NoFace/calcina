@@ -1,3 +1,8 @@
+import {AciReport,type AciTrace} from './AciReport'
+import type {AciCheck} from './AciPanel'
+import {ComparisonAnnex,StudySettings,Reproduction,type Session} from './ReportStudies'
+import {timeLabel} from './comparison'
+import {staleStudies} from './studies'
 import { fireName } from './projectV3'
 import { useReportPages } from './useReportPages'
 import { MechanicsAnnex } from './MechanicsAnnex'
@@ -21,6 +26,11 @@ import './report.css'
 import './reportPages.css'
 
 type Props = Settings & {
+  session:Session
+  aci?:AciCheck
+  aciTrace?:AciTrace
+  checkError?:string
+  traceFailed:boolean
   state: BuilderState
   r: SolverResult
   seek: (m: number) => void
@@ -45,7 +55,7 @@ export function ReportPanel(props: Props) {
 }
 
 function Document({
-  report, state, r, seek, bars, check, trace, incomplete, inspection, update, ui,
+  report, state, r, seek, bars, check, trace, incomplete, inspection, update, ui, aci, aciTrace, session, traceFailed, checkError,
 }: Props & { ui: Lang }) {
   const { compact, setInspectorOpen } = useWorkspace()
   const copy = useReportLabels()
@@ -69,9 +79,13 @@ function Document({
   const root = useRef<HTMLDivElement>(null)
   const unsupported = check?.isotherm500.points[minute].sagging.status === 'slab_lateral_exposure'
   const mechanics = check && !unsupported ? check : null
-  const pending = !!bars.length && (check === undefined || (!!mechanics && trace === undefined))
+  const stale=staleStudies(session.studies,session.options,state,session.b,session.conflict)
+  const longitudinal=rowsOf(reinforcement).some(x=>x.row.material?.type==='gfrp')
+  const waiting=frp?longitudinal&&!!bars.length&&!checkError&&(!aci||(!aciTrace&&!traceFailed)):!!bars.length&&(check===undefined||!!mechanics&&trace===undefined)
+  const pending=waiting||!!stale.length
+  const aciProps=aci?{data:aci,report,bars,trace:aciTrace,slab}:null
   const { source, sheets, count } = useReportPages(d.notice, pending)
-  const available = annexes.filter(a => a === 'A' || a === 'B' || (a === 'C' ? check : mechanics))
+  const available = annexes.filter(a => a === 'A' || a === 'B' || aci || (a === 'C' ? check : mechanics))
   const sections = [
     'summary' as const,
     ...(mechanics || identity?.notes ? ['history' as const] : []),
@@ -136,7 +150,8 @@ function Document({
         : f.status === 'survived'
           ? '> ' + f.through_min + ' min'
           : labels.unknown + ' ' + labels.from + ' ' + f.first_unknown_min + ' min'
-  const problem = incomplete
+  const problem = aci ? checkError || (traceFailed?labels.error:null) : frp&&!longitudinal ?
+    (lang==='es'?'Los estribos GFRP requieren una fila longitudinal GFRP.':'GFRP stirrups require a longitudinal GFRP row.') : checkError || (incomplete
     ? t.editor.incomplete
     : inspection && !inspection.ok
       ? translateError(
@@ -146,15 +161,14 @@ function Document({
           state.template,
         ).message
       : !bars.length
-        ? frp ? (lang === 'es' ? 'GFRP · Informe térmico. Consulta la comprobación mecánica en Resistencia.' :
-          'GFRP · Thermal report. See Resistance for mechanical checks.') : labels.noBars
+        ? labels.noBars
         : unsupported
           ? labels.unsupported
           : check === null
             ? labels.error
             : !check
               ? labels.calculating
-              : null
+              : null)
   const worked = selected && report.methods.includes(selected.method)
     ? selected
     : rows.find(row => report.methods.includes(row.method))
@@ -169,7 +183,11 @@ function Document({
   }
 
   const first = governingCheck(rows.flatMap(row => row.comparison ?? []))
-  const metrics: { label: string; value: string; primary?: boolean; failed?: boolean }[] = flex || shear ? [
+  const metrics: { label: string; value: string; primary?: boolean; failed?: boolean }[] = aci ? [
+    {label:lang==='es'?'Primer fallo':'First failure',value:timeLabel(aci.times.first,lang==='es')},
+    {label:copy.bending,value:timeLabel(aci.times.flexure,lang==='es')},
+    {label:d.failV,value:aci.shear?timeLabel(aci.times.shear,lang==='es'):d.unavailable},
+  ] : flex || shear ? [
     { label: d.failV, value: failure(shear?.failure), primary: first.global === 'shear',
       failed: shear?.failure.status === 'failed' && shear.failure.minute <= minute },
     { label: copy.bending, value: failure(flex?.failure), primary: first.global === 'isotherm500',
@@ -183,14 +201,15 @@ function Document({
   const faces = r.exposure.filter(code => code === 0).length
   const face = faces === 1 ? t.shell.face : t.shell.faces
   const exposed = faces === 1 ? t.shell.exposedOne : t.shell.exposed
-  const thermalOnly = !bars.length
+  const thermalOnly = !bars.length && !aci
   const name = identity?.element || identity?.project || d.title
   const runningTitle = name.length > 64 ? Array.from(name).slice(0, 60).join('') + '…' : name
   return (
     <div className={preview ? 'review preview' : 'review'} lang={lang} ref={root} tabIndex={-1}
       role="region" aria-label={d.summary}>
       <DocumentLanguage lang={ui}>
-        <ReportControls {...{ report, update, available, sections, active, count, preview, changeView, detail, setDetail }}
+        <ReportControls frp={frp} extra={<StudySettings session={session} frames={r.frames} check={aci??check??null}
+          disabled={pending||!!checkError||incomplete||!inspection?.ok}/>} hasG={!!session.options.include.length} {...{ report, update, available, sections, active, count, preview, changeView, detail, setDetail }}
           inspection={{ rows, selected, select, trace, r, bars, minute, governing, jump: go }} />
         {preview && !!count && <PageButtons {...{ page, count }} go={i =>
           sheets.current?.children[i]?.scrollIntoView({ block: 'start' })} />}
@@ -202,14 +221,14 @@ function Document({
               <span><img src={import.meta.env.BASE_URL + 'calcina-logo-light.svg'} alt="Calcina" /></span>
               <span>
                 <span className="report-title">{d.title}</span>
-                <span className="report-running-title">{runningTitle}</span>　/　EN 1992-1-2:2004　/　{minute} min
+                <span className="report-running-title">{runningTitle}</span>　/　{aci?"ACI 440.11-22":"EN 1992-1-2:2004"}　/　{minute} min
               </span>
             </div>
             <div className="folio">
               {d.summary}　/　{minute} min
             </div>
             <h1>
-              {mechanics ? d.resistance : t.editor.thermal}
+              {mechanics || aci ? d.resistance : t.editor.thermal}
               {identity?.element && <> · <span data-cover-field={d.element}>{identity.element}</span></>}
             </h1>
             <p className="report-description">
@@ -224,12 +243,12 @@ function Document({
               {identity?.author && <><span data-cover-field={d.author}>{identity.author}</span> · </>}
               {date.toLocaleDateString(lang)} · Calcina v{__APP_VERSION__}
             </p>
-            {mechanics && (
+            {(mechanics || aci) && (
               <p className="report-reinforcement" data-cover-field={t.editor.reinforcement}>
                 {rowsOf(reinforcement)
                   .map(
                     ({ face, row }) =>
-                      t.editor[face] + ' ' + row.n + 'Ø' + row.diameter_mm + ' (a = ' + row.a_mm + ' mm)',
+                      t.editor[face] + (row.material?.type==='gfrp'?' GFRP ':' ') + row.n + 'Ø' + row.diameter_mm + ' (a = ' + row.a_mm + ' mm)',
                   )
                   .join(' · ')}
                 {stirrups &&
@@ -255,6 +274,9 @@ function Document({
                 </div>
               ))}
             </dl>
+            {aciProps&&<AciReport {...aciProps} part="summary"/>}
+            {!sections.includes('B')&&<Reproduction session={session}/>}
+            {!!stale.length&&<p role="alert" className="notice">{lang==='es'?'Comparaciones desactualizadas. Recalcula o excluye los apartados del anexo G.':'Outdated comparisons. Recalculate or exclude Annex G sections.'}</p>}
             {thermalOnly && <p>{copy.notChecked}</p>}
             {problem && (
               <p role="status" className="notice">
@@ -420,6 +442,8 @@ function Document({
                   {a} · {minute} min
                 </div>
                 <h2>{d[a]}</h2>
+                {a==='B'&&<Reproduction session={session}/>}
+                {aciProps&&a!=='A'&&a!=='B'&&<AciReport {...aciProps} part={a}/>}
                 {a === 'A' && <ThermalAnnex {...{ r, report, bars, tracking, seek, fmt }} />}
                 {a === 'B' && <ValidationAnnex fire={r.metadata.fire} fmt={fmt} />}
                 {(a === 'D' || a === 'E') && mechanics && (
@@ -444,6 +468,7 @@ function Document({
                 )}
               </section>
             ))}
+          {!stale.length&&!!session.options.include.length&&<ComparisonAnnex session={session} minute={minute}/>}
         </article>
         <div className="report-pages" ref={sheets} />
         {preview && !count && <p role="status">{d.preparing}</p>}

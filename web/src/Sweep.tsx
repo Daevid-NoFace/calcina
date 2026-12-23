@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import {studyKey,type Kind,type Study} from './studies'
+import { useEffect, useRef, useState } from 'react'
 import { useLang, useT } from './i18n'
 import { solverProject, type BuilderState } from './builder'
 import { rowsOf } from './reinforcement'
@@ -14,17 +15,17 @@ import {
   type Target,
 } from './comparison'
 
-type Props = { base: BuilderState; compare: Compare; replace: (b: BuilderState) => void; active: boolean }
+type Props = { capture:(kind:Kind,study:Study)=>void; restored?:Study; source:'A'|'B'; base: BuilderState; compare: Compare; replace: (b: BuilderState) => void; active: boolean }
 const units = { a_mm: 'mm', diameter_mm: 'mm', n: '', f_fu_mpa: 'MPa', f_ck_mpa: 'MPa' }
 
-export function Sweep({ base, compare, replace, active }: Props) {
+export function Sweep({ capture,restored,source,base, compare, replace, active }: Props) {
   const es = useLang().lang === 'es'
   const t = useT().editor
-  const [parameter, setParameter] = useState<Parameter>('a_mm')
-  const [rowId, setRow] = useState('')
-  const [interval, setInterval] = useState(true)
-  const [input, setInput] = useState('20 80 5')
-  const [samples, setSamples] = useState<Sample[]>([])
+  const [parameter, setParameter] = useState<Parameter>(restored?.config.target?.parameter??'a_mm')
+  const [rowId, setRow] = useState(()=>rowsOf(base.mechanical?.reinforcement).find(x=>x.face===restored?.config.target?.face&&x.i===restored?.config.target?.row)?.id??'')
+  const [interval, setInterval] = useState(!restored)
+  const [input, setInput] = useState(restored?.config.values?.join(' ')??'20 80 5')
+  const [samples, setSamples] = useState<Sample[]>(restored?.samples??[])
   const [running, run] = useState(false)
   const [error, setError] = useState('')
   const [index, select] = useState(0)
@@ -35,7 +36,7 @@ export function Sweep({ base, compare, replace, active }: Props) {
   const target: Target = parameter === 'f_ck_mpa' ? { parameter } : { parameter, face: row?.face, row: row?.i }
   const values = sweepValues(input, interval)
   const json = solverProject(base)
-  const key = JSON.stringify([json, target, values])
+  const key = JSON.stringify([source,json, target, values])
   const [last, setLast] = useState(key)
   if (key !== last) {
     setLast(key)
@@ -68,6 +69,14 @@ export function Sweep({ base, compare, replace, active }: Props) {
       cancelled = true
     }
   }, [active, running, done, compare, json, request, key, last, count, values.length])
+  const published = useRef(restored?.samples)
+  const settings = JSON.stringify({base:source,target,values,count})
+  useEffect(()=>{
+    if(!active||!count||key!==last||published.current===samples)return
+    published.current=samples
+    const config: Study['config'] = JSON.parse(settings)
+    capture('sweep',{config,key:studyKey('sweep',config,json,json),samples})
+  },[active,count,key,last,json,capture,samples,settings])
   const selected = samples[index]
   const failures = samples.map((s) => s.times?.first)
   const invalid = samples.filter((s) => s.error).length

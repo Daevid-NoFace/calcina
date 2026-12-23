@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeAll, expect, it } from 'vitest'
+import { AciReport } from './AciReport'
+import { readReport } from './report'
 import { AciPanel } from './AciPanel'
 import { ElementEditor } from './ElementEditor'
 import { DocumentLanguage } from './i18n'
@@ -43,6 +45,18 @@ it.each(['es', 'en'] as const)('shows independent anchorage and partial shear re
     const html = renderToStaticMarkup(<DocumentLanguage lang={lang}>
       <AciPanel {...controls} imported unsupported={false} data={data} />
     </DocumentLanguage>)
+    const report = readReport({ minute: 43 }, 60, lang)
+    const trace = JSON.parse(sim.trace(json, 43))
+    const paper = renderToStaticMarkup(<DocumentLanguage lang={lang}>
+      {['summary', 'C', 'E', 'F'].map(part =>
+        <AciReport key={part} part={part} data={data} report={report} bars={[]} trace={trace} slab={false} />)}
+    </DocumentLanguage>)
+    expect(paper).toContain('23.86 min')
+    expect(paper).toContain('1/61')
+    expect(paper).toContain('0/61')
+    expect(paper).toContain(lang === 'es' ? 'Tg alcanzada' : 'Tg reached')
+    expect(paper).toContain('ΣF')
+    expect(paper).toContain('f_fb')
     expect(html).toContain('23.86 min')
     expect(html).toContain(lang === 'es' ? 'Indeterminado' : 'Indeterminate')
     expect(html).toContain('f_fb')

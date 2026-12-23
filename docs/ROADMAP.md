@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M4.16 (`PYRO-50`), GFRP checks and comparison annex in the web report.
+**Current step:** M4.17 (`PYRO-51`), release v0.4.0.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -649,7 +649,9 @@ planning session of 2026-12-18:
     Compare compatible projects or Bisby and Saafi on one thermal history.
     Resume parameter sweeps, promote a sample to B and export v3 projects,
     CSV tables and PNG or SVG plots.
-16. [ ] **Web: report** (`PYRO-50`). GFRP trace, T_g check, comparison annex.
+16. [x] **[Web: report](../README.md#reproducible-reports)** (`PYRO-50`).
+    GFRP trace, anchorage temperature warnings and optional comparison annex.
+    Restore reproducibility archives and compare recalculated results.
 17. [ ] **Release v0.4.0** (`PYRO-51`).
 
 ## Later milestones

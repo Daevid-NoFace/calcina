@@ -71,7 +71,7 @@ faces. The other traces follow the section centre and an upper corner bar.
 
 Review critical warnings, resistance histories and the reduced section.
 The report retains valid thermal results if the reinforcement layout blocks
-mechanical checks. Select any of six annexes, preview numbered A4 pages and
+mechanical checks. Select up to seven annexes, preview numbered A4 pages and
 use **Print / PDF** to save a copy.
 
 ![English executive summary with bending class, failure times and the shear warning](docs/screenshots/report.png)
@@ -204,7 +204,7 @@ duration in minutes. Edge exposures are optional. The CLI and WASM read all
 three versions. The web editor opens all three versions and saves v3. Select a row or
 stirrup to edit its material. The editor displays modulus in GPa and stores
 MPa. In Resistance, imported anchorage fields stay in the current session
-and clear on thermal changes. GFRP reports currently cover thermal results only.
+and clear on thermal changes. A reproducibility ZIP preserves these fields across sessions.
 
 | Version | Fire | Reinforcement |
 | --- | --- | --- |
@@ -291,6 +291,34 @@ Annexes A–E default on. Annex F defaults off with all methods selected.
 Up to six pins share the map's order, increasing label numbers and unique
 colour slots (0–5). Bar rows and indices start at zero on each face.
 Older readers that reject unknown fields cannot read files containing `report`.
+
+### Reproducible reports
+
+The report uses EC2 for steel and ACI for longitudinal GFRP or hybrid layouts.
+Annex C lists observed anchorage temperatures and gaps at each end. Reaching
+Tg is a thermal warning independent of mechanical failure. Annex F shows the
+solver trace, bar forces, convergence and equilibrium at the selected minute.
+
+In **Report → Configure**, select completed comparisons for Annex G. Variants,
+Bisby versus Saafi and sweeps can be included independently. An incomplete
+sweep needs confirmation. Its plot covers the evaluated samples and its
+table highlights endpoints, extrema, changes of mode and invalid cases.
+Select the full table to include all evaluated samples. Page estimates assume
+26 rows per page. Recalculate or deselect stale studies before printing or exporting.
+
+**Reproducibility → Export ZIP** saves v3 projects A and optional B, imported
+end fields, selected study settings, report options, solver outputs and app
+version. Export omits report identities and notes by default. Review the
+contents before sharing. Plain project JSON does not contain Annex G or
+reproduction settings.
+
+Open the ZIP with the project picker. Calcina accepts stored archives up to
+256 MiB, checks SHA-256 digests and prompts before recalculation if the app
+version differs. Digests detect corruption and do not authenticate the author.
+A separate worker recalculates before replacing the open project. The report
+shows differences at import, including the largest nodal temperature deviation.
+Absolute tolerances default to 0.1 °C, 0.01 kN·m, 0.01 kN and 0.01 min.
+Modes and statuses must match exactly.
 
 ### Mechanical results
 

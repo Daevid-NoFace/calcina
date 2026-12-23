@@ -1,3 +1,4 @@
+import type { AciTrace } from './AciReport'
 import type { AciCheck } from './AciPanel'
 import type { Trace } from './reportData'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -13,7 +14,7 @@ const DEBOUNCE_MS = 300
  */
 export function useSolver(input: string | null, requested: string | null, minute: number | null = null, fields?: string) {
   type TraceKey = { json: string; minute: number }
-  const [detail, setDetail] = useState<(TraceKey & { data: Trace | null }) | null>(null)
+  const [detail, setDetail] = useState<(TraceKey & { data: Trace | AciTrace | null }) | null>(null)
   const requestTrace = useRef<(key: TraceKey) => void>(() => {})
   const requestCheck = useRef<(json: string, fields?: string) => void>(() => {})
   const [checked, setChecked] = useState<{ json: string; fields?: string; data: Check | AciCheck | null; error?: string } | null>(null)
@@ -140,11 +141,13 @@ export function useSolver(input: string | null, requested: string | null, minute
   const data = response?.data
   const aci = data && 'flexure' in data ? data : undefined
   const check = data && 'flexure' in data ? undefined : data
-  const trace = detail?.json === current && detail?.minute === minute ? detail?.data : undefined
+  const rawTrace = detail?.json === current && detail?.minute === minute ? detail?.data : undefined
+  const trace = rawTrace && 'aci' in rawTrace ? undefined : rawTrace
+  const aciTrace = rawTrace && 'aci' in rawTrace ? rawTrace : undefined
   useEffect(() => {
-    if (!current || !check || minute === null || trace !== undefined) return
+    if (!current || (!check && !aci) || minute === null || rawTrace !== undefined) return
     const id = setTimeout(() => requestTrace.current({ json: current, minute }), 70)
     return () => clearTimeout(id)
-  }, [current, check, minute, trace])
-  return { result, computing, error, check, trace, aci, compare, checkError: response?.error }
+  }, [current, check, aci, minute, rawTrace])
+  return { result, computing, error, check, trace, aci, aciTrace, traceFailed:rawTrace===null, compare, checkError: response?.error }
 }

@@ -11,6 +11,9 @@ import type { ComponentProps } from 'react'
 type Section = Report['annexes'][number] | 'summary' | 'history'
 
 type Controls = Settings & {
+  extra: React.ReactNode
+  hasG:boolean
+  frp:boolean
   available: Report['annexes']
   sections: Section[]
   active: string
@@ -23,7 +26,7 @@ type Controls = Settings & {
 }
 
 export function ReportControls({
-  report, update, available, sections, active, count, preview, changeView, detail, setDetail, inspection,
+  extra,hasG,frp,report, update, available, sections, active, count, preview, changeView, detail, setDetail, inspection,
 }: Controls) {
   const t = useT()
   const { lang } = useLang()
@@ -46,7 +49,8 @@ export function ReportControls({
           {id.length === 1 ? <span>{id}</span> : <Icon name={id === 'summary' ? 'report' : 'resistance'} size={15} />}
           {id === 'history' && !inspection.selected ? d.notes : d[id]}
         </button>)}
-        <button className="review-back" onClick={() => navigate('resistance')}><Icon name="back" size={16} />{labels.back}</button>
+        {hasG&&<button aria-current={active==='G'?'location':undefined} onClick={()=>{setNavOpen(false);inspection.jump('G')}}><span>G</span>{t.editor.comparison}</button>}
+        <button className="review-back"  onClick={() => navigate('resistance')}><Icon name="back" size={16} />{labels.back}</button>
       </nav>
     </SidebarSlot>
     <ToolbarSlot>
@@ -63,14 +67,15 @@ export function ReportControls({
       <div className="report-inspector">
         <header>
           <h2>{detail ? title : labels.configure}</h2>
-          <button title={toggle} aria-label={toggle} onClick={() => setDetail(!detail)}>
+          {!frp&&<button title={toggle} aria-label={toggle} onClick={() => setDetail(!detail)}>
             {detail ? <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               strokeWidth="1.7" strokeLinecap="round"><path d="M3 5h18M3 12h18M3 19h18M15 2v6M8 9v6M15 16v6" /></svg>
               : <Icon name="overview" />}
-          </button>
+          </button>}
         </header>
-        {detail ? <ReportInspector {...inspection} fmt={fmt} annexes={sections} />
-          : <ReportSettings {...{ report, update, available }} />}
+        {detail && !frp ? <ReportInspector {...inspection} fmt={fmt} annexes={sections} />
+          : <ReportSettings {...{ report, update, available, frp }} />}
+        {extra}
         <footer>
           <div aria-live="polite">
             <span>{count ? labels.pages(count) + ' · A4' : d.preparing}</span>
