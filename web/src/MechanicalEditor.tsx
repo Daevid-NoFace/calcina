@@ -221,7 +221,7 @@ export function MechanicalEditor({ state, update, selected, select, accepts, err
     <ThermalButton short={!!problem} disabled={!thermalReady} />
   </footer>
   const actions = active && <>
-    <button className={compact ? '' : 'icon-button'} title={t.duplicate} aria-label={t.duplicate}
+    <button className={compact ? '' : 'icon-button'} disabled={!thermalReady} title={t.duplicate} aria-label={t.duplicate}
       onClick={() => { add(active.row); setMenu(false) }}><Icon name="copy" size={16} />{compact && t.duplicate}</button>
     <button className={compact ? 'model-error' : 'icon-button model-error'} title={t.remove} aria-label={t.remove}
       onClick={() => {
@@ -229,7 +229,7 @@ export function MechanicalEditor({ state, update, selected, select, accepts, err
         setMenu(false)
       }}><Icon name="trash" size={16} />{compact && t.remove}</button>
   </>
-  const addButton = <button aria-label={t.add} className={compact && !!active ? 'icon-button' : 'lab-button'} onClick={() => add()}>
+  const addButton = <button disabled={!thermalReady} aria-label={t.add} className={compact && !!active ? 'icon-button' : 'lab-button'} onClick={() => add()}>
     <Icon name="plus" size={16} />{(!compact || !active) && t.add}
   </button>
   const materialButton = (id: string, name: string, frp: boolean) =>
@@ -287,7 +287,7 @@ export function MechanicalEditor({ state, update, selected, select, accepts, err
         <h3>{text.sectionEmpty}</h3>
         <p>{thermalReady ? text.empty : t.empty}</p>
         <div className="model-buttons">
-          <button className="lab-button lab-primary" onClick={load}><Icon name="layers" size={16} />{text.load}</button>
+          <button className="lab-button lab-primary" disabled={!thermalReady} onClick={load}><Icon name="layers" size={16} />{text.load}</button>
           {addButton}
         </div>
         {failed === 'example' && <p role="alert" className="model-error">{t.noFit}</p>}
