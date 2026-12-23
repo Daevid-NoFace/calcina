@@ -1,0 +1,55 @@
+name: Discrepant result
+description: Calcina disagrees with a published source or another program.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share links include the section and mechanical inputs but omit the project identification fields.
+        The project JSON keeps those fields in plain text, so review it before pasting.
+        Do not attach pages of copyrighted standards. Cite the clause, table or figure instead.
+  - type: textarea
+    id: project
+    attributes:
+      label: Project
+      description: Share link from "Copy link", or the project JSON.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Calcina version
+      description: For example 0.4.2. It is printed in the report footer.
+    validations:
+      required: true
+  - type: input
+    id: quantity
+    attributes:
+      label: Minute and quantity compared
+      description: For example, shear resistance at minute 105.
+    validations:
+      required: true
+  - type: input
+    id: calcina-value
+    attributes:
+      label: Calcina value
+      description: Include the unit.
+    validations:
+      required: true
+  - type: input
+    id: expected-value
+    attributes:
+      label: Expected value
+      description: Include the unit.
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: Public source of the expected value
+      description: Standard clause, paper, or program and version.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes

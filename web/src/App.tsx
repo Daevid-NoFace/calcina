@@ -13,6 +13,7 @@ import { LangProvider, useLang, useT } from './i18n'
 import { MapPanel } from './MapPanel'
 import { buildProject, solverProject, failedInspection, fmt, initialState, openProject, isSavable, prettyProject, readInspection, resetIfEdgeCountChanged, thermalProject, translateError, type BuilderState, type Inspected, type OpenResult } from './builder'
 import { dropOutside, followBars } from './pins'
+import { exampleProject } from './example'
 import { readReport } from './report'
 import { ProjectBar } from './ProjectBar'
 import { MAX_BYTES, decodeProject, encodeProject, fieldLimit } from './share'
@@ -59,7 +60,12 @@ function Lab() {
   const [meshOn, setMeshOn] = useState(false)
   const [last, setLast] = useState<Inspected | null>(null)
   const json = useMemo(() => solverProject(state), [state])
-  const [workspace, setWorkspace] = useState<Area>('model')
+  // A visit without a project link lands on the worked example's view, not on the empty model.
+  const [workspace, setWorkspace] = useState<Area>(() => location.hash.startsWith('#p=') ? 'model' : 'resistance')
+  // True while the worked example is open and untouched.
+  const [example, setExample] = useState(false)
+  // True until the first link read, edit or opened project: only then may the example load.
+  const firstVisit = useRef(true)
   const reporting = workspace === 'report'
   const resistance = workspace === 'resistance'
   const [tab, setTab] = useState<ModelTab>('section')
@@ -107,6 +113,8 @@ function Lab() {
   // A rejected `#p=` link stays in the address bar until the user changes the builder.
   const [held, setHeld] = useState(false)
   const edit = (s: BuilderState) => {
+    firstVisit.current = false
+    setExample(false)
     stopRestore()
     notify('')
     setHeld(false)
@@ -116,6 +124,8 @@ function Lab() {
   const apply = (r: OpenResult) => {
     if (r.ok) {
       const next = r.state
+      firstVisit.current = false
+      setExample(false)
       setReady(true)
       setState({ ...next, report: next.report ?? readReport({}, Number(next.duration), lang) })
       setOpened(n => n + 1)
@@ -143,6 +153,15 @@ function Lab() {
     if (!result.ok) setHeld(true)
   })
 
+  const openExample = useEffectEvent(() => {
+    if (!inspect || !firstVisit.current) return
+    const result = openProject(exampleProject(), inspect, lang)
+    apply(result)
+    if (!result.ok) return
+    setWorkspace('resistance')
+    setExample(true)
+  })
+
   // Link in the address bar: at load and whenever the user pastes another one.
   useEffect(() => {
     if (!inspect) return
@@ -150,6 +169,7 @@ function Lab() {
       const m = /^#p=(.*)$/.exec(location.hash)
       const mine = stopRestore()
       if (m) {
+        firstVisit.current = false
         let text: string | null = null
         try {
           text = await decodeProject(m[1])
@@ -162,7 +182,7 @@ function Lab() {
           setMsg({ kind: 'linkBad' })
           setHeld(true)
         }
-      }
+      } else openExample()
       setReady(true)
     }
     void read()
@@ -172,6 +192,7 @@ function Lab() {
   }, [inspect, stopRestore])
 
   // Live link: while the state is valid the hash follows it (replaceState: no history entries).
+  // The untouched example keeps the address clean, so a reload shows it again.
   const filled = complete(state.mechanical)
   const checked = useMemo(() => {
     if (!inspect || !insp?.ok || json === thermalJson) return insp
@@ -213,7 +234,7 @@ function Lab() {
   }
   const fileJson = buildProject(state)
   useEffect(() => {
-    if (!ready || !valid || held) return
+    if (!ready || !valid || held || example) return
     let live = true
     const id = setTimeout(() => {
       encodeProject(fileJson).then((p) => live && history.replaceState(null, '', `#p=${p}`), () => {})
@@ -222,7 +243,7 @@ function Lab() {
       live = false
       clearTimeout(id)
     }
-  }, [ready, valid, held, fileJson])
+  }, [ready, valid, held, example, fileJson])
 
   useEffect(() => {
     if (!copied) return
@@ -335,8 +356,12 @@ function Lab() {
           <progress value={restoring.done} max={restoring.total} aria-label={lang==='es'?'Progreso de la verificación':'Verification progress'} />
         </>}
         <button className="lab-button" onClick={stopRestore}>{lang==='es'?'Cancelar':'Cancel'}</button>
-      </div> : (bundleMessage||message) && <div role="alert" className="app-alert">{bundleMessage||message}
+      </div> : bundleMessage||message ? <div role="alert" className="app-alert">{bundleMessage||message}
         <button aria-label={p.dismiss} onClick={() => {notify('');setMsg(null)}}><Icon name="close" /></button>
+      </div> : example && <div className="app-alert app-restore">
+        <span role="status">{p.example}</span>
+        <button className="lab-button" onClick={() => apply({ ok: true, state: initialState })}>{p.startBlank}</button>
+        <button aria-label={p.dismiss} onClick={() => setExample(false)}><Icon name="close" /></button>
       </div>}>
       <div hidden={workspace !== 'model'} className="model-work" key={'model' + opened}>
         <SectionPanel drawing={drawing} openElement={openElement} draft={draft} bars={bars} selected={selected?.id} select={id => { select(id); setTab('reinforcement') }}

@@ -369,6 +369,8 @@ export const es = {
       copyFailed: 'No se pudo copiar el enlace: cópialo de la barra de direcciones.',
       linkInvalid: 'Corrige la sección antes de copiar el enlace.',
       dismiss: 'Cerrar aviso',
+      example: 'Ejemplo resuelto: viga de 300 × 500 mm con fuego ISO 834 por tres caras.',
+      startBlank: 'Empezar de cero',
     },
     errors: {
       json: 'El proyecto no es un JSON válido ({message}).',

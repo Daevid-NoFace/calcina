@@ -494,7 +494,7 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
    solve, independently of thermal CSV sampling. Integration tests compare
    curves and selected traces against core results and verify byte-identical
    thermal CSV output.
-9. [x] **Mockups** (`PYRO-30`). The [interactive canvas](mockups/m3.html)
+9. [x] **Mockups** (`PYRO-30`). The [interactive canvas](https://github.com/Daevid-NoFace/calcina/blob/v0.4.2/docs/mockups/m3.html)
    compares A (integrated panels), B (workspaces) and C (three-column studio).
    Open the HTML file locally. It uses precomputed results for the
    [reinforced beam](examples/reinforced.json). Input edits are illustrative.
@@ -633,23 +633,23 @@ planning session of 2026-12-18:
     (`PYRO-45`). A/B curves, signed differences and Bisby vs Saafi reuse
     one thermal history. All five mechanical sweeps match standalone
     flexure and shear times on the 61-frame ASTM E119 hybrid example.
-12. [x] **[WASM and CLI](../README.md#mechanical-results)** (`PYRO-46`).
+12. [x] **[WASM and CLI](reference.md#mechanical-results)** (`PYRO-46`).
     Shared JSON exposes GFRP checks, independent end fields, traces and
     comparisons. Tests compare both interfaces with the core and check
     the compiled WASM against native hybrid beam results. Steel keeps its
     CSV and JSON formats. The editor still protects v3 files.
-13. [x] **[Mockups](design/m4-13/README.md)** (`PYRO-47`). The maintainer
+13. [x] **[Mockups](https://github.com/Daevid-NoFace/calcina/blob/v0.4.2/docs/design/m4-13/README.md)** (`PYRO-47`). The maintainer
     selected C for both workspaces. Edit reinforcement on the section and
     compare equal-scale details in a dedicated workspace. Desktop, tablet
     and phone frames cover variants, models, sweeps and partial results.
 14. [x] **Web: FRP reinforcement editor** (`PYRO-48`). Edit materials by row
     and stirrup, save v3 projects and inspect partial ACI results. Imported
     anchorage histories stay in the session and clear on thermal changes.
-15. [x] **[Web: comparison workspace](../README.md#mechanical-comparisons)** (`PYRO-49`).
+15. [x] **[Web: comparison workspace](reference.md#mechanical-comparisons)** (`PYRO-49`).
     Compare compatible projects or Bisby and Saafi on one thermal history.
     Resume parameter sweeps, promote a sample to B and export v3 projects,
     CSV tables and PNG or SVG plots.
-16. [x] **[Web: report](../README.md#reproducible-reports)** (`PYRO-50`).
+16. [x] **[Web: report](reference.md#reproducible-reports)** (`PYRO-50`).
     GFRP trace, anchorage temperature warnings and optional comparison annex.
     Restore reproducibility archives and compare recalculated results.
 17. [x] **[Release v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0)** (`PYRO-51`).
@@ -665,4 +665,7 @@ planning session of 2026-12-18:
   v1 scope but not assigned to a milestone yet
 - When to add the general θ-method beyond default backward Euler
 - Published T/I temperature benchmark (Wickström 2016, EN 1992-1-2:2023): see `docs/validation/tee_search.md`
-- EUIPO/USPTO check for "Calcina" (web search found no clash; registers not yet queried)
+- Trademark check for "Calcina": no identical mark at EUIPO, USPTO or among OEPM
+  national marks (2026-12-23). The closest is EUTM 018457668 CALCINI, class 9,
+  for computer hardware. Pending: TMview for other national offices,
+  international marks and similar names at USPTO

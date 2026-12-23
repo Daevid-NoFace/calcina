@@ -371,6 +371,8 @@ export const en: typeof es = {
       copyFailed: 'Could not copy the link: copy it from the address bar.',
       linkInvalid: 'Fix the section before copying the link.',
       dismiss: 'Dismiss',
+      example: 'Worked example: 300 × 500 mm beam, ISO 834 fire on three sides.',
+      startBlank: 'Start from scratch',
     },
     errors: {
       json: 'The project is not valid JSON ({message}).',
