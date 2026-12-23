@@ -10,6 +10,8 @@ All notable changes to this project are documented here, following
 - The report flags a restored ZIP whose reproduction tolerances differ from the
   defaults.
 - Restoring a ZIP shows its progress and can be cancelled.
+- The published web app has a Content Security Policy. It blocks injected scripts
+  and connections to other sites.
 
 ### Changed
 
