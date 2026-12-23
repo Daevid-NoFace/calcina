@@ -61,6 +61,7 @@ function Document({
   const tracking = useTracking(r, report, bars, slab)
   const reinforcement = state.mechanical?.reinforcement
   const stirrups = reinforcement?.stirrups
+  const frp = stirrups?.material?.type === 'gfrp' || rowsOf(reinforcement).some(x => x.row.material?.type === 'gfrp')
   const governing = check?.shear.points[minute].governing
   const [date] = useState(() => new Date())
   const [selection, select] = useState('')
@@ -145,7 +146,8 @@ function Document({
           state.template,
         ).message
       : !bars.length
-        ? labels.noBars
+        ? frp ? (lang === 'es' ? 'GFRP · Informe térmico. Consulta la comprobación mecánica en Resistencia.' :
+          'GFRP · Thermal report. See Resistance for mechanical checks.') : labels.noBars
         : unsupported
           ? labels.unsupported
           : check === null

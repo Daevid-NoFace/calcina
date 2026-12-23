@@ -72,11 +72,13 @@ it('reuses one thermal solve across mechanical edits and invalidates thermal cha
   last.free()
 })
 
-it('checks v3 on the retained WASM mesh and protects hybrid inputs in the steel editor', () => {
+it('checks v3 on the retained WASM mesh and preserves hybrid inputs in the editor', () => {
   const project = JSON.parse(readFileSync(new URL('../../docs/examples/hybrid-astm.json', import.meta.url), 'utf8'))
   project.actions = { m_ed_fi_knm: 150, v_ed_fi_kn: 75 }
   const input = JSON.stringify(project)
-  expect(openProject(input, inspect)).toEqual({ ok: false, code: 'unsupported_gfrp', params: {} })
+  const opened = openProject(input, inspect)
+  expect(opened.ok && isSavable(opened.state)).toBe(true)
+  expect(opened.ok && JSON.parse(prettyProject(opened.state))).toEqual(project)
   const mesh = inspect(input, true)
   const sim = simulate(input)
   try {

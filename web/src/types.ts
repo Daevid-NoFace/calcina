@@ -8,7 +8,7 @@ export interface SolverRequest {
 }
 
 export type MechanicalRequest = Omit<SolverRequest, 'kind'> & (
-  | { kind: 'check' }
+  | { kind: 'check'; fields?: string }
   | { kind: 'trace', minute: number }
 )
 
@@ -16,6 +16,7 @@ export type MechanicalResponse = SolverErr | {
   id: number
   ok: true
   kind: MechanicalRequest['kind']
+  fieldError?: string
   json: string
 }
 

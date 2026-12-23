@@ -1,4 +1,4 @@
-import { projectV3, type FireCurve, type Layout } from './projectV3'
+import { projectV3, type FireCurve } from './projectV3'
 import { complete, identified, type MechanicalFields } from './reinforcement'
 import { readReport, writeReport, type Report, type ReportFile } from './report'
 import type { Lang } from './i18n'
@@ -133,7 +133,7 @@ const SCHEMA_CODES = ['json', 'unsupported_version', 'exposure_count', 'invalid_
 
 export type OpenResult = { ok: true; state: BuilderState } | { ok: false; code: string; params: Record<string, unknown> }
 
-/** The Rust reader validates the schema. Keep GFRP files protected until the mechanical views support ACI. */
+/** The Rust reader validates the schema. Keep the original fire and material properties. */
 export function openProject(text: string, inspect: (json: string, withMesh: boolean) => RawInspection, language?: Lang): OpenResult {
   let i: Inspected
   try {
@@ -143,10 +143,6 @@ export function openProject(text: string, inspect: (json: string, withMesh: bool
   }
   if (SCHEMA_CODES.includes(i.code)) return { ok: false, code: i.code, params: i.params }
   try {
-    const { version, reinforcement: r } = JSON.parse(text) as { version: number; reinforcement?: Layout }
-    const elements = [...(r?.bottom ?? []), ...(r?.top ?? []), r?.stirrups]
-    if (elements.some(e => e?.material?.type === 'gfrp')) return { ok: false, code: 'unsupported_gfrp', params: {} }
-    if (version > 3) return { ok: false, code: 'unsupported_version', params: { version } }
     return { ok: true, state: projectToState(text, language) }
   } catch {
     return { ok: false, code: 'internal', params: {} }

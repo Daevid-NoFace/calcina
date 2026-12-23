@@ -1,4 +1,4 @@
-import type { Row, Stirrups } from './reinforcement'
+import type { Reinforcement } from './reinforcement'
 
 export type FireCurve = 'iso834' | 'astm_e119'
 export const fireName: Record<FireCurve, string> = { iso834: 'ISO 834', astm_e119: 'ASTM E119' }
@@ -14,21 +14,14 @@ export type Gfrp = {
   t_g_c?: number
 }
 export type Material = { type: 'steel' } | Gfrp
-type Element = { material?: Material }
-export type Layout = {
-  bottom?: (Row & Element)[]
-  top?: (Row & Element)[]
-  stirrups?: Stirrups & Element & { f_fb_mpa?: number }
-}
-
-function withMaterial<T extends Element>(element: T) {
+function withMaterial<T extends { material?: Material }>(element: T) {
   return { ...element, material: element.material ?? { type: 'steel' as const } }
 }
 
 /** Upgrade validated legacy layouts without changing the open project's rows. */
-export function projectV3<T extends { fire: FireCurve; reinforcement?: Layout }>(project: T) {
+export function projectV3<T extends { fire: FireCurve; reinforcement?: Reinforcement }>(project: T) {
   const r = project.reinforcement
-  const reinforcement: Layout | undefined = r && {
+  const reinforcement: Reinforcement | undefined = r && {
     ...r,
     ...(r.bottom && { bottom: r.bottom.map(withMaterial) }),
     ...(r.top && { top: r.top.map(withMaterial) }),
@@ -43,7 +36,7 @@ export function sharedProperties({ f_fu_mpa, e_f_mpa, model = 'bisby' }: Gfrp): 
 }
 
 /** Only prefill a new row when every longitudinal GFRP source agrees. */
-export function rowPrefill(layout: Layout): Gfrp | undefined {
+export function rowPrefill(layout: Reinforcement): Gfrp | undefined {
   const sources = [...layout.bottom ?? [], ...layout.top ?? []]
     .map(row => row.material).filter((m): m is Gfrp => m?.type === 'gfrp')
   const first = sources[0]

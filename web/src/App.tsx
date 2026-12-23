@@ -1,3 +1,5 @@
+import { AciPanel } from './AciPanel'
+import { ElementEditor } from './ElementEditor'
 import { fireName } from './projectV3'
 import { ReportPanel } from './ReportPanel'
 import { MechanicalEditor } from './MechanicalEditor'
@@ -46,6 +48,15 @@ function Lab() {
   const [selection, select] = useState('')
   const [barKey, setBarKey] = useState<string | null>(null)
   const thermalJson = thermalProject(state)
+  const [target, setTarget] = useState<string>()
+  const [ends, setEnds] = useState<{ thermalJson: string; fields: string }>()
+  if (ends && ends.thermalJson !== thermalJson) setEnds(undefined)
+  function openElement(id: string) {
+    setWorkspace('model')
+    setTab('reinforcement')
+    if (id !== 'links') select(id)
+    setTarget(id)
+  }
   // Inspect geometry separately so reinforcement errors never invalidate the thermal mesh.
   // A throw must not unmount the tree: it becomes a generic failed inspection.
   const insp = useMemo(() => {
@@ -75,6 +86,8 @@ function Lab() {
       const next = r.state
       setState({ ...next, report: next.report ?? readReport({}, Number(next.duration), lang) })
       setOpened(n => n + 1)
+      setTarget(undefined)
+      setEnds(undefined)
       setTab(rowsOf(next.mechanical?.reinforcement).length ? 'reinforcement' : 'section')
       select('')
       setBarKey(null)
@@ -142,8 +155,13 @@ function Lab() {
     ? translateError(checked.code, { ...checked.params, path: fieldLabel(errorPath, t.editor, state.template === 'slab') }, t, state.template).message
     : null
   const available = valid && bars.length > 0
-  const mapActive = workspace === 'thermal' || resistance
-  const { result, computing, error, check, trace } = useSolver(insp?.ok ? thermalJson : null, (resistance || reporting) && available ? json : null, reporting ? report.minute : null)
+  const longitudinal = rows.some(x => x.row.material?.type === 'gfrp')
+  const hasFrp = longitudinal || reinforcement?.stirrups?.material?.type === 'gfrp'
+  const mapActive = workspace === 'thermal' || (resistance && !hasFrp)
+  const request = available && (hasFrp ? resistance && longitudinal : resistance || reporting)
+  const { result, computing, error, check, trace, aci, checkError } = useSolver(
+    insp?.ok ? thermalJson : null, request ? json : null, reporting && !hasFrp ? report.minute : null,
+    longitudinal ? ends?.fields : undefined)
   const current = result?.input === thermalJson && insp?.ok ? result : null
   const tracked = useMemo(() => {
     if (!valid) return report.pins
@@ -239,9 +257,9 @@ function Lab() {
         <button aria-label={p.dismiss} onClick={() => setMsg(null)}><Icon name="close" /></button>
       </div>}>
       <div hidden={workspace !== 'model'} className="model-work" key={'model' + opened}>
-        <SectionPanel draft={draft} bars={bars} selected={selected?.id} select={id => { select(id); setTab('reinforcement') }}
+        <SectionPanel openElement={openElement} draft={draft} bars={bars} selected={selected?.id} select={id => { select(id); setTab('reinforcement') }}
           state={state} setState={edit} insp={insp} wasmFailed={wasmFailed} last={last} meshOn={meshOn} setMeshOn={setMeshOn} />
-        <MechanicalEditor thermalReady={!!insp?.ok} draft={draft} saveDraft={onSave} state={state} selected={selected?.id} select={id => { select(id); setBarKey(null) }}
+        <MechanicalEditor openElement={openElement} thermalReady={!!insp?.ok} draft={draft} saveDraft={onSave} state={state} selected={selected?.id} select={id => { select(id); setBarKey(null) }}
           tab={tab === 'section' ? 'reinforcement' : tab} setTab={setTab}
           errorPath={errorPath} update={mechanical => edit({ ...state, mechanical })}
           accepts={candidate => {
@@ -250,9 +268,24 @@ function Lab() {
             return readInspection(inspect(solverProject(next), false)).ok
           }} />
       </div>
+      {target && reinforcement && <ElementEditor key={target} layout={reinforcement} target={target}
+        change={openElement} close={() => setTarget(undefined)}
+        save={next => edit({ ...state, mechanical: { ...state.mechanical, reinforcement: next } })}
+        validate={candidate => {
+          if (!inspect || !insp?.ok) return t.editor.incomplete
+          const next = { ...state, mechanical: { ...state.mechanical, reinforcement: candidate } }
+          const validation = readInspection(inspect(solverProject(next), false))
+          if (validation.ok) return null
+          const path = fieldLabel(String(validation.params.path ?? ''), t.editor, state.template === 'slab')
+          return translateError(validation.code, { ...validation.params, path }, t, state.template).message
+        }} />}
+      {resistance && hasFrp && <AciPanel key={opened + thermalJson} data={aci} unsupported={!longitudinal}
+        minute={minute} duration={current?.minutes ?? 0} seek={setMinute} slab={state.template === 'slab'}
+        error={geometryError || problem || error || checkError} edit={() => openElement('links')}
+        imported={!!ends} load={fields => setEnds(fields ? { thermalJson, fields } : undefined)} />}
       {reporting && (current
         ? <ReportPanel state={state} report={report} update={next => edit({ ...state, report: next })}
-            seek={setMinute} r={current} bars={valid ? bars : []} check={check} trace={trace}
+            seek={setMinute} r={current} bars={valid && !hasFrp ? bars : []} check={check} trace={trace}
             incomplete={!filled} inspection={checked} />
         : <p className="app-status" role="status">{geometryError || (error ? t.errSolver : t.computing)}</p>)}
       <div hidden={!mapActive} className="map-work">

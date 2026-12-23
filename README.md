@@ -201,8 +201,10 @@ cargo run --release -p calcina-cli -- --project docs/examples/tee.json --out tee
 
 Every file specifies a template with dimensions in mm, a fire curve and
 duration in minutes. Edge exposures are optional. The CLI and WASM read all
-three versions. The web editor opens thermal and steel projects in all three versions
-and saves v3. GFRP projects still require the CLI or WASM API.
+three versions. The web editor opens all three versions and saves v3. Select a row or
+stirrup to edit its material. The editor displays modulus in GPa and stores
+MPa. In Resistance, imported anchorage fields stay in the current session
+and clear on thermal changes. GFRP reports currently cover thermal results only.
 
 | Version | Fire | Reinforcement |
 | --- | --- | --- |
