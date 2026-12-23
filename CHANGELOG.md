@@ -28,6 +28,8 @@ All notable changes to this project are documented here, following
 - Closing the ZIP notice, editing or opening another file while a ZIP was being
   checked left the calculation running. After closing the notice, the ZIP still
   replaced the open project.
+- Editing, opening a file or pasting another link while a project link was
+  loading stopped the address from following the project for that session.
 - Progress bars use the app colours.
 
 ## [0.4.1] - 2026-12-23

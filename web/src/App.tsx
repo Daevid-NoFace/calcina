@@ -31,7 +31,8 @@ function Lab() {
   const { fn: inspect, failed: wasmFailed } = useInspect()
   const [msg, setMsg] = useState<Msg | null>(null)
   const [copied, setCopied] = useState(false)
-  // False until the first `#p=` link has been read, so the live hash sync never overwrites it.
+  // False until a hash read finishes or the user edits or opens a project, so the live hash sync
+  // never overwrites a `#p=` link that is still being decoded.
   const [ready, setReady] = useState(false)
   const { lang } = useLang()
   const [state, setState] = useState<BuilderState>(() => ({
@@ -109,11 +110,13 @@ function Lab() {
     stopRestore()
     notify('')
     setHeld(false)
+    setReady(true)
     setState(s)
   }
   const apply = (r: OpenResult) => {
     if (r.ok) {
       const next = r.state
+      setReady(true)
       setState({ ...next, report: next.report ?? readReport({}, Number(next.duration), lang) })
       setOpened(n => n + 1)
       setTarget(undefined)
@@ -143,7 +146,7 @@ function Lab() {
   // Link in the address bar: at load and whenever the user pastes another one.
   useEffect(() => {
     if (!inspect) return
-    const read = async (initial: boolean) => {
+    const read = async () => {
       const m = /^#p=(.*)$/.exec(location.hash)
       const mine = stopRestore()
       if (m) {
@@ -160,10 +163,10 @@ function Lab() {
           setHeld(true)
         }
       }
-      if (initial) setReady(true)
+      setReady(true)
     }
-    void read(true)
-    const onHash = () => void read(false)
+    void read()
+    const onHash = () => void read()
     addEventListener('hashchange', onHash)
     return () => removeEventListener('hashchange', onHash)
   }, [inspect, stopRestore])
