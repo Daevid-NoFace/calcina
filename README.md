@@ -11,7 +11,7 @@ fibre reinforced polymer (GFRP) or both. The web app runs the Rust solver
 locally in WebAssembly. The native CLI uses the same solver for batch
 calculations.
 
-**[Open Calcina](https://daevid-noface.github.io/calcina/)** · [What's new in v0.4.2](CHANGELOG.md) · [Validation](#validation)
+**[Open Calcina](https://daevid-noface.github.io/calcina/)** · [What's new in v0.4.3](CHANGELOG.md) · [Validation](#validation)
 
 [Try the hybrid beam](docs/examples/hybrid-astm.json) · [Compare variants](docs/reference.md#mechanical-comparisons) · [Reproduce a report](docs/reference.md#reproducible-reports)
 

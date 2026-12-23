@@ -5,6 +5,8 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-23
+
 ### Added
 
 - A short notice over the worked example, with a button to start from a blank
@@ -15,6 +17,10 @@ All notable changes to this project are documented here, following
 
 - A first visit without a project link opens a solved 300 × 500 mm beam in the
   resistance view instead of an empty section.
+- The project file, report and mechanical output reference moved from the README to
+  `docs/reference.md`.
+
+The calculation methods and the project format are unchanged from v0.4.2.
 
 ## [0.4.2] - 2026-12-23
 
@@ -199,7 +205,8 @@ still open.
   pinned points, ES/EN interface, spalling note.
 - Deploy of the web app to GitHub Pages from CI on pushes to `main`.
 
-[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Daevid-NoFace/calcina/compare/v0.3.1...v0.4.0
