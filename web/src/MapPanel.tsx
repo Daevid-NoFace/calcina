@@ -104,7 +104,8 @@ export function MapPanel({ active, resistance, check, bars, r, computing, error,
     setInspectorOpen(!compact || !!error)
     requestAnimationFrame(() => document.querySelector<HTMLElement>('.app-views button[aria-pressed=true]')?.focus())
   }
-  const fallback = <div className="thermal-fallback" role="status">
+  // No outline and no error: the solver is still loading, so there is nothing to fix yet.
+  const fallback = !outline && !error ? null : <div className="thermal-fallback" role="status">
     <p>{error ? error : !bars ? problem || t.results.invalid : !bars.length ? t.results.noBars :
       check === null ? t.results.error : t.results.calculating}</p>
     {(error || !bars?.length || check === null) && <button className="lab-button" onClick={model}>

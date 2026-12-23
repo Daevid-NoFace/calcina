@@ -5,6 +5,17 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+### Added
+
+- A short notice over the worked example, with a button to start from a blank
+  section.
+- Shared links to the web app now show a title, description and image preview.
+
+### Changed
+
+- A first visit without a project link opens a solved 300 × 500 mm beam in the
+  resistance view instead of an empty section.
+
 ## [0.4.2] - 2026-12-23
 
 ### Added
