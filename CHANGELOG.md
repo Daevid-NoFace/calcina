@@ -5,6 +5,26 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-23
+
+### Fixed
+
+- Adding a reinforcement row with the default steel material no longer
+  leaves the web app blank.
+- Row placement controls wait for section validation to become available,
+  preventing a misleading spacing warning while WebAssembly loads.
+- Adding or duplicating a row now checks the proposed layout before
+  updating the drawing. New rows can start with fewer bars to fit the
+  available space. Duplicates keep the original bar count, diameter and
+  material. If placement fails, the existing layout stays visible.
+
+### Changed
+
+- In Modeling, the reinforcement editor opens beside the section with
+  a line to the selected bar or stirrup. Phones retain the bottom sheet.
+
+The solver and project format are unchanged from v0.4.0.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added
@@ -131,7 +151,8 @@ still open.
   pinned points, ES/EN interface, spalling note.
 - Deploy of the web app to GitHub Pages from CI on pushes to `main`.
 
-[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Daevid-NoFace/calcina/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/Daevid-NoFace/calcina/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Daevid-NoFace/calcina/compare/v0.2.1...v0.3.0
