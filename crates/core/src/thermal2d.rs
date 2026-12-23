@@ -142,11 +142,16 @@ pub enum SolveError {
         /// Largest nodal change in the last iteration [°C]
         max_change: f64,
     },
+    /// The system matrix could not be factorized: round-off left it not positive definite.
+    NotPositiveDefinite,
 }
 
 impl std::fmt::Display for SolveError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            SolveError::NotPositiveDefinite => {
+                write!(f, "the system matrix is not positive definite")
+            }
             SolveError::NotConverged {
                 step,
                 iterations,
@@ -291,7 +296,9 @@ fn secant_capacity(h_new: f64, h_old: f64, t_new: f64, t_old: f64, fallback: f64
 ///
 /// Returns [`SolveError::NotConverged`] if the Picard iteration (needed when
 /// some face has emissivity > 0 or the material is not constant) exceeds
-/// [`PICARD_MAX_ITER`] solves in a step. Invalid input panics.
+/// [`PICARD_MAX_ITER`] solves in a step, and [`SolveError::NotPositiveDefinite`] if the
+/// system matrix cannot be factorized (round-off on extremely small meshes).
+/// Invalid input panics.
 pub fn solve(
     mesh: &Mesh,
     material: &impl Thermal,
@@ -486,7 +493,7 @@ fn solve_with(
         .expect("system matrix must be symmetric positive definite");
     let factor = |a: &SparseColMat<usize, f64>| {
         Llt::try_new_with_symbolic(symbolic.clone(), a.as_ref(), Side::Lower)
-            .expect("system matrix must be symmetric positive definite")
+            .map_err(|_| SolveError::NotPositiveDefinite)
     };
 
     // `t` is the previous converged step Tⁿ; `iterate` is the Picard iterate T^(k).
@@ -550,7 +557,7 @@ fn solve_with(
         // Constant everything: one assembly and one factorization for all steps.
         assemble(&mut a, &t, &t, &radiative, &mut cap, &mut g);
     }
-    let mut llt = factor(&a);
+    let mut llt = factor(&a)?;
     let mut max_iterations = 0;
     for step in 0..steps {
         // Gas at the end of the step (backward Euler).
@@ -568,7 +575,7 @@ fn solve_with(
             }
             if nonlinear {
                 assemble(&mut a, &iterate, &t, &radiative, &mut cap, &mut g);
-                llt = factor(&a);
+                llt = factor(&a)?;
             }
             // c_eff/dt·Tⁿ − g from the previous converged step Tⁿ, plus the film terms.
             for i in 0..n {
@@ -652,6 +659,34 @@ mod tests {
             m[r][c] += v;
         }
         m
+    }
+
+    #[test]
+    fn matrix_lost_to_round_off_does_not_panic() {
+        // Film and capacity terms vanish next to K, which is singular on its own. Whether
+        // that ends in Ok, NotConverged or NotPositiveDefinite depends on round-off, so no
+        // variant is asserted. `Section::new` rejects such sizes.
+        let bc = Boundary::Convection {
+            h: 25.0,
+            emissivity: 0.7,
+            gas: Gas::Iso834,
+        };
+        let concrete = Ec2Concrete {
+            moisture: 1.5,
+            rho_20: 2300.0,
+        };
+        for side in [1e-17, 1e-20, 1e-24, 1e-30] {
+            let mesh = Mesh::rectangle(side, side, 4, 4);
+            let _ = solve_t(
+                &mesh,
+                &concrete,
+                20.0,
+                &[(face::BOTTOM, bc)],
+                30.0,
+                2,
+                |_, _| {},
+            );
+        }
     }
 
     #[test]

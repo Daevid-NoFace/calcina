@@ -387,6 +387,7 @@ export const en: typeof es = {
       self_intersecting: 'Edges {a} and {b} cross.',
       no_fire_edge: 'At least one edge must be exposed to fire.',
       invalid_dimension: 'Dimension {name} must be a number greater than 0.',
+      detail_too_small: 'The section has a detail thinner than 0.001 mm. Check the dimensions and their differences.',
       web_wider_than_flange: 'The web is wider than a flange.',
       flanges_too_tall: 'The flanges are deeper than the section.',
       duration_range: 'The duration must be between {min} and {max} min (now {got}).',
