@@ -322,6 +322,8 @@ version differs. Digests detect corruption and do not authenticate the author.
 A separate worker recalculates before replacing the open project. The report
 shows differences at import, including the largest nodal temperature deviation.
 Absolute tolerances default to 0.1 °C, 0.01 kN·m, 0.01 kN and 0.01 min.
+A ZIP carries its own tolerances, and the report flags them when they differ from
+the defaults.
 Modes and statuses must match exactly.
 
 ### Mechanical results

@@ -5,6 +5,11 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+### Added
+
+- The report flags a restored ZIP whose reproduction tolerances differ from the
+  defaults.
+
 ### Fixed
 
 - Sections with a detail thinner than 0.001 mm are now rejected with a clear

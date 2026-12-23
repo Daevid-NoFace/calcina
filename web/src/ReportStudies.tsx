@@ -11,6 +11,7 @@ import {
   type Options,
   type Studies,
   type Study,
+  defaults,
 } from './studies'
 import { pack, projectFile, referenceResults, type Configs, type Restored } from './reportBundle'
 import { rowsOf } from './reinforcement'
@@ -347,6 +348,11 @@ export function Reproduction({ session }: { session: Session }) {
   const es = useLang().lang === 'es',
     r = session.restored,
     t = r?.options.tolerances ?? session.options.tolerances
+  const custom =
+    r && Object.entries(defaults.tolerances).some(([k, v]) => r.options.tolerances[k as keyof typeof units] !== v)
+  const usual = Object.entries(defaults.tolerances)
+    .map(([k, v]) => (es ? String(v).replace('.', ',') : v) + ' ' + units[k as keyof typeof units])
+    .join(' · ')
   return (
     <>
       <p>
@@ -362,6 +368,14 @@ export function Reproduction({ session }: { session: Session }) {
             {es ? 'Desviaciones al importar fuera de tolerancia' : 'Import differences outside tolerance'} ·{' '}
             {r.differences.filter((d) => d.outside).length}
           </p>
+          {custom && (
+            <p className="notice" role="note">
+              {es
+                ? 'El ZIP trae tolerancias distintas de las predeterminadas'
+                : 'This ZIP uses tolerances other than the defaults'}{' '}
+              ({usual}).
+            </p>
+          )}
           {!!r.differences.length && (
             <Grid
               head={[
