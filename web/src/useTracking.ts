@@ -1,9 +1,10 @@
+import { fireName } from './projectV3'
 import { useMemo } from 'react'
 import { useT } from './i18n'
 import { PIN_COLORS, pinLabel, type Pin } from './pins'
 import { barLabel, type Bar } from './reinforcement'
 import type { Report } from './report'
-import { gasIso834, series } from './tt'
+import { series } from './tt'
 import type { SolverResult } from './types'
 
 export function useTracking(r: SolverResult, report: Report, bars: Bar[], slab: boolean) {
@@ -15,10 +16,10 @@ export function useTracking(r: SolverResult, report: Report, bars: Bar[], slab: 
   const curves = useMemo(
     () => [
       {
-        label: t.gas,
+        label: t.gas.replace('{fire}', fireName[r.metadata.fire]),
         color: '#c2410c',
         dashed: true,
-        values: Array.from({ length: r.minutes + 1 }, (_, i) => gasIso834(i)),
+        values: r.metadata.gas_c,
       },
       ...pins.flatMap((p) => {
         const values = series(r.frames, r, r.minutes, p.x / 1000, p.y / 1000)

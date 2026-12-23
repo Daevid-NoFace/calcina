@@ -1,3 +1,4 @@
+import { fireName } from './projectV3'
 import { useRef, useEffect, useState } from 'react'
 import { HeatMap } from './HeatMap'
 import { Plot } from './ResistancePanel'
@@ -131,7 +132,7 @@ export function ThermalAnnex({
   )
 }
 
-export function ValidationAnnex({ fmt }: { fmt: Format }) {
+export function ValidationAnnex({ fmt, fire }: { fmt: Format; fire: keyof typeof fireName }) {
   const t = useT(),
     d = t.report
   return (
@@ -174,7 +175,7 @@ export function ValidationAnnex({ fmt }: { fmt: Format }) {
         {d.criterion} · |T − T<sub>ref</sub>| ≤ max(5 % T<sub>ref</sub>, 25 °C)
       </p>
       <h3>{d.references}</h3>
-      <p>ISO 834 · EN 1991-1-2 &#167;3.1 · EN 1992-1-2:2004 &#167;3.3.3, A, B.1, B.2, D</p>
+      <p>{fireName[fire]}{fire === 'iso834' && ' · EN 1991-1-2 §3.1'} · EN 1992-1-2:2004 &#167;3.3.3, A, B.1, B.2, D</p>
       <p>
         {t.spallingShort} {d.notice}
       </p>

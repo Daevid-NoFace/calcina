@@ -9,6 +9,7 @@ use std::process::{Command, Output};
 
 const TEE: &str = include_str!("../../../docs/examples/tee.json");
 const TEE_WEB: &str = include_str!("../../../docs/examples/tee-web.json");
+const HYBRID: &str = include_str!("../../../docs/examples/hybrid-astm.json");
 
 fn calcina(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_calcina"))
@@ -110,7 +111,7 @@ fn core_final_rows(json: &str, cell_m: f64, minutes: u32) -> Vec<String> {
         &mesh,
         &DEFAULT_CONCRETE,
         T_INITIAL,
-        &section.boundaries(),
+        &section.boundaries_for(project.fire.gas()),
         DT,
         steps,
         |n, t| {
@@ -212,9 +213,9 @@ fn project_errors() {
     let err = failure(&["--project", bad.s()]);
     assert!(err.contains("invalid project file"), "{err}");
 
-    let future = write_project("err_future", r#"{"version":3}"#);
+    let future = write_project("err_future", r#"{"version":4}"#);
     let err = failure(&["--project", future.s()]);
-    assert!(err.contains("unsupported project version 3"), "{err}");
+    assert!(err.contains("unsupported project version 4"), "{err}");
 
     let missing = tmp("missing.json");
     let err = failure(&["--project", missing.s()]);
@@ -288,11 +289,88 @@ fn project_tee_points() {
 const REINFORCED: &str = include_str!("../../../docs/examples/reinforced.json");
 
 #[test]
+fn v3_hybrid_uses_the_selected_fire_in_csv_and_solver() {
+    let run = |name, json| {
+        let path = write_project(name, json);
+        csv(
+            name,
+            &["--project", path.s(), "--cell", "40", "--every", "60"],
+        )
+    };
+    let astm = run("hybrid_astm", HYBRID);
+    assert!(astm.contains("# fire: ASTM E119;"));
+    assert_tail_equals(&astm, &core_final_rows(HYBRID, 0.04, 60));
+    let iso = run("hybrid_iso", &HYBRID.replace("astm_e119", "iso834"));
+    assert!(iso.contains("# fire: ISO 834;"));
+    assert_ne!(data_lines(&astm), data_lines(&iso));
+}
+
+#[test]
+fn gfrp_stirrups_alone_cannot_select_a_longitudinal_method() {
+    let mut file = serde_json::json!(Project::from_json(REINFORCED).unwrap());
+    file["reinforcement"]["stirrups"]["material"] =
+        serde_json::json!({"type":"gfrp","f_fu_mpa":900,"e_f_mpa":48000});
+    let project = write_project("links_only", &file.to_string());
+    let thermal = write_project("keep_thermal", "existing thermal");
+    let output = write_project("keep_mechanical", "existing mechanical");
+    for flag in ["--check", "--trace", "--results"] {
+        let err = failure(&[
+            "--project",
+            project.s(),
+            "--out",
+            thermal.s(),
+            flag,
+            output.s(),
+        ]);
+        assert!(err.contains("require longitudinal GFRP"), "{err}");
+        assert_eq!(
+            std::fs::read_to_string(&thermal.0).unwrap(),
+            "existing thermal"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&output.0).unwrap(),
+            "existing mechanical"
+        );
+    }
+}
+
+#[test]
+fn upgrading_v2_steel_keeps_mechanical_csv_and_trace_identical() {
+    let run = |name, json| {
+        let input = write_project(name, json);
+        let csv = tmp("steel.csv");
+        let trace = tmp("steel.trace");
+        let result = calcina(&[
+            "--project",
+            input.s(),
+            "--cell",
+            "40",
+            "--check",
+            csv.s(),
+            "--trace",
+            trace.s(),
+        ]);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        (
+            std::fs::read(&csv.0).unwrap(),
+            std::fs::read(&trace.0).unwrap(),
+        )
+    };
+    let v3 = Project::from_json(REINFORCED).unwrap().to_json();
+    assert_eq!(run("steel_v2", REINFORCED), run("steel_v3", &v3));
+}
+
+#[test]
 fn separate_minute_csv_and_selected_trace_match_core() {
     use calcina_core::mechanics::check::Mechanics;
     let input = write_project("mechanics", REINFORCED);
     let mechanical = tmp("mechanics.csv");
     let trace = tmp("trace.json");
+    let results = tmp("steel_results.json");
     let options = [
         "--project",
         input.s(),
@@ -305,6 +383,8 @@ fn separate_minute_csv_and_selected_trace_match_core() {
     ];
     let mut args = options.to_vec();
     args.extend([
+        "--results",
+        results.s(),
         "--check",
         mechanical.s(),
         "--trace",
@@ -336,6 +416,7 @@ fn separate_minute_csv_and_selected_trace_match_core() {
     .unwrap();
     let method = Mechanics::new(&project, &mesh).unwrap();
     let expected = method.check(&frames).unwrap();
+    assert_eq!(read_json(&results), serde_json::json!(expected));
     let output = std::fs::read_to_string(&mechanical.0).unwrap();
     let mut lines = output.lines();
     assert_eq!(
@@ -390,6 +471,13 @@ fn mechanical_output_errors_preserve_inputs_and_existing_files() {
     let path = write_project("guard", REINFORCED);
     let output = write_project("existing", "keep");
     for args in [
+        vec!["--results", path.s()],
+        vec!["--end-fields", path.s(), "--results", output.s()],
+        vec!["--results", output.s(), "--check", output.s()],
+        vec!["--compare", output.s(), "--comparison", output.s()],
+        vec!["--compare", output.s()],
+        vec!["--comparison", output.s()],
+        vec!["--end-fields", output.s()],
         vec!["--check", path.s()],
         vec!["--trace", path.s()],
         vec!["--out", output.s(), "--check", output.s()],
@@ -402,5 +490,186 @@ fn mechanical_output_errors_preserve_inputs_and_existing_files() {
         failure(&full);
         assert_eq!(std::fs::read_to_string(&path.0).unwrap(), REINFORCED);
         assert_eq!(std::fs::read_to_string(&output.0).unwrap(), "keep");
+    }
+}
+
+fn read_json(path: &Tmp) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(&path.0).unwrap()).unwrap()
+}
+
+#[test]
+fn hybrid_outputs_match_standalone_checks_on_one_full_history() {
+    use calcina_core::mechanics::{
+        Bending,
+        aci_flexure::AciFlexure,
+        anchorage::{Anchorage, EndFields},
+        comparison::Comparison,
+        shear::Shear,
+    };
+    use serde_json::json;
+    let mut file = serde_json::from_str::<serde_json::Value>(HYBRID).unwrap();
+    file["actions"] = json!({"m_ed_fi_knm":150,"v_ed_fi_kn":75});
+    let input = write_project("hybrid_mechanics", &file.to_string());
+    let project = Project::from_json(&file.to_string()).unwrap();
+    let section = project.section().unwrap();
+    let mesh = section.mesh(0.02);
+    let per_minute = (60.0 / DT) as usize;
+    let mut frames = vec![vec![T_INITIAL; mesh.nodes.len()]];
+    solve(
+        &mesh,
+        &DEFAULT_CONCRETE,
+        T_INITIAL,
+        &section.boundaries_for(project.fire.gas()),
+        DT,
+        project.duration_min as usize * per_minute,
+        |step, t| {
+            if step.is_multiple_of(per_minute) {
+                frames.push(t.to_vec());
+            }
+        },
+    )
+    .unwrap();
+    let hot = vec![115.0; mesh.nodes.len()];
+    let mut ends = vec![EndFields::default(); frames.len()];
+    ends[13].end = Some(&hot);
+    let temperatures: Vec<_> = ends.iter().map(|f| f.end).collect();
+    let end_file = write_project("hot_end", &json!({"end":temperatures}).to_string());
+    let request = write_project("models", r#"{"kind":"models"}"#);
+    let results = tmp("hybrid_results.json");
+    let trace = tmp("hybrid_trace.json");
+    let pair = tmp("hybrid_models.json");
+    let checks = tmp("hybrid_checks.csv");
+    let thermal = csv(
+        "hybrid_thermal",
+        &[
+            "--project",
+            input.s(),
+            "--points",
+            "150,250",
+            "--every",
+            "7",
+            "--cell",
+            "20",
+            "--check",
+            checks.s(),
+            "--results",
+            results.s(),
+            "--end-fields",
+            end_file.s(),
+            "--trace",
+            trace.s(),
+            "--trace-minute",
+            "13",
+            "--compare",
+            request.s(),
+            "--comparison",
+            pair.s(),
+        ],
+    );
+    assert_eq!(data_lines(&thermal).len(), 10); // Header, 0, 7, ..., 56.
+    let flexure = AciFlexure::new(&project, &mesh).unwrap();
+    let shear = Shear::aci(&project, &mesh).unwrap();
+    let moments = flexure.series(&frames).unwrap();
+    let forces = shear.series(&frames).unwrap();
+    let curves = read_json(&results);
+    assert_eq!(curves["flexure"], json!(moments));
+    assert_eq!(curves["shear"], json!(forces));
+    assert_eq!(
+        curves["anchorage"],
+        json!(
+            Anchorage::new(&project, &mesh)
+                .unwrap()
+                .series(&ends)
+                .unwrap()
+        )
+    );
+    let models = Comparison::new(&project, &mesh, &frames)
+        .unwrap()
+        .models()
+        .unwrap();
+    assert_eq!(read_json(&pair), json!(models));
+    let steps = read_json(&trace);
+    for (i, direction) in [Bending::Sagging, Bending::Hogging].into_iter().enumerate() {
+        assert_eq!(
+            steps["aci"][i],
+            json!(flexure.trace(13, &frames[13], direction).unwrap())
+        );
+    }
+    assert_eq!(steps["shear"], json!(shear.trace(13, &frames[13]).unwrap()));
+    let csv = std::fs::read_to_string(&checks.0).unwrap();
+    let mut lines = csv.lines();
+    assert_eq!(
+        lines.next().unwrap(),
+        "time_min,m_n_fi_sagging_knm,m_n_fi_hogging_knm,v_n_fi_kn,m_ed_fi_knm,v_ed_fi_kn"
+    );
+    for (minute, m) in moments.points.iter().enumerate() {
+        let mut row = lines.next().unwrap().split(',');
+        assert_eq!(row.next().unwrap().parse::<usize>().unwrap(), minute);
+        for expected in [
+            m.sagging.moment(),
+            m.hogging.moment(),
+            forces.points[minute].resistance_n,
+            Some(150000.0),
+            Some(75000.0),
+        ] {
+            let cell = row.next().unwrap();
+            match expected {
+                Some(v) => assert!((cell.parse::<f64>().unwrap() - v / 1000.0).abs() < 1e-10),
+                None => assert!(cell.is_empty()),
+            }
+        }
+        assert!(row.next().is_none());
+    }
+    assert!(lines.next().is_none());
+}
+
+#[test]
+fn bad_comparisons_and_end_fields_leave_existing_files_intact() {
+    use serde_json::json;
+    let input = write_project("hybrid_guard", HYBRID);
+    let thermal = write_project("safe_thermal", "thermal");
+    let output = write_project("safe_results", "results");
+    let mut b = serde_json::from_str::<serde_json::Value>(HYBRID).unwrap();
+    b["duration_min"] = 15.into();
+    for (data, flag, dest, expected) in [
+        (
+            json!({"kind":"variants","project":b}),
+            "--compare",
+            "--comparison",
+            "thermal inputs differ",
+        ),
+        (
+            json!({"kind":"models","row":0}),
+            "--compare",
+            "--comparison",
+            "unknown field",
+        ),
+        (
+            json!({"start":[null]}),
+            "--end-fields",
+            "--results",
+            "including zero",
+        ),
+        (
+            json!({"end":vec![vec![20];61]}),
+            "--end-fields",
+            "--results",
+            "end anchorage temperature field at minute 0",
+        ),
+    ] {
+        let request = write_project("bad_request", &data.to_string());
+        let err = failure(&[
+            "--project",
+            input.s(),
+            "--out",
+            thermal.s(),
+            flag,
+            request.s(),
+            dest,
+            output.s(),
+        ]);
+        assert!(err.contains(expected), "{err}");
+        assert_eq!(std::fs::read_to_string(&thermal.0).unwrap(), "thermal");
+        assert_eq!(std::fs::read_to_string(&output.0).unwrap(), "results");
     }
 }

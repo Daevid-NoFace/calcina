@@ -5,7 +5,10 @@
 //! Lengths are in metres [m] unless a name says `_mm`, temperatures in °C.
 
 use calcina_core::contour::isotherm;
-use calcina_core::mechanics::check::Mechanics;
+use calcina_core::mechanics::{
+    check::Analysis,
+    comparison::{Comparison, ComparisonRequest},
+};
 use calcina_core::mesh::Mesh;
 use calcina_core::project::{Fire, Project, ProjectError};
 use calcina_core::reinforcement::InputErrorKind;
@@ -333,18 +336,30 @@ impl Simulation {
             .then_some(project))
     }
 
-    fn mechanics(&self, input: &str) -> Result<Mechanics<'_>, String> {
-        let project = self
-            .thermal_match(input)?
-            .ok_or("thermal inputs differ from cached simulation")?;
-        Mechanics::new(&project, &self.mesh).map_err(|e| e.to_string())
+    fn cached_project(&self, input: &str) -> Result<Project, String> {
+        self.thermal_match(input)?
+            .ok_or_else(|| "thermal inputs differ from cached simulation".into())
     }
 
-    fn check_json(&self, input: &str) -> Result<String, String> {
-        let method = self.mechanics(input)?;
-        let frames: Vec<_> = self.frames.chunks_exact(self.mesh.nodes.len()).collect();
+    fn minute_frames(&self) -> Vec<&[f64]> {
+        self.frames.chunks_exact(self.mesh.nodes.len()).collect()
+    }
+
+    fn check_json(&self, input: &str, ends: Option<&str>) -> Result<String, String> {
+        let project = self.cached_project(input)?;
+        let method = Analysis::new(&project, &self.mesh, ends)?;
+        let frames = self.minute_frames();
         let result = method.check(&frames).map_err(|e| e.to_string())?;
         serde_json::to_string(&result).map_err(|e| e.to_string())
+    }
+
+    fn compare_json(&self, input: &str, request: &str) -> Result<String, String> {
+        let project = self.cached_project(input)?;
+        let request = ComparisonRequest::from_json(request)?;
+        let frames = self.minute_frames();
+        let comparison =
+            Comparison::new(&project, &self.mesh, &frames).map_err(|e| e.to_string())?;
+        request.execute(&comparison)
     }
 
     fn trace_json(&self, input: &str, minute: f64) -> Result<String, String> {
@@ -354,10 +369,9 @@ impl Simulation {
         let minute = minute as usize;
         let n = self.mesh.nodes.len();
         let frame = &self.frames[minute * n..(minute + 1) * n];
-        let result = self
-            .mechanics(input)?
-            .trace(minute, frame)
-            .map_err(|e| e.to_string())?;
+        let project = self.cached_project(input)?;
+        let method = Analysis::new(&project, &self.mesh, None)?;
+        let result = method.trace(minute, frame).map_err(|e| e.to_string())?;
         serde_json::to_string(&result).map_err(|e| e.to_string())
     }
 }
@@ -373,8 +387,20 @@ impl Simulation {
     }
 
     /// Full mechanical curves and temperatures as JSON, without calculation steps.
-    pub fn check(&self, project_json: &str) -> Result<String, JsError> {
-        self.check_json(project_json).map_err(|e| JsError::new(&e))
+    /// Optional JSON supplies independent anchorage fields [°C] by end and minute.
+    pub fn check(
+        &self,
+        project_json: &str,
+        end_fields_json: Option<String>,
+    ) -> Result<String, JsError> {
+        self.check_json(project_json, end_fields_json.as_deref())
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Compare projects, GFRP models or sweep values on the same f64 span frames.
+    pub fn compare(&self, project_json: &str, request_json: &str) -> Result<String, JsError> {
+        self.compare_json(project_json, request_json)
+            .map_err(|e| JsError::new(&e))
     }
 
     /// Mechanical trace as JSON for a single integer minute [min].
@@ -399,6 +425,9 @@ impl Simulation {
         };
         json!({
             "fire": self.fire,
+            "gas_c": (0..=self.minutes)
+                .map(|minute| self.fire.gas().temperature(minute as f64 * 60.0))
+                .collect::<Vec<_>>(),
             "initial_c": T_INITIAL,
             "ambient_c": T_AMBIENT,
             "exposed_h_w_m2_k": H_EXPOSED,
@@ -505,9 +534,9 @@ fn min_y_on_axis(segs: &[[[f64; 2]; 2]], xm: f64) -> Option<f64> {
 
 /// Runs the simulation of a project JSON (plain Rust; [`simulate`] wraps it for JS).
 ///
-/// The project is parsed with `Project::from_json` and meshed with cells of ≈10 mm
+/// The web editor accepts v1 and v2 projects, meshed with cells of ≈10 mm
 /// ([`CELL`]); EN 1992-1-2 concrete (u = 1.5 %, 2300 kg/m³ at 20 °C, lower-limit
-/// conductivity), initial 20 °C. Fire edges: ISO 834 with h = 25 W/(m²·K) and ε = 0.7;
+/// conductivity), initial 20 °C. Fire edges: ISO 834 or ASTM E119 with h = 25 W/(m²·K) and ε = 0.7;
 /// ambient edges: 20 °C with h = 4 W/(m²·K) and ε = 0.7 (convection plus radiation,
 /// Picard iteration). Time step 30 s, `duration_min` in 15..=240; one frame per minute
 /// plus the initial one. The mesh must have at most [`MAX_NODES`] nodes.
@@ -524,7 +553,7 @@ pub fn run(project_json: &str) -> Result<Simulation, String> {
     check_nodes(&mesh).map_err(|f| f.msg)?;
     let edges = section.edges();
     let (w, _) = bbox(&section);
-    let bcs = section.boundaries();
+    let bcs = section.boundaries_for(project.fire.gas());
     // Fire on the y = 0 face: the only case where "depth from y = 0" means anything.
     let bottom_fire = (0..edges.len()).any(|i| {
         let (a, b) = (edges[i], edges[(i + 1) % edges.len()]);
@@ -610,10 +639,31 @@ mod tests {
     }
 
     #[test]
+    fn v3_projects_share_the_cache_only_with_matching_fire() {
+        let legacy = rect_json(300.0, 500.0, BEAM, 15);
+        let simulation = run(&legacy).unwrap();
+        let upgraded = Project::from_json(&legacy).unwrap().to_json();
+        assert!(simulation.thermal_match(&upgraded).unwrap().is_some());
+        let astm = upgraded.replace("iso834", "astm_e119");
+        assert!(simulation.thermal_match(&astm).unwrap().is_none());
+        assert!(
+            simulation
+                .compare_json(&astm, r#"{"kind":"models"}"#)
+                .is_err()
+        );
+        assert_eq!(
+            inspect_project(r#"{"version":4}"#, false).error_code,
+            "unsupported_version"
+        );
+    }
+
+    #[test]
     fn thermal_metadata_uses_actual_mesh_without_reinforcement() {
         let s = run(&rect_json(303.0, 500.0, BEAM, 15)).unwrap();
         let data: Value = serde_json::from_str(&s.thermal_metadata()).unwrap();
         assert_eq!(data["fire"], "iso834");
+        assert_eq!(data["gas_c"].as_array().unwrap().len(), 16);
+        assert_eq!(data["gas_c"][0], 20.0);
         assert_eq!(data["node_count"], 31 * 51);
         assert_eq!(data["triangle_count"], 2 * 30 * 50);
         assert_eq!(data["time_step_s"], DT);
@@ -702,6 +752,76 @@ mod tests {
     }
 
     #[test]
+    fn hybrid_json_matches_aci_and_comparisons_on_retained_frames() {
+        use calcina_core::mechanics::{
+            Bending,
+            aci_flexure::AciFlexure,
+            comparison::{Parameter, Row},
+            shear::Shear,
+        };
+        let mut file: Value =
+            serde_json::from_str(include_str!("../../../docs/examples/hybrid-astm.json")).unwrap();
+        file["actions"] = json!({"m_ed_fi_knm":150,"v_ed_fi_kn":75});
+        let input = file.to_string();
+        assert!(inspect_project(&input, true).ok);
+        let simulation = run(&input).unwrap();
+        let project = Project::from_json(&input).unwrap();
+        let mesh = &simulation.mesh;
+        let frames: Vec<_> = simulation.frames.chunks_exact(mesh.nodes.len()).collect();
+        let flexure = AciFlexure::new(&project, mesh).unwrap();
+        let shear = Shear::aci(&project, mesh).unwrap();
+        let curves: Value =
+            serde_json::from_str(&simulation.check_json(&input, None).unwrap()).unwrap();
+        assert_eq!(curves["flexure"], json!(flexure.series(&frames).unwrap()));
+        assert_eq!(curves["shear"], json!(shear.series(&frames).unwrap()));
+        assert_eq!(curves["anchorage"]["bottom"][0]["status"], "unevaluated");
+        let trace: Value =
+            serde_json::from_str(&simulation.trace_json(&input, 43.0).unwrap()).unwrap();
+        for (i, direction) in [Bending::Sagging, Bending::Hogging].into_iter().enumerate() {
+            assert_eq!(
+                trace["aci"][i],
+                json!(flexure.trace(43, frames[43], direction).unwrap())
+            );
+        }
+        assert_eq!(trace["shear"], json!(shear.trace(43, frames[43]).unwrap()));
+        let core = Comparison::new(&project, mesh, &frames).unwrap();
+        let compare = |request: Value| -> Value {
+            serde_json::from_str(
+                &simulation
+                    .compare_json(&input, &request.to_string())
+                    .unwrap(),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            compare(json!({"kind":"models"})),
+            json!(core.models().unwrap())
+        );
+        let mut b = file.clone();
+        b["actions"]["m_ed_fi_knm"] = (-50).into();
+        let alternative = Project::from_json(&b.to_string()).unwrap();
+        assert_eq!(
+            compare(json!({"kind":"variants","project":b})),
+            json!(core.variants(&alternative).unwrap())
+        );
+        let values = [3., 2.5, 4., 3.];
+        let points = compare(
+            json!({"kind":"sweep","parameter":"n","face":"bottom","row":0,"values":values}),
+        );
+        for (i, point) in core
+            .sweep(Parameter::BarCount(Row::Bottom(0)), &values)
+            .into_iter()
+            .enumerate()
+        {
+            let expected = match point.result {
+                Ok(times) => json!({"value":point.value,"times":times,"error":null}),
+                Err(e) => json!({"value":point.value,"times":null,"error":e.to_string()}),
+            };
+            assert_eq!(points[i], expected);
+        }
+    }
+
+    #[test]
     fn mechanical_json_matches_core_methods_on_cached_frames() {
         use calcina_core::mechanics::{
             Bending, isotherm500::Isotherm500, shear::Shear, zones::ZoneMethod,
@@ -720,7 +840,8 @@ mod tests {
         let iso = Isotherm500::new(&project, mesh).unwrap();
         let zones = ZoneMethod::new(&project, mesh).unwrap();
         let shear = Shear::new(&project, mesh).unwrap();
-        let curves: Value = serde_json::from_str(&simulation.check_json(&input).unwrap()).unwrap();
+        let curves: Value =
+            serde_json::from_str(&simulation.check_json(&input, None).unwrap()).unwrap();
         assert_eq!(curves["isotherm500"], json!(iso.series(&frames).unwrap()));
         assert_eq!(curves["zones"], json!(zones.series(&frames).unwrap()));
         assert_eq!(curves["shear"], json!(shear.series(&frames).unwrap()));
@@ -947,8 +1068,8 @@ mod tests {
             ("json", "not json".into(), Value::Null),
             (
                 "unsupported_version",
-                proj(rect, "", 60).replace("\"version\":1", "\"version\":3"),
-                json!({"version": 3}),
+                proj(rect, "", 60).replace("\"version\":1", "\"version\":4"),
+                json!({"version": 4}),
             ),
             (
                 "exposure_count",

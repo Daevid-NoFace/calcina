@@ -1,4 +1,4 @@
-//! Native command line for Calcina: runs a section under ISO 834 and writes
+//! Native command line for Calcina: runs a section under ISO 834 or ASTM E119 and writes
 //! temperatures over time as CSV. The section is either a rectangle given by flags
 //! (`--b`, `--h`, `--fire`, ...) or any template of a project file (`--project`).
 //!
@@ -6,9 +6,12 @@
 //! internally everything is SI. Temperatures are in °C. User input is validated
 //! here, before the core (which panics on invalid input) is called.
 
-use calcina_core::mechanics::check::Mechanics;
+use calcina_core::mechanics::{
+    check::Analysis,
+    comparison::{Comparison, ComparisonRequest},
+};
 use calcina_core::mesh::{Mesh, face};
-use calcina_core::project::{Project, Shape};
+use calcina_core::project::{Fire, Project, Shape};
 use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, Section, T_INITIAL};
 use calcina_core::thermal2d::{Solution, solve};
 use clap::{Parser, ValueEnum};
@@ -33,10 +36,10 @@ pub enum FaceArg {
 #[derive(Debug, Clone, Parser)]
 #[command(
     version,
-    about = "Fire resistance of reinforced-concrete sections: ISO 834 transient thermal analysis (EN 1992-1-2:2004 concrete), CSV output."
+    about = "Fire resistance of reinforced-concrete sections: ISO 834 or ASTM E119 transient thermal analysis (EN 1992-1-2:2004 concrete), CSV output."
 )]
 pub struct Args {
-    /// Project file (JSON) with the section, exposures and duration, instead of
+    /// Project file (JSON v1–v3) with the section, exposures, fire and duration, instead of
     /// --b/--h/--fire/--adiabatic/--minutes. Lengths in the file are in mm; see
     /// docs/examples/tee.json
     #[arg(
@@ -83,7 +86,19 @@ pub struct Args {
     /// Separate mechanical CSV, one row per minute including zero [kN·m, kN]
     #[arg(long, requires = "project", value_name = "CSV")]
     pub check: Option<std::path::PathBuf>,
-    /// JSON calculation trace for one minute (default: final minute)
+    /// Full mechanical results as JSON, including bar temperatures and GFRP anchorage warnings
+    #[arg(long, requires = "project", value_name = "JSON")]
+    pub results: Option<std::path::PathBuf>,
+    /// Input JSON with optional start and end anchorage fields by minute [°C]
+    #[arg(long, requires = "results", value_name = "JSON")]
+    pub end_fields: Option<std::path::PathBuf>,
+    /// Input JSON for a variants, models or sweep comparison on the same thermal history
+    #[arg(long, requires_all = ["project", "comparison"], value_name = "JSON")]
+    pub compare: Option<std::path::PathBuf>,
+    /// JSON output for --compare
+    #[arg(long, requires = "compare", value_name = "JSON")]
+    pub comparison: Option<std::path::PathBuf>,
+    /// JSON calculation trace at one minute (default: final minute)
     #[arg(long, requires = "project", value_name = "JSON")]
     pub trace: Option<std::path::PathBuf>,
     /// Minute for --trace [min], including zero
@@ -360,7 +375,12 @@ fn write_case<W: Write>(
         points,
         ..
     } = case;
-    let bcs = section.boundaries();
+    let fire = case.project.as_ref().map_or(Fire::Iso834, |p| p.fire);
+    let bcs = section.boundaries_for(fire.gas());
+    let fire_name = match fire {
+        Fire::Iso834 => "ISO 834",
+        Fire::AstmE119 => "ASTM E119",
+    };
 
     writeln!(out, "# calcina {}", env!("CARGO_PKG_VERSION"))?;
     for line in &case.header {
@@ -368,7 +388,7 @@ fn write_case<W: Write>(
     }
     writeln!(
         out,
-        "# fire: ISO 834; concrete: EN 1992-1-2:2004 u=1.5 % lower lambda"
+        "# fire: {fire_name}; concrete: EN 1992-1-2:2004 u=1.5 % lower lambda"
     )?;
     writeln!(out, "# cell = {} mm, dt = {} s", case.cell_mm, DT)?;
     writeln!(out, "time_min,x_mm,y_mm,temp_c,tmax_c")?;
@@ -440,9 +460,18 @@ fn write_case<W: Write>(
 /// Check aliases before truncating any output, including the project itself.
 fn distinct_paths(args: &Args) -> io::Result<()> {
     let mut seen = Vec::new();
-    for path in [&args.project, &args.out, &args.check, &args.trace]
-        .into_iter()
-        .flatten()
+    for path in [
+        &args.project,
+        &args.end_fields,
+        &args.compare,
+        &args.out,
+        &args.check,
+        &args.trace,
+        &args.results,
+        &args.comparison,
+    ]
+    .into_iter()
+    .flatten()
     {
         let resolved = match path.canonicalize() {
             Ok(p) => p,
@@ -468,7 +497,7 @@ fn distinct_paths(args: &Args) -> io::Result<()> {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "project and output paths must be distinct: {}",
+                    "input and output paths must be distinct: {}",
                     path.display()
                 ),
             ));
@@ -482,15 +511,32 @@ fn distinct_paths(args: &Args) -> io::Result<()> {
 pub fn run(args: &Args) -> Result<(), Box<dyn Error>> {
     let case = validate(args)?;
     distinct_paths(args)?;
-    let mechanics = if args.check.is_some() || args.trace.is_some() {
-        let project = case
-            .project
+    let project = || {
+        case.project
             .as_ref()
-            .ok_or("mechanical output requires --project")?;
-        Some(Mechanics::new(project, &case.mesh)?)
+            .ok_or("mechanical output requires --project")
+    };
+    let mechanics = if args.check.is_some() || args.trace.is_some() || args.results.is_some() {
+        let fields = args
+            .end_fields
+            .as_ref()
+            .map(std::fs::read_to_string)
+            .transpose()?;
+        Some(Analysis::new(project()?, &case.mesh, fields.as_deref())?)
     } else {
         None
     };
+    let request = match (&args.compare, &args.comparison) {
+        (Some(input), Some(output)) => {
+            let request = ComparisonRequest::from_json(&std::fs::read_to_string(input)?)?;
+            request.validate(project()?, &case.mesh)?;
+            Some((request, output))
+        }
+        (None, None) => None,
+        _ => return Err("--compare and --comparison must be supplied together".into()),
+    };
+    let retain = args.results.is_some() || request.is_some();
+    let mut frames = Vec::new();
     let actions = case
         .project
         .as_ref()
@@ -503,10 +549,12 @@ pub fn run(args: &Args) -> Result<(), Box<dyn Error>> {
         .transpose()?
         .map(BufWriter::new);
     if let Some(out) = &mut csv {
-        writeln!(
-            out,
+        let header = if mechanics.as_ref().is_some_and(Analysis::is_aci) {
+            "time_min,m_n_fi_sagging_knm,m_n_fi_hogging_knm,v_n_fi_kn,m_ed_fi_knm,v_ed_fi_kn"
+        } else {
             "time_min,m_rd_fi_500_sagging_knm,m_rd_fi_500_hogging_knm,m_rd_fi_zones_sagging_knm,m_rd_fi_zones_hogging_knm,v_rd_fi_kn,m_ed_fi_knm,v_ed_fi_kn"
-        )?;
+        };
+        writeln!(out, "{header}")?;
     }
     let trace_minute = args.trace_minute.unwrap_or(case.minutes) as usize;
     let mut trace = args
@@ -520,30 +568,29 @@ pub fn run(args: &Args) -> Result<(), Box<dyn Error>> {
         None => Box::new(io::stdout().lock()),
     };
     write_case(&case, &mut BufWriter::new(&mut thermal), |minute, t| {
+        if retain {
+            frames.push(t.to_vec());
+        }
         let Some(method) = &mechanics else {
             return Ok(());
         };
         if let Some(out) = &mut csv {
-            let (iso, zones, shear) = method.point(minute, t)?;
+            let point = method.point(minute, t)?;
             write!(out, "{minute}")?;
-            for value in [
-                iso.sagging.moment(),
-                iso.hogging.moment(),
-                zones.sagging.moment(),
-                zones.hogging.moment(),
-                shear.resistance_n,
-            ] {
-                write!(out, ",")?;
-                if let Some(v) = value {
-                    write!(out, "{}", v / 1000.0)?;
-                }
-            }
-            for value in [actions.m_ed_fi_knm, actions.v_ed_fi_kn] {
+            let mut cell = |value: Option<f64>| -> io::Result<()> {
                 write!(out, ",")?;
                 if let Some(v) = value {
                     write!(out, "{v}")?;
                 }
+                Ok(())
+            };
+            for bending in std::iter::once(point.flexure).chain(point.zones) {
+                cell(bending.sagging.moment().map(|m| m / 1000.0))?;
+                cell(bending.hogging.moment().map(|m| m / 1000.0))?;
             }
+            cell(point.shear.and_then(|s| s.resistance_n).map(|v| v / 1000.0))?;
+            cell(actions.m_ed_fi_knm)?;
+            cell(actions.v_ed_fi_kn)?;
             writeln!(out)?;
         }
         if minute == trace_minute
@@ -557,6 +604,16 @@ pub fn run(args: &Args) -> Result<(), Box<dyn Error>> {
     })?;
     if let Some(out) = &mut csv {
         out.flush()?;
+    }
+    if let (Some(path), Some(method)) = (&args.results, &mechanics) {
+        let result = method.check(&frames)?;
+        let mut out = BufWriter::new(File::create(path)?);
+        serde_json::to_writer(&mut out, &result)?;
+        out.flush()?;
+    }
+    if let Some((request, path)) = request {
+        let comparison = Comparison::new(project()?, &case.mesh, &frames)?;
+        std::fs::write(path, request.execute(&comparison)?)?;
     }
     Ok(())
 }

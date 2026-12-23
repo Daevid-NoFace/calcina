@@ -1,11 +1,12 @@
+import type { Material } from './projectV3'
 import type { BuilderState, Dict } from './builder'
 
 export const faces = ['bottom', 'top'] as const
 export type Face = typeof faces[number]
 // Symbols survive immutable row edits but are never written to JSON.
 export const rowId = Symbol('row')
-export type Row = { n: number; diameter_mm: number; a_mm: number; [rowId]?: string }
-export type Stirrups = { diameter_mm: number; spacing_mm: number; legs: number; cover_mm: number; theta_deg?: number }
+export type Row = { material?: Material; n: number; diameter_mm: number; a_mm: number; [rowId]?: string }
+export type Stirrups = { material?: Material; f_fb_mpa?: number; diameter_mm: number; spacing_mm: number; legs: number; cover_mm: number; theta_deg?: number }
 export type Reinforcement = Partial<Record<Face, Row[]>> & { stirrups?: Stirrups }
 export type Actions = { m_ed_fi_knm?: number; v_ed_fi_kn?: number }
 export type MechanicalFields = {
@@ -82,10 +83,11 @@ export function barLabel(bar: Bar, t: Dict['editor']) {
   return `${t[bar.face]} · ${t.row} ${bar.layer + 1} · ${t.bar} ${bar.index + 1} · Ø${bar.diameter} mm`
 }
 
-/** A draft can fail layout checks, but must still be readable by the v2 parser. */
+/** A draft can fail layout checks, but must still be readable by the project parser. */
 export function complete(m?: MechanicalFields): boolean {
   const values = [m?.materials, m?.actions, m?.reinforcement?.stirrups, ...rowsOf(m?.reinforcement).map(x => x.row)]
   return values.every(group => !group || Object.entries(group).every(([key, v]) => {
+    if (key === 'material') return Object.values(v).every(x => x == null || typeof x === 'string' || Number.isFinite(x))
     if (v == null || typeof v === 'string') return true
     if (!Number.isFinite(v)) return false
     return !['legs', 'n'].includes(key) || (Number.isInteger(v) && v >= 0 && v <= 0xffffffff)

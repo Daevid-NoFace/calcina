@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M4 planned. Next is M4.1 (`PYRO-35`), sources.
+**Current step:** M4.17 (`PYRO-51`), release v0.4.0.
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -545,7 +545,7 @@ traceable calculation report. Tasks are `PYRO-22` to `PYRO-34`
     Published the [120-minute beam](examples/reinforced-120.json) and its
     [English calculation report](https://github.com/Daevid-NoFace/calcina/releases/download/v0.3.0/reinforced-120.pdf).
 
-## M4: FRP and comparison (planned)
+## M4: FRP and comparison (in progress)
 
 Fire resistance of beams and slabs reinforced with GFRP bars, alone or mixed
 with steel, plus comparison of variants, FRP models and parameter sweeps.
@@ -556,19 +556,19 @@ planning session of 2026-12-18:
   the EC2 500 °C reduced section from M3. Whitney block (β1 by f'c,
   ε_cu = 0.003), φ = 1.0 in the fire situation, FRP in compression ignored.
   Every factor carries its clause key (`aci_440_11.*`). The maintainer
-  provides the ACI 440.11-22 text; no clause is coded from memory.
-- **FRP temperature models:** Bisby (2005) sigmoid fit for strength and
-  modulus is the default; Saafi (2002) linear law (thesis Tables 4–5) is
-  selectable, for comparison and for the legacy tests. Parameters come from
-  the published papers, cited in the module docs.
+  provided Chapter 22 in SI and approved the published ACI text and
+  SI appendix for its cross-references. Verify each clause before coding.
+- **FRP temperature models:** normalize Bisby's sigmoid fits for strength
+  and modulus separately at 20 °C (default). Use Saafi (2002) with the
+  thesis Tables 4–5 cold endpoint for comparisons and legacy tests.
 - **Reinforcement:** material per bar row (`steel` or `gfrp`), so hybrid
-  sections are allowed. GFRP rows carry f_fu, E_f, T_g and the model. GFRP
+  sections are allowed. GFRP rows carry f_fu, E_f, optional T_g and the model. GFRP
   stirrups with the bend-strength reduction of ACI 440.11-22. Bar and stirrup
   temperatures as in M3 (interpolated at the centre or at point P).
-- **Anchorage / T_g:** check the bar temperature in the anchorage zone
-  against T_g; the exact criterion is fixed in step 1 from the sources found.
-  Steel keeps the M3 assumption (anchorage assumed, not verified).
-- **Fire:** ASTM E119 standard curve, needed to reproduce the thesis test.
+- **Anchorage / T_g:** warn independently when either GFRP end reaches
+  T_g. Missing end temperatures leave the check unevaluated unless a
+  crossing is known. Steel keeps the M3 anchorage assumption.
+- **Fire:** ASTM E119 standard curve for the thesis comparison.
 - **Comparison:** (a) A/B variants of one project with overlaid R(t) and a
   difference table; (b) the same project under each FRP model;
   (c) sensitivity sweep of one mechanical parameter (axis distance, Ø, bar
@@ -579,39 +579,79 @@ planning session of 2026-12-18:
   "legacy gives X, the standard says Y, Calcina gives Y" test, or the README
   records why it does not apply.
 
-1. [ ] **Sources** (`PYRO-35`). ACI 440.11-22 clauses needed (maintainer
-   supplies the PDF); Bisby and Saafi parameters; ASTM E119 table; T_g
-   anchorage criterion; bounded search for published GFRP beam fire tests
-   (GangaRao & Vijay, Nadjai, Abbasi & Hogg, Nigro…). Output:
-   `docs/validation/frp/README.md` with what was found or not found.
-2. [ ] **FRP material laws** (`PYRO-36`). `standards/frp.rs`: Bisby and Saafi
-   k_f(T), k_E(T). Check: every published point and the thesis tables.
-3. [ ] **ASTM E119 fire** (`PYRO-37`). Check: tabulated points; the thermal
-   run of the Annex A beam stays byte-identical under ISO 834.
-4. [ ] **Project v3** (`PYRO-38`). Material per row, GFRP properties, GFRP
-   stirrups, ASTM E119; v1/v2 read; CLI reads v3.
-5. [ ] **Elastic-brittle bars in the equilibrium engine** (`PYRO-39`).
-   Generalize `SteelBar` to a bar law; handle FRP-rupture-controlled
-   sections (concrete strain below ε_cu). Check: hand calculations for
-   compression- and rupture-controlled GFRP sections and a hybrid one.
-6. [ ] **Flexure, ACI 440.11-22 on the reduced section** (`PYRO-40`).
-   M_n,fi(t), t_fail, trace. Check: uniform 20 °C = cold ACI result (1e-6).
-7. [ ] **Shear, ACI 440.11-22** (`PYRO-41`). V_c with reduced width, GFRP
-   stirrups at point P, steel stirrups with GFRP longitudinal bars. Check:
-   hand calculation at 20 °C and with imposed temperatures.
-8. [ ] **Anchorage / T_g check** (`PYRO-42`). Check: imposed fields.
-9. [ ] **Legacy SCBEAM tests** (`PYRO-43`). The 7 bugs in the legacy
-   CLAUDE.md, one test each or a recorded reason.
-10. [ ] **Validation** (`PYRO-44`). Thesis flexure test (305×533, 8Ø16 GFRP,
-    ASTM E119; failed at 70 min with 125.6 kN·m, thesis model 129.5 kN·m);
-    thesis Table 18 shear beams vs Saafi; published cases from step 1.
-11. [ ] **Comparison core** (`PYRO-45`). Variants, model swap and sweeps on
-    one cached thermal result. Check: a sweep point equals the single run.
-12. [ ] **WASM and CLI** (`PYRO-46`). Check: core vs wasm and CLI results.
-13. [ ] **Mockups** (`PYRO-47`). FRP editor and comparison workspace.
-14. [ ] **Web: FRP reinforcement editor** (`PYRO-48`).
-15. [ ] **Web: comparison workspace** (`PYRO-49`).
-16. [ ] **Web: report** (`PYRO-50`). GFRP trace, T_g check, comparison annex.
+1. [x] **[Sources](validation/frp/README.md)** (`PYRO-35`). Verified ACI
+   440.11-22 Chapter 22 (SI), listed missing clauses, cross-checked the
+   material fits and E119 temperatures, and separated the thesis cases
+   from the published furnace tests.
+2. [x] **FRP material laws** (`PYRO-36`). `standards/frp.rs` provides
+   k_f(T) and k_E(T). Tests cover the raw and normalized Bisby curves,
+   both thesis tables and the Saafi strength jump just above 20 °C.
+3. [x] **ASTM E119 fire** (`PYRO-37`). Checked all 61 tabulated points,
+   linear interpolation and the 8 h plateau. ISO 834 stayed byte-identical
+   on the Annex A beam (all 240 steps, nodal maxima and minute CSV).
+   Files v1 and v2 remain ISO-only.
+4. [x] **[Project v3](examples/hybrid-astm.json)** (`PYRO-38`). Explicit steel
+   or GFRP per row and stirrup. The CLI reads v1–v3 and solves ISO 834 or
+   ASTM E119. V2 steel CSV and trace survive migration byte for byte.
+   The editor stays on v1/v2 until it can preserve v3 inputs.
+5. [x] **Elastic-brittle bars in the equilibrium engine** (`PYRO-39`).
+   `solve_with_laws` checks concrete crushing, first GFRP rupture and
+   simultaneous failure with a strain-dependent equivalent block.
+   [Hand checks](validation/frp/README.md#hand-checks) cover both bending
+   signs, a change in governing layer and steel outside the retained face.
+   Peak relative depth and moment errors were 7.451e-10. The reference
+   parabola is confined to tests. The production law belongs to PYRO-40.
+6. [x] **[Flexure on the reduced section](validation/frp/README.md#flexure-on-the-reduced-section)**
+   (`PYRO-40`). The Rust core computes signed nominal moment histories,
+   first failure and traces for longitudinal GFRP and hybrid layouts.
+   The cold Whitney check matched the analytical solution within 1.31e-9
+   relative error (target 1e-6). At earlier rupture Calcina normalizes a
+   parabola-rectangle block to Whitney and reports the R22.3.1.1 comparison
+   separately for intact, singly reinforced rectangles.
+7. [x] **[One-way shear on the reduced section](validation/frp/README.md#one-way-shear-on-the-reduced-section)**
+   (`PYRO-41`). The Rust core solves cracked elastic equilibrium for V_c
+   and samples each GFRP or steel leg at P. GFRP stirrups require the design
+   bend strength `f_fb_mpa` for shear. Hand checks gave 131.429 kN at 20 °C,
+   88.108 kN with imposed temperatures and 188.619 kN with steel stirrups
+   in the same hot field.
+8. [x] **[Anchorage / T_g check](validation/frp/README.md#anchorage-temperature--pyro-42)**
+   (`PYRO-42`). Independent end fields on the section mesh track the
+   hottest bar in each longitudinal GFRP row. The first observed reach
+   survives cooling and missing samples. Imposed fields and a hot ASTM
+   E119 span with cool ends confirm the warning is separate from flexure
+   and shear.
+9. [x] **[SCBEAM regressions](validation/frp/README.md#scbeam-regressions)**
+   (`PYRO-43`). Nine Rust tests cover all seven entries in SCBEAM's
+   `CLAUDE.md`. The reference notes record Java outputs at `662eca5`,
+   independent checks and differences between the two design methods.
+10. [x] **[Validation](validation/frp/README.md#beam-comparisons)** (`PYRO-44`).
+    Calcina gives 123.92 kN·m vs 125.6 and 129.5 for the thesis beam at
+    70 min under ASTM E119. All 12 shear results exceed Table 18's Saafi column.
+    Separate checks compare 18 temperatures from two Abbasi and Hogg
+    furnace tests. The 70 min reference remains a prediction.
+11. [x] **[Comparison core](validation/frp/README.md#mechanical-comparisons)**
+    (`PYRO-45`). A/B curves, signed differences and Bisby vs Saafi reuse
+    one thermal history. All five mechanical sweeps match standalone
+    flexure and shear times on the 61-frame ASTM E119 hybrid example.
+12. [x] **[WASM and CLI](../README.md#mechanical-results)** (`PYRO-46`).
+    Shared JSON exposes GFRP checks, independent end fields, traces and
+    comparisons. Tests compare both interfaces with the core and check
+    the compiled WASM against native hybrid beam results. Steel keeps its
+    CSV and JSON formats. The editor still protects v3 files.
+13. [x] **[Mockups](design/m4-13/README.md)** (`PYRO-47`). The maintainer
+    selected C for both workspaces. Edit reinforcement on the section and
+    compare equal-scale details in a dedicated workspace. Desktop, tablet
+    and phone frames cover variants, models, sweeps and partial results.
+14. [x] **Web: FRP reinforcement editor** (`PYRO-48`). Edit materials by row
+    and stirrup, save v3 projects and inspect partial ACI results. Imported
+    anchorage histories stay in the session and clear on thermal changes.
+15. [x] **[Web: comparison workspace](../README.md#mechanical-comparisons)** (`PYRO-49`).
+    Compare compatible projects or Bisby and Saafi on one thermal history.
+    Resume parameter sweeps, promote a sample to B and export v3 projects,
+    CSV tables and PNG or SVG plots.
+16. [x] **[Web: report](../README.md#reproducible-reports)** (`PYRO-50`).
+    GFRP trace, anchorage temperature warnings and optional comparison annex.
+    Restore reproducibility archives and compare recalculated results.
 17. [ ] **Release v0.4.0** (`PYRO-51`).
 
 ## Later milestones

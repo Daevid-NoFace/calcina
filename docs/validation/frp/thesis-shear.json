@@ -1,0 +1,14 @@
+[
+  {"beam":  1, "section_mm": [200, 300], "cover_mm": 30, "bars_mm": [12, 12, 12], "links_mm": [8, 125],  "minute": 45, "ec2_kn": 24.19, "saafi_kn": 25.56},
+  {"beam":  2, "section_mm": [250, 300], "cover_mm": 30, "bars_mm": [16, 16],     "links_mm": [8, 125],  "minute": 45, "ec2_kn": 25.63, "saafi_kn": 27.09},
+  {"beam":  3, "section_mm": [250, 400], "cover_mm": 30, "bars_mm": [16, 16, 16], "links_mm": [8, 125],  "minute": 45, "ec2_kn": 40.12, "saafi_kn": 42.41},
+  {"beam":  4, "section_mm": [250, 400], "cover_mm": 30, "bars_mm": [16, 16, 16], "links_mm": [8, 135],  "minute": 45, "ec2_kn": 38.54, "saafi_kn": 40.66},
+  {"beam":  5, "section_mm": [250, 400], "cover_mm": 30, "bars_mm": [16, 16, 16], "links_mm": [8, 150],  "minute": 45, "ec2_kn": 36.58, "saafi_kn": 38.53},
+  {"beam":  6, "section_mm": [250, 500], "cover_mm": 30, "bars_mm": [20, 16, 20], "links_mm": [8, 125],  "minute": 45, "ec2_kn": 53.72, "saafi_kn": 57.15},
+  {"beam":  7, "section_mm": [300, 400], "cover_mm": 30, "bars_mm": [12, 12, 12], "links_mm": [10, 150], "minute": 60, "ec2_kn": 16.72, "saafi_kn": 21.24},
+  {"beam":  8, "section_mm": [300, 400], "cover_mm": 30, "bars_mm": [16, 16, 16], "links_mm": [10, 150], "minute": 60, "ec2_kn": 19.46, "saafi_kn": 24.47},
+  {"beam":  9, "section_mm": [300, 400], "cover_mm": 30, "bars_mm": [20, 20, 20], "links_mm": [10, 150], "minute": 60, "ec2_kn": 24.53, "saafi_kn": 27.48},
+  {"beam": 10, "section_mm": [350, 650], "cover_mm": 30, "bars_mm": [20, 20, 20], "links_mm": [10, 240], "minute": 70, "ec2_kn": 11.88, "saafi_kn": 27.45},
+  {"beam": 11, "section_mm": [350, 650], "cover_mm": 40, "bars_mm": [20, 20, 20], "links_mm": [10, 240], "minute": 70, "ec2_kn": 50.82, "saafi_kn": 56.95},
+  {"beam": 12, "section_mm": [350, 650], "cover_mm": 50, "bars_mm": [20, 20, 20], "links_mm": [10, 240], "minute": 70, "ec2_kn": 79.29, "saafi_kn": 83.01}
+]

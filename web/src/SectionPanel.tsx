@@ -1,3 +1,4 @@
+import { fireName } from './projectV3'
 import { barLabel, rowsOf, type Bar } from './reinforcement'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -74,7 +75,8 @@ const dimCenter = (l: DimLine, s: Scene): [number, number] =>
   l.orient === 'h' ? [(s.X(l.from) + s.X(l.to)) / 2, s.Y(l.at) + l.offset] : [s.X(l.at) + l.offset, (s.Y(l.from) + s.Y(l.to)) / 2]
 
 
-export function SectionPanel({ bars, selected, select, state, setState, insp, wasmFailed, last, meshOn, setMeshOn, draft }: {
+export function SectionPanel({ openElement, bars, selected, select, state, setState, insp, wasmFailed, last, meshOn, setMeshOn, draft }: {
+  openElement?: (id: string) => void
   bars: Bar[]
   selected?: string
   select: (id: string) => void
@@ -128,11 +130,13 @@ export function SectionPanel({ bars, selected, select, state, setState, insp, wa
     return { ...l, offset: Math.sign(l.offset) * (l.orient === 'v' ? compact ? 50 : complex ? 54 : 74 : 30) }
   }) : [], [scene, outline, template, compact, complex])
   const n = outline.length / 2
-  const steel = state.mechanical?.reinforcement
-  const active = rowsOf(steel).find(x => x.id === selected)
+  const layout = state.mechanical?.reinforcement
+  const rows = rowsOf(layout)
+  const gfrpRows = new Set(rows.filter(x => x.row.material?.type === 'gfrp').map(x => x.id))
+  const active = rows.find(x => x.id === selected)
   const width = Math.max(...outline.filter((_, i) => i % 2 === 0))
   const sx = template === 'slab' ? width / 1000 : 1
-  const stirrup = steel?.stirrups
+  const stirrup = layout?.stirrups
   const web = template === 'slab' ? 1000 : Number(state.dims.bw ?? state.dims.b)
   const height = Number(state.dims.h)
   const names = (template === 'i_beam' ? (n === 12 ? b.edgeNames.i12 : b.edgeNames.i8) : b.edgeNames[template]).split('|')
@@ -173,7 +177,7 @@ export function SectionPanel({ bars, selected, select, state, setState, insp, wa
   const layers = [
     { label: b.cotas, on: dimensions, toggle: showDimensions },
     { label: text.exposure, on: boundary, toggle: showBoundary },
-    ...(steel ? [{ label: t.editor.reinforcement, on: reinforced, toggle: showReinforced }] : []),
+    ...(layout ? [{ label: t.editor.reinforcement, on: reinforced, toggle: showReinforced }] : []),
     { label: text.mesh, on: meshOn, toggle: setMeshOn },
   ]
   const nodeCount = insp?.ok ? insp.nodes.toLocaleString(lang) : '—'
@@ -219,6 +223,7 @@ export function SectionPanel({ bars, selected, select, state, setState, insp, wa
     expand(false)
     select(bar.row)
     selectBar(bar)
+    openElement?.(bar.row)
     if (!compact) setInspectorOpen(true)
   }
 
@@ -245,7 +250,7 @@ export function SectionPanel({ bars, selected, select, state, setState, insp, wa
         <ActionSummary actions={state.mechanical?.actions} slab={slab} sidebar />
         <section>
           <h3>{t.hypTitle}</h3><p>{t.spallingShort}</p>
-          <details><summary className="model-link">{t.shell.details}</summary><p>{t.hyp}</p>
+          <details><summary className="model-link">{t.shell.details}</summary><p>{t.hyp.replace('{fire}', fireName[state.fire])}</p>
             <strong>{t.spallingTitle}</strong><p>{t.spallingLong}</p>
           </details>
         </section>
@@ -265,6 +270,11 @@ export function SectionPanel({ bars, selected, select, state, setState, insp, wa
         <div className="model-columns">
           {DIM_KEYS[template].map(key => <div key={key}>{field(key)}</div>)}
         </div>
+        <label className="model-label">{t.fireCurve}
+          <select value={state.fire} onChange={event => setState({ ...state, fire: event.target.value as keyof typeof fireName })}>
+            {Object.entries(fireName).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          </select>
+        </label>
         {field('duration')}
         {banner && <p className="model-error">{banner}</p>}
         <hr />
@@ -322,7 +332,10 @@ export function SectionPanel({ bars, selected, select, state, setState, insp, wa
                 const w = scene.X((width + span) / 2) - x, h = scene.Y(a) - y
                 // Once the pitch falls below a pixel, draw at pixel resolution.
                 const legs = Math.min(stirrup.legs, Math.max(2, Math.ceil(w) + 1))
-                return <g stroke="#64748b" fill="none" strokeWidth={2} pointerEvents="none">
+                return <g stroke={stirrup.material?.type === 'gfrp' ? '#00796b' : '#64748b'} fill="none" strokeWidth={2} role="button" tabIndex={0}
+                  aria-label={t.editor.stirrups} className="model-bar" onClick={() => openElement?.('links')}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openElement?.('links') } }}>
+                  <rect x={x} y={y} width={w} height={h} rx={5} stroke="transparent" strokeWidth={12} />
                   <rect x={x} y={y} width={w} height={h} rx={5} />
                   {Array.from({ length: legs - 2 }, (_, k) => {
                     const xx = x + w * (k + 1) / (legs - 1)
@@ -338,7 +351,7 @@ export function SectionPanel({ bars, selected, select, state, setState, insp, wa
                 const label = barLabel(bar, t.editor)
                 const ring = currentBar?.key === bar.key
                 return <g key={bar.key} transform={`translate(${x},${y})`}>
-                  <circle r={r} fill={accent ? 'var(--selection)' : '#334155'} stroke="white" strokeWidth={1} />
+                  <circle r={r} fill={accent ? 'var(--selection)' : gfrpRows.has(bar.row) ? '#00796b' : '#334155'} stroke="white" strokeWidth={1} />
                   {ring && <circle r={r + 3} fill="none" stroke="var(--selection)" strokeWidth={2} />}
                   {!previous && <circle r={Math.max(r, compact ? 15 : 10)} fill="transparent" role="button" tabIndex={0}
                     aria-label={label} aria-pressed={ring} className="model-bar" onClick={() => selectOnDrawing(bar)}
@@ -354,12 +367,12 @@ export function SectionPanel({ bars, selected, select, state, setState, insp, wa
             {axis && <path d={`M${scene.X(scene.W)} ${axisY}h18V${faceY}h-18`} />}
           </g>
         </svg>
-        {currentBar && <div className="model-bar-label" style={{
+        {currentBar && <button type="button" onClick={() => selectOnDrawing(currentBar)} className="model-bar-label" style={{
           top: compact ? '54%' : Math.max(124, Math.min(scene.height - 98,
             scene.Y(currentBar.y) + (currentBar.face === 'bottom' ? -80 : 80))) }}>
           <strong>{t.editor[currentBar.face]} {currentBar.layer + 1} · {t.editor.bar} {currentBar.index + 1}</strong>
           <span>({+currentBar.x.toFixed(2)}, {+currentBar.y.toFixed(2)}) mm{!compact && ' · Ø' + currentBar.diameter}</span>
-        </div>}
+        </button>}
         {previous && reinforced && <div className="model-bar-label">
           <span>{text.last}</span><strong>{previous.row.n} × Ø{previous.row.diameter_mm}</strong>
         </div>}
@@ -379,8 +392,8 @@ export function SectionPanel({ bars, selected, select, state, setState, insp, wa
               value={Number.isFinite(active.row.a_mm) ? active.row.a_mm : ''}
               onChange={event => {
                 const a_mm = event.currentTarget.valueAsNumber
-                const rows = steel![active.face]!.map(row => row === active.row ? { ...row, a_mm } : row)
-                setState({ ...state, mechanical: { ...state.mechanical, reinforcement: { ...steel, [active.face]: rows } } })
+                const rows = layout![active.face]!.map(row => row === active.row ? { ...row, a_mm } : row)
+                setState({ ...state, mechanical: { ...state.mechanical, reinforcement: { ...layout, [active.face]: rows } } })
               }} />mm
           </label>
         </div>}

@@ -5,12 +5,12 @@
 //!
 //! ```json
 //! {
-//!   "version": 2,
+//!   "version": 3,
 //!   "section": { "tee": { "bf": 480, "hf": 160, "bw": 160, "h": 480 } },
 //!   "exposure": ["fire", "fire", "fire", "adiabatic", "ambient", "adiabatic", "fire", "fire"],
 //!   "fire": "iso834",
 //!   "duration_min": 120,
-//!   "reinforcement": { "bottom": [{ "n": 3, "diameter_mm": 16, "a_mm": 35 }] },
+//!   "reinforcement": { "bottom": [{ "n": 3, "diameter_mm": 16, "a_mm": 35, "material": { "type": "steel" } }] },
 //!   "materials": { "f_ck_mpa": 30 },
 //!   "actions": { "m_ed_fi_knm": 60 }
 //! }
@@ -21,16 +21,18 @@
 //! geometry and mechanical inputs.
 
 mod report;
+mod v2;
 pub use report::Report;
 
+use crate::fire::Gas;
 use crate::reinforcement::{
     Actions, Bar, Materials, MechanicalInputError, PlacedRow, Reinforcement,
 };
 use crate::section::{Exposure, Section, SectionError, Template};
 use serde::{Deserialize, Serialize};
 
-/// Current project file version. Version 1 thermal projects are also accepted.
-pub const VERSION: u32 = 2;
+/// Current project file version. The reader also accepts versions 1 and 2.
+pub const VERSION: u32 = 3;
 
 /// Section shape of a project; all lengths in millimetres.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -116,6 +118,19 @@ pub enum Fire {
     /// ISO 834 standard fire
     #[serde(rename = "iso834")]
     Iso834,
+    /// ASTM E119 standard fire, available from version 3.
+    #[serde(rename = "astm_e119")]
+    AstmE119,
+}
+
+impl Fire {
+    /// Gas curve to pass to [`Section::boundaries_for`] for the exposed edges.
+    pub fn gas(self) -> Gas {
+        match self {
+            Self::Iso834 => Gas::Iso834,
+            Self::AstmE119 => Gas::AstmE119,
+        }
+    }
 }
 
 /// A simulation project as stored in the JSON file.
@@ -134,7 +149,7 @@ pub struct Project {
     pub fire: Fire,
     /// Fire duration [min]
     pub duration_min: u32,
-    /// Optional conventional steel reinforcement.
+    /// Optional steel, GFRP or hybrid reinforcement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reinforcement: Option<Reinforcement>,
     /// Optional mechanical material properties; absent uses [`Materials::default`].
@@ -175,10 +190,7 @@ impl std::fmt::Display for ProjectError {
         match self {
             Self::Json(msg) => write!(f, "invalid project file: {msg}"),
             Self::UnsupportedVersion(v) => {
-                write!(
-                    f,
-                    "unsupported project version {v} (expected 1 or {VERSION})"
-                )
+                write!(f, "unsupported project version {v}")
             }
             Self::ExposureCount { expected, got } => {
                 write!(
@@ -208,9 +220,15 @@ impl Project {
     ///
     /// The version is read first, so a file from a
     /// newer version reports [`ProjectError::UnsupportedVersion`] whatever else it holds.
-    /// Version 1 is upgraded to version 2 without mechanical inputs. See [`Project::section`]
-    /// for the second stage of validation.
+    /// Version 1 stays thermal-only. Version 2 rows and stirrups become explicit steel.
+    /// See [`Project::section`] for the second stage of validation.
     pub fn from_json(s: &str) -> Result<Project, ProjectError> {
+        Self::from_json_up_to(s, VERSION)
+    }
+
+    /// Read and upgrade a project only if the caller supports the original file version.
+    /// Editors can use this to avoid losing fields they cannot save.
+    pub fn from_json_up_to(s: &str, max_version: u32) -> Result<Project, ProjectError> {
         // Inspect the header before decoding the body. Track the presence of v2 fields so
         // a v1 file with a v2-only key still fails even if the key's value is null.
         fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
@@ -230,7 +248,7 @@ impl Project {
         }
         let header: Header =
             serde_json::from_str(s).map_err(|e| ProjectError::Json(e.to_string()))?;
-        if !matches!(header.version, 1 | VERSION) {
+        if !(1..=VERSION.min(max_version)).contains(&header.version) {
             return Err(ProjectError::UnsupportedVersion(header.version));
         }
         if header.version == 1
@@ -240,8 +258,17 @@ impl Project {
                 "reinforcement, materials, actions and report require project version 2".into(),
             ));
         }
-        let mut p: Project =
-            serde_json::from_str(s).map_err(|e| ProjectError::Json(e.to_string()))?;
+        let mut p: Project = if header.version == 2 {
+            v2::read(s)
+        } else {
+            serde_json::from_str(s)
+        }
+        .map_err(|e| ProjectError::Json(e.to_string()))?;
+        if header.version < 3 && p.fire != Fire::Iso834 {
+            return Err(ProjectError::Json(
+                "ASTM E119 requires project version 3".into(),
+            ));
+        }
         if p.duration_min == 0 {
             return Err(ProjectError::InvalidDuration);
         }
@@ -252,11 +279,9 @@ impl Project {
         Ok(p)
     }
 
-    /// Pretty-printed JSON of the project.
+    /// Pretty-printed JSON. Imported projects are written in the current format.
     pub fn to_json(&self) -> String {
-        // Serialization cannot fail. Non-finite lengths are written as `null`, which `from_json`
-        // rejects; such a project is invalid anyway (`section()` rejects it).
-        serde_json::to_string_pretty(self).expect("project serialization cannot fail")
+        serde_json::to_string_pretty(self).expect("project is serializable")
     }
 
     /// Builds the validated [`Section`]: template geometry (errors as
@@ -310,7 +335,10 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::reinforcement::ReinforcementMaterial::{Gfrp, Steel};
+    use crate::standards::frp::FrpModel;
     use Exposure::{Adiabatic, Ambient, Fire as F};
+    use serde_json::{Value, json};
 
     fn shapes() -> Vec<Shape> {
         vec![
@@ -457,6 +485,220 @@ mod tests {
     }
 
     const TEE: &str = r#"{"version":1,"section":{"tee":{"bf":480,"hf":160,"bw":160,"h":480}},"fire":"iso834","duration_min":120}"#;
+    const HYBRID: &str = include_str!("../../../docs/examples/hybrid-astm.json");
+
+    #[test]
+    fn v2_upgrade_makes_every_steel_material_explicit_and_preserves_report() {
+        let input = include_str!("../../../docs/examples/reinforced-120.json");
+        let p = Project::from_json(input).unwrap();
+        assert_eq!(p.version, 3);
+        assert!(p.report.is_some());
+        let saved = json!(p);
+        for key in ["bottom", "top"] {
+            assert_eq!(
+                saved["reinforcement"][key][0]["material"],
+                json!({"type":"steel"})
+            );
+        }
+        assert_eq!(
+            saved["reinforcement"]["stirrups"]["material"],
+            json!({"type":"steel"})
+        );
+        assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
+        assert!(
+            p.longitudinal_bars()
+                .unwrap()
+                .all(|bar| bar.material == Steel {})
+        );
+
+        for key in ["bottom", "top", "stirrups"] {
+            let mut file: Value = serde_json::from_str(input).unwrap();
+            let entry = &mut file["reinforcement"][key];
+            let entry = if key == "stirrups" {
+                entry
+            } else {
+                &mut entry[0]
+            };
+            entry["material"] = Value::Null;
+            assert!(matches!(
+                Project::from_json(&file.to_string()),
+                Err(ProjectError::Json(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn v3_preserves_materials_on_bars_and_stirrups() {
+        let p = Project::from_json(HYBRID).unwrap();
+        assert_eq!(p.fire, Fire::AstmE119);
+        let bars: Vec<_> = p.longitudinal_bars().unwrap().map(|b| b.material).collect();
+        let bottom = Gfrp {
+            f_fu_mpa: 1000.0,
+            e_f_mpa: 50000.0,
+            t_g_c: Some(110.0),
+            model: FrpModel::Saafi,
+        };
+        assert_eq!(bars, [bottom, bottom, bottom, Steel {}, Steel {}]);
+        let stirrups = p.reinforcement.as_ref().unwrap().stirrups.unwrap();
+        assert_eq!(stirrups.f_fb_mpa, Some(450.0));
+        assert_eq!(
+            stirrups.material,
+            Gfrp {
+                f_fu_mpa: 900.0,
+                e_f_mpa: 48000.0,
+                t_g_c: None,
+                model: FrpModel::Bisby,
+            }
+        );
+        let saved = json!(p);
+        let material = &saved["reinforcement"]["stirrups"]["material"];
+        assert_eq!(material["model"], "bisby");
+        assert!(material.get("t_g_c").is_none());
+        assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
+    }
+
+    #[test]
+    fn bend_strength_is_optional_in_v3_and_specific_to_gfrp_stirrups() {
+        let mut file: Value = serde_json::from_str(HYBRID).unwrap();
+        file["reinforcement"]["stirrups"]
+            .as_object_mut()
+            .unwrap()
+            .remove("f_fb_mpa");
+        let old = Project::from_json(&file.to_string()).unwrap();
+        old.section().unwrap();
+        assert!(!old.to_json().contains("f_fb_mpa"));
+        for (bend, steel) in [(0, false), (-1, false), (901, false), (450, true)] {
+            let mut p = old.clone();
+            let links = p.reinforcement.as_mut().unwrap().stirrups.as_mut().unwrap();
+            links.f_fb_mpa = Some(f64::from(bend));
+            if steel {
+                links.material = Steel {};
+            }
+            let ProjectError::Mechanical(e) = p.section().unwrap_err() else {
+                panic!("expected invalid bend strength");
+            };
+            assert_eq!(e.path, "reinforcement.stirrups.f_fb_mpa");
+        }
+    }
+
+    #[test]
+    fn v3_requires_strict_materials_on_every_row_and_stirrup() {
+        let original: Value = serde_json::from_str(HYBRID).unwrap();
+        for path in [
+            "/reinforcement/bottom/0",
+            "/reinforcement/top/0",
+            "/reinforcement/stirrups",
+        ] {
+            let mut file = original.clone();
+            file.pointer_mut(path)
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .remove("material");
+            assert!(
+                matches!(
+                    Project::from_json(&file.to_string()),
+                    Err(ProjectError::Json(_))
+                ),
+                "{path}"
+            );
+        }
+        for invalid in [
+            Value::Null,
+            json!("steel"),
+            json!(["steel"]),
+            json!(["gfrp", 900, 48000, 110, "saafi"]),
+            json!({}),
+            json!({"type":"frp"}),
+            json!({"type":"steel","model":"bisby"}),
+            json!({"type":"steel","f_fu_mpa":900}),
+            json!({"type":"gfrp","e_f_mpa":50000}),
+            json!({"type":"gfrp","f_fu_mpa":1000}),
+            json!({"type":"gfrp","f_fu_mpa":1000,"e_f_mpa":50000,"model":"other"}),
+            json!({"type":"gfrp","f_fu_mpa":1000,"e_f_mpa":50000,"model":{"bisby":null}}),
+            json!({"type":"gfrp","f_fu_mpa":1000,"e_f_mpa":50000,"typo":1}),
+        ] {
+            let mut file = original.clone();
+            file["reinforcement"]["top"][0]["material"] = invalid.clone();
+            assert!(
+                matches!(
+                    Project::from_json(&file.to_string()),
+                    Err(ProjectError::Json(_))
+                ),
+                "{invalid}"
+            );
+        }
+        let duplicate = HYBRID.replace(
+            "\"type\": \"steel\"",
+            "\"type\": \"steel\", \"type\": \"steel\"",
+        );
+        assert!(matches!(
+            Project::from_json(&duplicate),
+            Err(ProjectError::Json(_))
+        ));
+    }
+
+    #[test]
+    fn gfrp_validation_locates_the_invalid_property() {
+        for (path, field, value, expected) in [
+            (
+                "/reinforcement/bottom/0/material",
+                "f_fu_mpa",
+                0,
+                "reinforcement.bottom[0].material.f_fu_mpa",
+            ),
+            (
+                "/reinforcement/stirrups/material",
+                "e_f_mpa",
+                -1,
+                "reinforcement.stirrups.material.e_f_mpa",
+            ),
+        ] {
+            let mut file: Value = serde_json::from_str(HYBRID).unwrap();
+            file.pointer_mut(path).unwrap()[field] = value.into();
+            let project = Project::from_json(&file.to_string()).unwrap();
+            let ProjectError::Mechanical(e) = project.section().unwrap_err() else {
+                panic!("expected invalid GFRP property");
+            };
+            assert_eq!(e.path, expected);
+        }
+    }
+
+    #[test]
+    fn astm_e119_requires_v3() {
+        for version in [1, 2] {
+            let mut file: serde_json::Value = serde_json::from_str(TEE).unwrap();
+            file["version"] = version.into();
+            file["fire"] = "astm_e119".into();
+            assert!(matches!(
+                Project::from_json(&file.to_string()),
+                Err(ProjectError::Json(_))
+            ));
+        }
+        let mut p = Project::from_json(TEE).unwrap();
+        p.fire = Fire::AstmE119;
+        assert!(p.to_json().contains("\"astm_e119\""));
+        assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
+    }
+
+    #[test]
+    fn fire_selection_changes_only_the_exposed_gas_curve() {
+        use crate::thermal2d::Boundary;
+
+        let mut p = proj(Shape::Slab { h: 200.0 }, None);
+        let section = p.section().unwrap();
+        let initial = section.boundaries_for(p.fire.gas());
+        assert_eq!(initial, section.boundaries());
+        p.fire = Fire::AstmE119;
+        let astm = section.boundaries_for(p.fire.gas());
+        assert_eq!(astm.len(), 2);
+        assert_eq!(astm[1], initial[1]);
+        let Boundary::Convection { h, emissivity, gas } = astm[0].1 else {
+            panic!("expected convection on the exposed slab face");
+        };
+        assert_eq!((h, emissivity), (25.0, 0.7));
+        assert_eq!(gas.temperature(60.0 * 60.0), 927.0);
+    }
 
     #[test]
     fn errors() {
@@ -475,8 +717,8 @@ mod tests {
             Err(ProjectError::Json(_))
         ));
         assert_eq!(
-            Project::from_json(r#"{"version":3,"nonsense":true}"#),
-            Err(ProjectError::UnsupportedVersion(3))
+            Project::from_json(r#"{"version":4,"nonsense":true}"#),
+            Err(ProjectError::UnsupportedVersion(4))
         );
         assert!(matches!(
             Project::from_json(&TEE.replace("\"version\":1,", "")),

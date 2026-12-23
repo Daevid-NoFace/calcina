@@ -14,7 +14,7 @@ const numeric = (t: Template) => Object.fromEntries(Object.entries(DEFAULT_DIMS[
 describe('buildProject', () => {
   it('initial state is today\'s 3-face beam, 120 min', () => {
     expect(parse(initialState)).toEqual({
-      version: 2,
+      version: 3,
       section: { rect: { b: 300, h: 500 } },
       exposure: ['fire', 'fire', 'ambient', 'fire'],
       fire: 'iso834',

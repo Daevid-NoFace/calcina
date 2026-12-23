@@ -1,3 +1,4 @@
+import { projectV3, type FireCurve } from './projectV3'
 import { complete, identified, type MechanicalFields } from './reinforcement'
 import { readReport, writeReport, type Report, type ReportFile } from './report'
 import type { Lang } from './i18n'
@@ -34,6 +35,7 @@ export const SYMBOL: Record<string, string> = {
 }
 
 export interface BuilderState {
+  fire: FireCurve
   template: Template
   /** Raw input text per dimension [mm]. */
   dims: Record<string, string>
@@ -58,6 +60,7 @@ const MECHANICAL_KEYS = ['reinforcement', 'materials', 'actions'] as const
 
 /** Today's default: a beam exposed on 3 faces (bottom, right, left). */
 export const initialState: BuilderState = {
+  fire: 'iso834',
   template: 'rect',
   dims: { ...DEFAULT_DIMS.rect },
   exposure: ['fire', 'fire', 'ambient', 'fire'],
@@ -71,24 +74,24 @@ const num = (s: string): number => {
   return Number.isFinite(n) ? n : 0
 }
 
-/** Project JSON (version 2) of the state. Non-numeric dimensions go out as 0, so `inspect` reports them. */
+/** Project JSON (version 3) of the state. Non-numeric dimensions go out as 0, so `inspect` reports them. */
 export function buildProject(s: BuilderState): string {
   const d = Object.fromEntries(DIM_KEYS[s.template].map((k) => [k, num(s.dims[k] ?? '')]))
   const section =
     s.template === 'rect' ? { rect: d } : s.template === 'slab' ? { slab: d } : s.template === 'tee' ? { tee: d } : { i_beam: d }
   const dur = num(s.duration)
-  return JSON.stringify({
-    version: 2,
+  return JSON.stringify(projectV3({
+    version: 3,
     section,
     ...(s.exposure ? { exposure: s.exposure } : {}),
-    fire: 'iso834',
+    fire: s.fire,
     // Integer in u32 range; anything else goes out as 0 (invalid_duration).
     duration_min: Number.isInteger(dur) && dur > 0 ? Math.min(dur, 1e6) : 0,
     reinforcement: s.mechanical?.reinforcement,
     materials: s.mechanical?.materials,
     actions: s.mechanical?.actions,
     report: s.report && writeReport(s.report, s.mechanical?.reinforcement),
-  })
+  }))
 }
 
 /** Pretty project JSON (2 spaces, trailing newline): what "Save" writes. Same key order as `buildProject`. */
@@ -103,6 +106,7 @@ export function isSavable(s: BuilderState): boolean {
 /** Inverse of `buildProject` for a text the Rust reader already accepted. Only `JSON.parse`: nothing is evaluated. */
 export function projectToState(json: string, language: Lang = 'es'): BuilderState {
   const p = JSON.parse(json) as MechanicalFields & {
+    fire: FireCurve
     section: Record<string, Record<string, number>>
     exposure?: Exposure[]
     duration_min: number
@@ -113,6 +117,7 @@ export function projectToState(json: string, language: Lang = 'es'): BuilderStat
   if (p.reinforcement) p.reinforcement = identified(p.reinforcement)
   const mechanical = MECHANICAL_KEYS.filter((key) => p[key] != null).map((key) => [key, p[key]])
   return {
+    fire: p.fire,
     template,
     dims: Object.fromEntries(DIM_KEYS[template].map((k) => [k, String(p.section[template][k])])),
     exposure: p.exposure ?? null,
@@ -128,7 +133,7 @@ const SCHEMA_CODES = ['json', 'unsupported_version', 'exposure_count', 'invalid_
 
 export type OpenResult = { ok: true; state: BuilderState } | { ok: false; code: string; params: Record<string, unknown> }
 
-/** The open filter: the Rust reader (via `inspect`) decides; schema errors are rejected, the rest is loaded. */
+/** The Rust reader validates the schema. Keep the original fire and material properties. */
 export function openProject(text: string, inspect: (json: string, withMesh: boolean) => RawInspection, language?: Lang): OpenResult {
   let i: Inspected
   try {

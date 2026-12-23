@@ -1,3 +1,10 @@
+import {differences} from './comparison'
+import {defaults,type Studies,type Study,type Kind} from './studies'
+import {unpack,maxBytes,type Restored} from './reportBundle'
+import { Comparison } from './ComparisonWorkspace'
+import { AciPanel } from './AciPanel'
+import { ElementEditor } from './ElementEditor'
+import { fireName } from './projectV3'
 import { ReportPanel } from './ReportPanel'
 import { MechanicalEditor } from './MechanicalEditor'
 import { complete, fieldLabel, placedBars, rowsOf } from './reinforcement'
@@ -30,6 +37,17 @@ function Lab() {
   const [state, setState] = useState<BuilderState>(() => ({
     ...initialState, report: readReport({}, Number(initialState.duration), lang),
   }))
+  const [b,setB]=useState<BuilderState>()
+  const [studies,setStudies]=useState<Studies>({})
+  const [options,setOptions]=useState(defaults)
+  const [restored,setRestored]=useState<Restored>()
+  const [bundleMessage,notify]=useState('')
+  const capture=useCallback((k:Kind,s:Study)=> {
+    setStudies(prev=>({...prev,[k]:s}))
+    if(k==='sweep'&&s.samples?.length!==s.config.values?.length){
+      setOptions(prev=>prev.include.includes(k)?{...prev,include:prev.include.filter(x=>x!==k)}:prev)
+    }
+  },[])
   const [opened, setOpened] = useState(0)
   const report = state.report ?? readReport({}, Number(state.duration), lang)
   const setMinute = useCallback((minute: number) => {
@@ -45,6 +63,15 @@ function Lab() {
   const [selection, select] = useState('')
   const [barKey, setBarKey] = useState<string | null>(null)
   const thermalJson = thermalProject(state)
+  const [target, setTarget] = useState<string>()
+  const [ends, setEnds] = useState<{ thermalJson: string; fields: string }>()
+  if (ends && ends.thermalJson !== thermalJson) setEnds(undefined)
+  function openElement(id: string) {
+    setWorkspace('model')
+    setTab('reinforcement')
+    if (id !== 'links') select(id)
+    setTarget(id)
+  }
   // Inspect geometry separately so reinforcement errors never invalidate the thermal mesh.
   // A throw must not unmount the tree: it becomes a generic failed inspection.
   const insp = useMemo(() => {
@@ -66,6 +93,7 @@ function Lab() {
   const [held, setHeld] = useState(false)
   const edit = (s: BuilderState) => {
     seq.current++
+    notify('')
     setHeld(false)
     setState(s)
   }
@@ -74,6 +102,13 @@ function Lab() {
       const next = r.state
       setState({ ...next, report: next.report ?? readReport({}, Number(next.duration), lang) })
       setOpened(n => n + 1)
+      setTarget(undefined)
+      setEnds(undefined)
+      setB(undefined)
+      setOptions(defaults)
+      setStudies({})
+      setRestored(undefined)
+      notify('')
       setTab(rowsOf(next.mechanical?.reinforcement).length ? 'reinforcement' : 'section')
       select('')
       setBarKey(null)
@@ -141,8 +176,13 @@ function Lab() {
     ? translateError(checked.code, { ...checked.params, path: fieldLabel(errorPath, t.editor, state.template === 'slab') }, t, state.template).message
     : null
   const available = valid && bars.length > 0
-  const mapActive = workspace === 'thermal' || resistance
-  const { result, computing, error, check, trace } = useSolver(insp?.ok ? thermalJson : null, (resistance || reporting) && available ? json : null, reporting ? report.minute : null)
+  const longitudinal = rows.some(x => x.row.material?.type === 'gfrp')
+  const hasFrp = longitudinal || reinforcement?.stirrups?.material?.type === 'gfrp'
+  const mapActive = workspace === 'thermal' || (resistance && !hasFrp)
+  const request = available && (hasFrp ? (resistance || reporting) && longitudinal : resistance || reporting)
+  const { result, computing, error, check, trace, aci, aciTrace, traceFailed, compare, checkError } = useSolver(
+    insp?.ok ? thermalJson : null, request ? json : null, reporting ? report.minute : null,
+    longitudinal ? ends?.fields : undefined)
   const current = result?.input === thermalJson && insp?.ok ? result : null
   const tracked = useMemo(() => {
     if (!valid) return report.pins
@@ -175,7 +215,34 @@ function Lab() {
 
   const onOpen = async (file: File) => {
     if (!inspect) return
-    seq.current++
+    const id=++seq.current
+    if(file.name.toLowerCase().endsWith('.zip')){
+      notify(lang==='es'?'Verificando ZIP…':'Checking ZIP…')
+      try{
+        if(file.size>maxBytes)throw Error('ZIP > 256 MiB')
+        const input=await unpack(new Uint8Array(await file.arrayBuffer()))
+        if(seq.current!==id)return
+        if(input.version!==__APP_VERSION__&&!confirm(input.version+' → '+__APP_VERSION__+(lang==='es'?' · ¿Recalcular?':' · Recalculate?'))){notify('');return}
+        const data=await new Promise<Restored>((resolve,reject)=>{
+          const worker=new Worker(new URL('./restore.worker.ts',import.meta.url),{type:'module'})
+          worker.onmessage=({data})=>{worker.terminate();if(data.error)reject(Error(data.error));else resolve(data)}
+          worker.onerror=e=>{worker.terminate();reject(Error(e.message))}
+          worker.postMessage(input)
+        })
+        if(seq.current!==id)return
+        const a=openProject(data.a,inspect,lang)
+        const other=data.b&&openProject(data.b,inspect,lang)
+        if(!a.ok||(other&&!other.ok))throw Error('Invalid project')
+        apply(a)
+        if(other&&other.ok)setB(other.state)
+        if(data.fields)setEnds({thermalJson:thermalProject(a.state),fields:data.fields})
+        setOptions(data.options)
+        setStudies(data.studies)
+        setRestored(data)
+        setWorkspace('report')
+      }catch(e){if(seq.current===id)notify((lang==='es'?'ZIP rechazado · ':'ZIP rejected · ')+String(e))}
+      return
+    }
     if (file.size > MAX_BYTES) return setMsg({ kind: 'fileTooBig' })
     let text: string
     try {
@@ -183,7 +250,7 @@ function Lab() {
     } catch {
       return setMsg({ kind: 'fileRead' })
     }
-    apply(openProject(text, inspect, lang))
+    if(seq.current===id)apply(openProject(text, inspect, lang))
   }
   const onSave = () => {
     const a = document.createElement('a')
@@ -219,7 +286,7 @@ function Lab() {
   const exposed = (state.exposure ?? insp?.defaults)?.filter(x => x === 'fire').length
   const side = exposed === 1 ? t.shell.face : t.shell.faces
   const label = exposed === 1 ? t.shell.exposedOne : t.shell.exposed
-  const fire = ['ISO 834', insp?.ok && state.duration + ' min'].filter(Boolean).join('  ·  ')
+  const fire = [fireName[state.fire], insp?.ok && state.duration + ' min'].filter(Boolean).join('  ·  ')
   const exposure = lang === 'es' ? side + ' ' + label : label + ' ' + side
   const subtitle = <>{fire}{exposed != null && <span className="app-exposure">{'  ·  ' + exposed + ' '}
     <span>{exposure}</span><span>{side}</span>
@@ -234,13 +301,13 @@ function Lab() {
       project={compact => <ProjectBar disabled={!inspect} linkDisabled={!valid} saveDisabled={!isSavable(state)}
         compact={compact} title={[identity?.project, identity?.element].filter(Boolean).join(' · ')} copied={copied}
         onOpen={f => void onOpen(f)} onSave={onSave} onCopy={() => void onCopy()} />}
-      message={message && <div role="alert" className="app-alert">{message}
-        <button aria-label={p.dismiss} onClick={() => setMsg(null)}><Icon name="close" /></button>
+      message={(bundleMessage||message) && <div role="alert" className="app-alert">{bundleMessage||message}
+        <button aria-label={p.dismiss} onClick={() => {notify('');setMsg(null)}}><Icon name="close" /></button>
       </div>}>
       <div hidden={workspace !== 'model'} className="model-work" key={'model' + opened}>
-        <SectionPanel draft={draft} bars={bars} selected={selected?.id} select={id => { select(id); setTab('reinforcement') }}
+        <SectionPanel openElement={openElement} draft={draft} bars={bars} selected={selected?.id} select={id => { select(id); setTab('reinforcement') }}
           state={state} setState={edit} insp={insp} wasmFailed={wasmFailed} last={last} meshOn={meshOn} setMeshOn={setMeshOn} />
-        <MechanicalEditor thermalReady={!!insp?.ok} draft={draft} saveDraft={onSave} state={state} selected={selected?.id} select={id => { select(id); setBarKey(null) }}
+        <MechanicalEditor openElement={openElement} thermalReady={!!insp?.ok} draft={draft} saveDraft={onSave} state={state} selected={selected?.id} select={id => { select(id); setBarKey(null) }}
           tab={tab === 'section' ? 'reinforcement' : tab} setTab={setTab}
           errorPath={errorPath} update={mechanical => edit({ ...state, mechanical })}
           accepts={candidate => {
@@ -249,9 +316,29 @@ function Lab() {
             return readInspection(inspect(solverProject(next), false)).ok
           }} />
       </div>
+      {target && reinforcement && <ElementEditor key={target} layout={reinforcement} target={target}
+        change={openElement} close={() => setTarget(undefined)}
+        save={next => edit({ ...state, mechanical: { ...state.mechanical, reinforcement: next } })}
+        validate={candidate => {
+          if (!inspect || !insp?.ok) return t.editor.incomplete
+          const next = { ...state, mechanical: { ...state.mechanical, reinforcement: candidate } }
+          const validation = readInspection(inspect(solverProject(next), false))
+          if (validation.ok) return null
+          const path = fieldLabel(String(validation.params.path ?? ''), t.editor, state.template === 'slab')
+          return translateError(validation.code, { ...validation.params, path }, t, state.template).message
+        }} />}
+      {inspect && <Comparison b={b} setB={setB} capture={capture} initialB={restored?.studies.models?.config.base==='B'} restored={restored?.studies.sweep} key={'compare' + opened} active={workspace === 'comparison'} state={state}
+        inspect={inspect} compare={compare} ready={!!current && !computing} error={geometryError || problem || error}
+        minute={minute} seek={setMinute} />}
+      {resistance && hasFrp && <AciPanel key={opened + thermalJson} data={aci} unsupported={!longitudinal}
+        minute={minute} duration={current?.minutes ?? 0} seek={setMinute} slab={state.template === 'slab'}
+        error={geometryError || problem || error || checkError} edit={() => openElement('links')}
+        imported={!!ends} load={fields => setEnds(fields ? { thermalJson, fields } : undefined)} />}
       {reporting && (current
         ? <ReportPanel state={state} report={report} update={next => edit({ ...state, report: next })}
             seek={setMinute} r={current} bars={valid ? bars : []} check={check} trace={trace}
+            aci={aci} aciTrace={aciTrace} traceFailed={traceFailed} checkError={checkError}
+            session={{conflict:!!b&&!!differences(state,b,insp?.defaults??[]).length,state,b,studies,options,setOptions,capture,compare,fields:longitudinal?ends?.fields:undefined,restored}}
             incomplete={!filled} inspection={checked} />
         : <p className="app-status" role="status">{geometryError || (error ? t.errSolver : t.computing)}</p>)}
       <div hidden={!mapActive} className="map-work">

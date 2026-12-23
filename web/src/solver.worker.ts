@@ -13,9 +13,26 @@ self.addEventListener('message', async (e: MessageEvent<SolverRequest | Mechanic
   try {
     await ready
     const sim = simulationFor(input)
+    if (e.data.kind === 'compare') {
+      const json = sim.compare(input, e.data.request)
+      self.postMessage({ id, ok: true, kind: 'compare', json } satisfies MechanicalResponse)
+      return
+    }
     if (e.data.kind === 'check' || e.data.kind === 'trace') {
-      const json = e.data.kind === 'check' ? sim.check(input) : sim.trace(input, e.data.minute)
-      self.postMessage({ id, ok: true, kind: e.data.kind, json } satisfies MechanicalResponse)
+      let json: string
+      let fieldError: string | undefined
+      if (e.data.kind === 'trace') json = sim.trace(input, e.data.minute)
+      else {
+        try {
+          json = sim.check(input, e.data.fields)
+        } catch (error) {
+          if (!e.data.fields) throw error
+          // Invalid anchorage data must not hide a valid span check.
+          json = sim.check(input)
+          fieldError = error instanceof Error ? error.message : String(error)
+        }
+      }
+      self.postMessage({ id, ok: true, kind: e.data.kind, json, fieldError } satisfies MechanicalResponse)
       return
     }
     // Transfer only display copies. The f64 history stays in WASM.

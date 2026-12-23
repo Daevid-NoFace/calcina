@@ -30,7 +30,7 @@ describe('project <-> state', () => {
 it('reuses one thermal solve across mechanical edits and invalidates thermal changes', () => {
   const run = vi.fn(simulate)
   const get = thermalCache(run)
-  const base = { ...JSON.parse(buildProject(initialState)), duration_min: 15 }
+  const base = { ...JSON.parse(buildProject(initialState)), duration_min: 15, version: 2 }
   const bars = (n: number) => ({
     bottom: [{ n, diameter_mm: 16, a_mm: 40 }],
     stirrups: { diameter_mm: 8, spacing_mm: 150, legs: 2, cover_mm: 20 },
@@ -72,13 +72,79 @@ it('reuses one thermal solve across mechanical edits and invalidates thermal cha
   last.free()
 })
 
+it('checks v3 on the retained WASM mesh and preserves hybrid inputs in the editor', () => {
+  const project = JSON.parse(readFileSync(new URL('../../docs/examples/hybrid-astm.json', import.meta.url), 'utf8'))
+  project.actions = { m_ed_fi_knm: 150, v_ed_fi_kn: 75 }
+  const input = JSON.stringify(project)
+  const opened = openProject(input, inspect)
+  expect(opened.ok && isSavable(opened.state)).toBe(true)
+  expect(opened.ok && JSON.parse(prettyProject(opened.state))).toEqual(project)
+  const mesh = inspect(input, true)
+  const sim = simulate(input)
+  try {
+    expect(mesh.ok).toBe(true)
+    expect(JSON.parse(sim.thermal_metadata()).fire).toBe('astm_e119')
+    const cold = JSON.parse(sim.check(input))
+    expect(cold.anchorage.bottom[0].status).toBe('unevaluated')
+    const start = Array(project.duration_min + 1).fill(null)
+    start[43] = Array(mesh.nodes_count).fill(125)
+    const checked = JSON.parse(sim.check(input, JSON.stringify({ start })))
+    expect(checked.anchorage.bottom[0]).toMatchObject({ status: 'reached', first_minute: 43 })
+    expect(checked.times).toEqual(cold.times)
+    // Native CLI on the same 10 mm mesh, default time step and actions above.
+    expect(checked.times.first.minute).toBeCloseTo(23.8609347186, 7)
+    expect(checked.times.shear.minute).toBeCloseTo(32.7609737873, 7)
+    expect(checked.flexure.points[60].sagging.moment).toBeCloseTo(22896.069839, 4)
+    expect(checked.shear.points[60].resistance_n).toBeCloseTo(27657.308335, 4)
+    expect(JSON.parse(sim.trace(input, 43)).aci).toHaveLength(2)
+    const compare = (request: unknown) => JSON.parse(sim.compare(input, JSON.stringify(request)))
+    const models = compare({ kind: 'models' })
+    expect(models.differences).toHaveLength(61)
+    expect(models.b.flexure).toEqual(checked.flexure)
+    const iso = { ...project, fire: 'iso834' }
+    expect(sim.matchesThermalInputs(JSON.stringify(iso))).toBe(false)
+    expect(() => compare({ kind: 'variants', project: iso })).toThrow(/thermal inputs/)
+    expect(() => sim.check(input, '{"start":[null]}')).toThrow(/including zero/)
+    const sweep = compare({ kind: 'sweep', parameter: 'n', face: 'bottom', row: 0, values: [3, 2.5, 3] })
+    expect(sweep[0].times).toEqual(checked.times)
+    expect(sweep[1].error).toMatch(/positive integer/)
+    expect(sweep[2]).toEqual(sweep[0])
+
+    delete project.reinforcement.stirrups.f_fb_mpa
+    const partial = JSON.stringify(project)
+    const result = JSON.parse(sim.check(partial))
+    expect(result.flexure).toEqual(checked.flexure)
+    expect(result.shear).toBeNull()
+    expect(result.shear_error).toBe('missing_bend_strength')
+    expect(result.times.first).toEqual({ status: 'indeterminate', first_unknown_min: 0 })
+    expect(JSON.parse(sim.trace(partial, 43)).shear_error).toBe(result.shear_error)
+  } finally {
+    mesh.free()
+    sim.free()
+  }
+})
+
 describe('open filter', () => {
   const ok = JSON.parse(buildProject(initialState))
   const open = (o: unknown) => openProject(typeof o === 'string' ? o : JSON.stringify(o), inspect)
+  it.each([['iso834', 945.3], ['astm_e119', 927]] as const)('round-trips %s with its gas history', (fire, expected) => {
+    const input = prettyProject({ ...initialState, fire, duration: '60' })
+    const result = open(input)
+    expect(result.ok && prettyProject(result.state)).toBe(input)
+    const sim = simulate(input)
+    try {
+      const metadata = JSON.parse(sim.thermal_metadata())
+      expect(metadata.fire).toBe(fire)
+      expect(metadata.gas_c).toHaveLength(61)
+      expect(metadata.gas_c[60]).toBeCloseTo(expected, 1)
+    } finally {
+      sim.free()
+    }
+  })
   it('rejects schema errors', () => {
     const codes = [
       ['{', 'json'],
-      [{ ...ok, version: 3 }, 'unsupported_version'],
+      [{ ...ok, version: 4 }, 'unsupported_version'],
       [{ ...ok, exposure: ['fire'] }, 'exposure_count'],
       [{ ...ok, duration_min: 0 }, 'invalid_duration'],
       [{ ...ok, extra: 1 }, 'json'],
@@ -116,11 +182,14 @@ describe('open filter', () => {
       materials: { steel: 'cold_worked', f_yk_mpa: 500 },
       actions: { m_ed_fi_knm: -40 },
     }
-    const current = open({ ...ok, ...mechanical })
+    const current = open({ ...ok, ...mechanical, version: 2 })
     expect(current.ok && JSON.parse(prettyProject(setDuration(current.state, '90'))))
-      .toEqual({ ...ok, ...mechanical, duration_min: 90 })
+      .toEqual({ ...ok, ...mechanical, duration_min: 90, reinforcement: {
+        bottom: [{ ...mechanical.reinforcement.bottom[0], material: { type: 'steel' } }],
+        stirrups: { ...mechanical.reinforcement.stirrups, material: { type: 'steel' } },
+      } })
 
-    const narrow = { ...ok, ...mechanical, section: { rect: { b: 140, h: 500 } } }
+    const narrow = { ...ok, ...mechanical, version: 2, section: { rect: { b: 140, h: 500 } } }
     const result = inspect(JSON.stringify(narrow), false)
     expect(result.error_code).toBe('reinforcement_spacing')
     expect(JSON.parse(result.error_params)).toEqual({ path: 'reinforcement.bottom[0]' })

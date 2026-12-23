@@ -2,7 +2,10 @@
 
 use crate::{mesh::Mesh, project::Project};
 
-use super::{Bending, flexure::Flexure};
+use super::{
+    Bending,
+    flexure::{Flexure, Method},
+};
 
 pub use super::flexure::{
     BendingTrace, DemandCheck, FailureTime, InputError, Resistance, ResistancePoint,
@@ -15,7 +18,7 @@ pub struct Isotherm500<'mesh>(Flexure<'mesh>);
 impl<'mesh> Isotherm500<'mesh> {
     /// Validates inputs and caches the thermal sample locations.
     pub fn new(project: &Project, mesh: &'mesh Mesh) -> Result<Self, InputError> {
-        Flexure::new(project, mesh, false).map(Self)
+        Flexure::new(project, mesh, Method::Isotherm500).map(Self)
     }
 
     /// Compute both bending directions at one minute [min] from nodal temperatures [°C].

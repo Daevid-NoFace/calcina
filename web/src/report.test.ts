@@ -1,3 +1,4 @@
+import { projectV3 } from './projectV3'
 import { legSamples, reportRows, type Trace } from './reportData'
 import type { Check } from './resistance'
 import { resistanceCurves } from './resistanceCurves'
@@ -45,10 +46,10 @@ it('uses progressive defaults and respects explicit empty selections and zero mi
 it('keeps identification in files only, including after a file and link round trip', async () => {
   const state = load()
   const file = prettyProject(state)
-  expect(JSON.parse(file)).toEqual({ ...beam, report: settings })
+  expect(JSON.parse(file)).toEqual({ ...projectV3(beam), report: settings })
   const shared = await decodeProject(await encodeProject(file))
   const { identity: privateFields, ...publicFields } = settings
-  expect(JSON.parse(shared)).toEqual({ ...beam, report: publicFields })
+  expect(JSON.parse(shared)).toEqual({ ...projectV3(beam), report: publicFields })
   for (const value of Object.values(privateFields!)) expect(shared).not.toContain(JSON.stringify(value))
   expect(await encodeProject(buildProject(load({ ...settings, identity: { author: 'Another author' } })))).toBe(await encodeProject(file))
   const opened = openProject(shared, inspect, 'es')

@@ -1,0 +1,64 @@
+[data-area=comparison] .app-actions > button:last-child { display: none; }
+[data-area=comparison] .model-side { line-height: 1.9; margin-top: 20px; }
+.comparison, .compare-sweep { font-size: 14px; font-variant-numeric: tabular-nums; background: white; }
+.comparison h3 { font-weight: 600; font-size: 16px; }
+:is(.comparison,.compare-sweep) p { margin: 10px 0; color: var(--muted); line-height: 1.5; }
+:is(.comparison,.compare-sweep) > :is(p,section) { padding: 8px 20px; }
+:is(.comparison,.compare-sweep) [role=alert] { color: var(--danger); }
+.compare-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.compare-tools .lab-field, .compare-grid select { width: auto; max-width: 100%; }
+.compare-tools .model-label { gap: 0; }
+.comparison > .compare-tools, .compare-sweep > .compare-tools {
+  padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--canvas);
+}
+.compare-pair, .compare-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border-bottom: 1px solid var(--line); }
+.compare-pair { background: var(--canvas); }
+.compare-grid { grid-template-columns: minmax(0,1.3fr) minmax(360px,1fr); }
+.compare-grid > div, .compare-pair > section { min-width: 0; padding: 20px; }
+.compare-grid > div + div, .compare-pair > section + section { border-left: 1px solid var(--line); }
+.compare-detail { display: grid; gap: 12px; grid-template-columns: 1fr 1.1fr; align-items: center; }
+.compare-detail svg { width: 100%; }
+.compare-detail strong { font-size: 21px; }
+.compare-delta { display: block; font-size: 28px; color: #00796b; margin: 10px 0 24px; }
+.comparison-plot svg { width: 100%; height: auto; cursor: crosshair; }
+.comparison-plot .compare-tools { justify-content: flex-end; }
+.compare-scroll { overflow: auto; max-height: 320px; }
+.compare-scroll table { width: 100%; font-size: 13px; white-space: nowrap; text-align: right; }
+.compare-scroll :is(td,th) { padding: 7px 5px; border-bottom: 1px solid var(--line); }
+.compare-scroll th { color: var(--muted); font-weight: 500; background: white; position: sticky; top: 0; }
+.compare-scroll tr:hover, .compare-scroll [aria-selected=true] { background: var(--hover); }
+.compare-scroll tr { cursor: pointer; }
+.compare-scroll :is(td,th):first-child { text-align: left; }
+.comparison summary { color: var(--link); margin-block: 14px; cursor: pointer; }
+.compare-edit { border-bottom: 1px solid var(--line); }
+.compare-edit .compare-tools { margin-top: 12px; }
+.compare-edit .compare-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); align-items: end; }
+.compare-edit .compare-fields :is(hr,h2) { grid-column: 1/-1; }
+.compare-sweep progress { width: 100%; accent-color: var(--selection); }
+@media (max-width: 900px) {
+  .compare-grid { display: block; }
+  .compare-detail { grid-template-columns: 1fr; }
+  .compare-detail svg { max-height: 116px; }
+}
+@media (max-width: 760px) {
+  .compare-grid > div, .compare-pair > section { padding: 10px; }
+  .compare-detail { gap: 4px; }
+  .compare-detail p { font-size: 12px; margin: 4px 0; }
+  .compare-detail strong { font-size: 16px; }
+  :is(.comparison,.compare-sweep) :is(button,input,select,summary) { min-height: 44px; }
+  .comparison > .compare-tools, .compare-sweep > .compare-tools { padding: 8px; gap: 6px; }
+  .compare-scroll table { font-size: 12px; }
+}
+.comparison .export-title { display: none; }
+.comparison .compare-current { color: var(--ink); font-size: 13px; font-weight: 600; }
+.comparison .compare-factors { padding: 10px 20px; border-bottom: 1px solid var(--line); }
+.compare-factors select { width: auto; }
+@media (max-width: 760px) {
+  .comparison .compare-current { position: sticky; top: 0; z-index: 1; background: white; padding: 8px 0; }
+  .comparison-plot svg { font-size: 17px; }
+  .comparison > .compare-tools { justify-content: space-between; }
+  .comparison > .compare-tools button { font-size: 12px; padding: 0 7px; }
+}
+
+.compare-detail select.lab-field { width: auto; max-width: 100%; margin-top: 6px; height: var(--touch); }
+.compare-detail > div { min-width: 0; }

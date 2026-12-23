@@ -1,7 +1,7 @@
 //! Mechanical comparison with F. Robert's JRC example, Tables 4.4.2–4.4.3.
 use calcina_core::mechanics::{Bending, ReducedSection, SteelBar, solve};
 use calcina_core::mesh::Mesh;
-use calcina_core::reinforcement::Bar;
+use calcina_core::reinforcement::{Bar, ReinforcementMaterial};
 use calcina_core::standards::ec2_2004::{SteelStrengthCurve, SteelType, k_es, k_s};
 
 const DATA: &str = include_str!("../../../docs/validation/ec2_mechanical/jrc_midspan.csv");
@@ -40,6 +40,7 @@ fn jrc_midspan_at_120_minutes() {
         let xy = [x, 0.0];
         SteelBar {
             bar: Bar {
+                material: ReinforcementMaterial::Steel {},
                 xy,
                 thermal_xy: xy,
                 diameter: diameter / 1000.0,

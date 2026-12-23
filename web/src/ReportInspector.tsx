@@ -1,3 +1,4 @@
+import { fireName } from './projectV3'
 import { useT } from './i18n'
 import { Icon } from './Icon'
 import type { Bar } from './reinforcement'
@@ -5,7 +6,6 @@ import type { Direction } from './resistance'
 import { legSamples, type FlexureTrace, input, type Format, type ReportRow, type Trace } from './reportData'
 import type { SolverResult } from './types'
 import { isSlab } from './edges'
-import { gasIso834 } from './tt'
 
 export function ReportInspector({
   governing,
@@ -80,7 +80,7 @@ export function ReportInspector({
       <dl className="specs">
         {!selected && (
           <>
-            {item(t.gas, fmt(gasIso834(minute), 1) + ' °C')}
+            {item(t.gas.replace('{fire}', fireName[r.metadata.fire]), fmt(r.metadata.gas_c[minute], 1) + ' °C')}
             {item(d.nodes, String(r.metadata.node_count))}
           </>
         )}

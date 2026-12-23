@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import tee from './fixtures/core_tee_60.json'
 import { rectMesh } from './fixtures/mesh'
-import { gasIso834, series } from './tt'
+import { series } from './tt'
 
 describe('series', () => {
   const mesh = rectMesh(2, 2, 0.3, 0.5)
@@ -25,12 +25,5 @@ describe('series', () => {
 
   it('reads each frame', () => {
     s.forEach((v, m) => expect(v).toBeCloseTo(20 + 100 * m, 4))
-  })
-})
-
-describe('gasIso834', () => {
-  it('matches the ISO 834 curve', () => {
-    expect(gasIso834(0)).toBe(20)
-    expect(gasIso834(60)).toBeCloseTo(945.3, 1)
   })
 })

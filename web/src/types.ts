@@ -1,3 +1,5 @@
+import type { FireCurve } from './projectV3'
+
 export interface SolverRequest {
   id: number
   /** Project JSON (see the wasm `simulate`). */
@@ -6,7 +8,8 @@ export interface SolverRequest {
 }
 
 export type MechanicalRequest = Omit<SolverRequest, 'kind'> & (
-  | { kind: 'check' }
+  | { kind: 'compare'; request: string }
+  | { kind: 'check'; fields?: string }
   | { kind: 'trace', minute: number }
 )
 
@@ -14,11 +17,15 @@ export type MechanicalResponse = SolverErr | {
   id: number
   ok: true
   kind: MechanicalRequest['kind']
+  fieldError?: string
   json: string
 }
 
 /** Simulation.thermal_metadata(), in SI units except temperature [°C]. */
 export interface ThermalMetadata {
+  fire: FireCurve
+  /** Gas temperature [°C] at each output minute, including zero. */
+  gas_c: number[]
   ambient_c: number
   initial_c: number
   cell_x_range_m: number[]

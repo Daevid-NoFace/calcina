@@ -12,7 +12,7 @@ type LocatedRow = ReturnType<typeof rowsOf>[number]
 const properties = ['n', 'diameter_mm', 'a_mm'] as const
 const invalidCount = (n: number) => !Number.isInteger(n) || n < 0 || n > 0xffffffff
 
-function FireActions({ actions, update, slab, errorPath }: { slab: boolean; actions: Actions; update: (a: Actions) => void; errorPath: string }) {
+export function FireActions({ actions, update, slab, errorPath }: { slab: boolean; actions: Actions; update: (a: Actions) => void; errorPath: string }) {
   const text = useModelText()
   const t = useT().editor
   const { m_ed_fi_knm: momentUnit, v_ed_fi_kn: shearUnit } = actionUnits(slab)
@@ -45,7 +45,7 @@ function FireActions({ actions, update, slab, errorPath }: { slab: boolean; acti
   </>
 }
 
-function Materials({ materials, change, errorPath }: {
+export function Materials({ materials, change, errorPath }: {
   materials: NonNullable<MechanicalFields['materials']>
   change: (materials: MechanicalFields['materials']) => void
   errorPath: string
@@ -92,10 +92,10 @@ function Stirrups({ reinforcement, save, errorPath }: {
   </section>
 }
 
-export function MechanicalEditor({ state, update, selected, select, accepts, errorPath, tab, setTab, draft, saveDraft, thermalReady = true }: {
+export function MechanicalEditor({ state, update, selected, select, accepts, errorPath, tab, setTab, draft, saveDraft, openElement, thermalReady = true }: {
   state: BuilderState; update: (m: MechanicalFields) => void; selected?: string; select: (id: string) => void
   accepts: (r: Reinforcement) => boolean; errorPath: string; tab: keyof MechanicalFields; setTab: (tab: keyof MechanicalFields) => void
-  draft?: ModelDraft; saveDraft?: () => void; thermalReady?: boolean
+  openElement?: (id: string) => void; draft?: ModelDraft; saveDraft?: () => void; thermalReady?: boolean
 }) {
   const t = useT().editor
   const { lang } = useLang()
@@ -164,7 +164,7 @@ export function MechanicalEditor({ state, update, selected, select, accepts, err
   const add = (source?: Row) => {
     const row = source ?? { n: 3, diameter_mm: 16, a_mm: 40 }
     const face = rows.find(x => x.id === selected)?.face ?? 'bottom'
-    const next = identified({ ...r, [face]: [...(r[face] ?? []), { n: row.n, diameter_mm: row.diameter_mm, a_mm: row.a_mm }] })
+    const next = identified({ ...r, [face]: [...(r[face] ?? []), { n: row.n, diameter_mm: row.diameter_mm, a_mm: row.a_mm, material: row.material }] })
     save(next)
     editRows(rowsOf(next).filter(x => x.face === face).at(-1)!.id)
   }
@@ -232,6 +232,10 @@ export function MechanicalEditor({ state, update, selected, select, accepts, err
   const addButton = <button aria-label={t.add} className={compact && !!active ? 'icon-button' : 'lab-button'} onClick={() => add()}>
     <Icon name="plus" size={16} />{(!compact || !active) && t.add}
   </button>
+  const materialButton = (id: string, name: string, frp: boolean) =>
+    <button className="model-link" onClick={() => openElement?.(id)}>
+      {name && name + ' · '}{frp ? 'GFRP' : lang === 'es' ? 'Acero' : 'Steel'} ›
+    </button>
   const stirrups = <Stirrups reinforcement={r} save={save} errorPath={errorPath} />
   const s = r.stirrups
   const showBottom = !section || compact || state.template === 'rect' || slab
@@ -244,12 +248,15 @@ export function MechanicalEditor({ state, update, selected, select, accepts, err
         {editing && <>
           {active && <>
             <h2>{lang === 'es' ? t.row + ' ' + t[active.face].toLowerCase() : t[active.face] + ' ' + t.row.toLowerCase()} {active.i + 1}</h2>
+            {materialButton(active.id, 'Material', active.row.material?.type === 'gfrp')}
             <div className="model-columns">{fields(active, 'panel')}</div>
             <div className="model-line"><p>{text.area}</p><strong>{areaText(active)} mm²</strong></div>
             {inspectorOpen && invalid && warning}
             <hr />
           </>}
-          {stirrups}<hr />
+          {stirrups}
+          {s && materialButton('links', t.stirrups, s.material?.type === 'gfrp')}
+          <hr />
           <ActionSummary actions={m.actions} slab={slab} />
         </>}
         {tab === 'materials' && <Materials materials={m.materials ?? {}} change={materials => update({ ...m, materials })} errorPath={errorPath} />}
@@ -286,11 +293,11 @@ export function MechanicalEditor({ state, update, selected, select, accepts, err
       </div> : editing && !compact ? <>
         <div className="model-table">
           <table>
-            <thead><tr>{[text.faceRow, text.count, 'Ø (mm)', 'a (mm)', 'Aₛ (mm²)'].map(h => <th key={h}>{h}</th>)}</tr></thead>
+            <thead><tr>{[text.faceRow, text.count, 'Ø (mm)', 'a (mm)', 'A (mm²)', 'Material'].map(h => <th key={h}>{h}</th>)}</tr></thead>
             <tbody>{rows.map(item =>
               <tr key={item.id} data-selected={active.id === item.id} data-error={invalid?.id === item.id}
                 onClick={() => select(item.id)} onFocus={() => select(item.id)}>
-                <td>{faceSelector(item)}</td>{fields(item, 'table')}<td>{areaText(item)}</td>
+                <td>{faceSelector(item)}</td>{fields(item, 'table')}<td>{areaText(item)}</td><td>{materialButton(item.id, '', item.row.material?.type === 'gfrp')}</td>
               </tr>)}</tbody>
           </table>
         </div>
@@ -311,6 +318,7 @@ export function MechanicalEditor({ state, update, selected, select, accepts, err
               <Icon name={opened ? 'down' : 'right'} size={16} />
             </button>
             {opened && <div className="model-inline">{fields(item, 'phone')}</div>}
+            {opened && materialButton(id, 'Material', row.material?.type === 'gfrp')}
             {inlineWarning && id === active.id && warning}
           </div>
         })}
@@ -322,6 +330,7 @@ export function MechanicalEditor({ state, update, selected, select, accepts, err
           {t.stirrups}
         </label>
         <button aria-label={text.editStirrups} onClick={() => {
+          if (s && openElement) return openElement('links')
           setInspectorOpen(true)
           requestAnimationFrame(() => panel.current?.querySelector<HTMLInputElement>('.model-stirrups input')?.focus())
         }}>
