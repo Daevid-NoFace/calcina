@@ -129,7 +129,7 @@ export function projectToState(json: string, language: Lang = 'es'): BuilderStat
 }
 
 /** Failures of the file's schema: the builder is left untouched. Anything else (geometry, limits) is loaded and shown. */
-const SCHEMA_CODES = ['json', 'unsupported_version', 'exposure_count', 'invalid_duration']
+const SCHEMA_CODES = ['json', 'unsupported_version', 'unsupported_fire', 'exposure_count', 'invalid_duration']
 
 export type OpenResult = { ok: true; state: BuilderState } | { ok: false; code: string; params: Record<string, unknown> }
 

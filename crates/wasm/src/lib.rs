@@ -102,6 +102,14 @@ fn project_fail(e: ProjectError) -> Fail {
 /// Section and duration checks shared by [`run`] and [`inspect`]: the section (geometry,
 /// exposure list), then the duration range. Meshing and [`check_nodes`] come next.
 fn check(project: &Project) -> Result<Section, Fail> {
+    // The editor and mechanical checks still require nominal fires.
+    if matches!(project.fire, Fire::Parametric(_)) {
+        return Err(fail(
+            "unsupported_fire",
+            json!({}),
+            "parametric fire is not yet supported by WASM",
+        ));
+    }
     let section = project.section().map_err(project_fail)?;
     let got = project.duration_min;
     if !DURATION_RANGE.contains(&got) {
@@ -193,7 +201,7 @@ impl Inspection {
         self.ok
     }
 
-    /// Stable snake_case failure code; empty when `ok`. Codes: `json`, `unsupported_version`,
+    /// Stable snake_case failure code; empty when `ok`. Codes: `json`, `unsupported_version`, `unsupported_fire`,
     /// `exposure_count`, `invalid_duration`, `non_finite`, `too_few_edges`, `not_orthogonal`,
     /// `self_intersecting`, `no_fire_edge`, `invalid_dimension`, `web_wider_than_flange`,
     /// `flanges_too_tall`, `detail_too_small`, `duration_range`, `too_many_nodes`, `mechanical_value`,
@@ -641,7 +649,16 @@ mod tests {
     }
 
     #[test]
-    fn v3_projects_share_the_cache_only_with_matching_fire() {
+    fn parametric_projects_cannot_enter_nominal_fire_checks() {
+        let input = include_str!("../../../docs/examples/parametric-sx042a.json");
+        let inspection = inspect_project(input, false);
+        assert!(!inspection.ok);
+        assert_eq!(inspection.error_code, "unsupported_fire");
+        assert!(run(input).is_err_and(|e| e.contains("parametric fire is not yet supported")));
+    }
+
+    #[test]
+    fn upgraded_projects_share_the_cache_only_with_matching_fire() {
         let legacy = rect_json(300.0, 500.0, BEAM, 15);
         let simulation = run(&legacy).unwrap();
         let upgraded = Project::from_json(&legacy).unwrap().to_json();
@@ -654,7 +671,7 @@ mod tests {
                 .is_err()
         );
         assert_eq!(
-            inspect_project(r#"{"version":4}"#, false).error_code,
+            inspect_project(r#"{"version":5}"#, false).error_code,
             "unsupported_version"
         );
     }
@@ -1070,8 +1087,8 @@ mod tests {
             ("json", "not json".into(), Value::Null),
             (
                 "unsupported_version",
-                proj(rect, "", 60).replace("\"version\":1", "\"version\":4"),
-                json!({"version": 4}),
+                proj(rect, "", 60).replace("\"version\":1", "\"version\":5"),
+                json!({"version": 5}),
             ),
             (
                 "exposure_count",

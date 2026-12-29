@@ -376,6 +376,7 @@ export const en: typeof es = {
     },
     errors: {
       json: 'The project is not valid JSON ({message}).',
+      unsupported_fire: 'This version of Calcina does not yet support projects with parametric fires.',
       unsupported_version: 'Unsupported project version ({version}).',
       exposure_count: 'The exposure has {got} edges and the section has {expected}.',
       invalid_duration: 'The duration must be a whole number of minutes greater than 0.',

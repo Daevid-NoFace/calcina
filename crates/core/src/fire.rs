@@ -38,7 +38,8 @@ impl Gas {
 }
 
 /// Fire growth rate, EN 1991-1-2 Annex A, A(10).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum GrowthRate {
     /// Slow fire growth, t_lim = 25 min
     Slow,

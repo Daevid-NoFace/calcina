@@ -3,8 +3,9 @@
 ## Project files
 
 Every file specifies a template with dimensions in mm, a fire curve and
-duration in minutes. Edge exposures are optional. The CLI and WASM read all
-three versions. The web editor opens all three versions and saves v3. Select a row or
+duration in minutes. Edge exposures are optional. The core reads versions 1 to 4.
+The CLI and WASM currently accept nominal fires only. The web editor
+still saves v3. Select a row or
 stirrup to edit its material. The editor displays modulus in GPa and stores
 MPa. In Resistance, imported anchorage fields stay in the current session
 and clear on thermal changes. A reproducibility ZIP preserves these fields across sessions.
@@ -14,8 +15,24 @@ and clear on thermal changes. A reproducibility ZIP preserves these fields acros
 | [1](examples/tee.json) | `iso834` | Thermal only, no reinforcement |
 | [2](examples/reinforced.json) | `iso834` | Steel implicit in every row and stirrup |
 | [3](examples/hybrid-astm.json) | `iso834` or `astm_e119` | Explicit `material` on each row and on `stirrups` |
+| [4](examples/parametric-sx042a.json) | Same nominal strings or a `parametric` object | Same as v3 |
 
-Versions 2 and 3 accept optional `reinforcement`, `materials` and `actions` objects.
+The v4 example uses the gas inputs from [SX042a](validation/parametric_fire/README.md).
+The section and duration are illustrative. All four fields are required.
+
+```json
+{ "fire": { "parametric": { "o": 0.1024, "b": 1234, "q_td": 181.8, "growth": "medium" } } }
+```
+
+- `o` is the opening factor [m^½], 0.02 to 0.20.
+- `b` is the thermal inertia [J/(m²·s^½·K)], 100 to 2200.
+- `q_td` is the design fire load per total enclosure area [MJ/m²], 50 to 1000.
+- `growth` is `slow`, `medium` or `fast`.
+
+Limits are inclusive. The reader also rejects a non-positive correction
+factor in (A.10). Only the inputs are saved. The gas curve is rebuilt on load.
+
+Versions 2 to 4 accept optional `reinforcement`, `materials` and `actions` objects.
 For example, the following fields describe a bottom row of three 16 mm bars
 with a 35 mm axis distance, C30/37 concrete and a 60 kN·m sagging design moment.
 This example uses v3. To represent the same steel row in v2, omit `material`.
@@ -59,7 +76,7 @@ cargo run --release -p calcina-cli -- --project docs/examples/hybrid-astm.json -
 
 In Rust, `Project::from_json` upgrades older files in memory. Call
 `Project::section` to validate geometry and mechanical values.
-`Project::to_json` writes the upgraded project as v3.
+`Project::to_json` writes the upgraded project as v4.
 
 ## Report settings and sharing
 

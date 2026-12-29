@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M5.4, project v4 (`PYRO-55`). Latest milestone release: M4 as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0).
+**Current step:** M5.5, mechanics with T and T_max (`PYRO-56`). Latest milestone release: M4 as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -688,8 +688,9 @@ decay phase included (EN 1992-1-2 §2.1.3). Tasks are `PYRO-52` to `PYRO-63`
    (`PYRO-54`). SX042a and fast cooling (140 °C/min) checked at 30, 15 and
    7.5 s. Maximum final relative energy imbalance 1.67 × 10⁻⁵. Mean temperature
    differences fell by factors of 2.02 and 2.11 under time refinement.
-4. [ ] **Project v4** (`PYRO-55`). Check: round trip, Annex A limits,
-   parametric fire rejected in v3.
+4. [x] **[Project v4](reference.md#project-files)** (`PYRO-55`). The core
+   upgrades v1–v3 and validates the [parametric inputs](examples/parametric-sx042a.json)
+   in v4. CLI and WASM remain limited to nominal fires until M5.7.
 5. [ ] **Mechanics with T and T_max** (`PYRO-56`). Flexure, shear, GFRP and
    anchorage. Check: imposed fields against hand calculations.
 6. [ ] **Full-fire verdict** (`PYRO-57`). Failure while heating or cooling,

@@ -39,7 +39,7 @@ pub enum FaceArg {
     about = "Fire resistance of reinforced-concrete sections: ISO 834 or ASTM E119 transient thermal analysis (EN 1992-1-2:2004 concrete), CSV output."
 )]
 pub struct Args {
-    /// Project file (JSON v1–v3) with the section, exposures, fire and duration, instead of
+    /// Project file (JSON v1–v4, nominal fires only) with section, exposures, fire and duration instead of
     /// --b/--h/--fire/--adiabatic/--minutes. Lengths in the file are in mm; see
     /// docs/examples/tee.json
     #[arg(
@@ -298,6 +298,12 @@ fn validate(args: &Args) -> Result<Case, String> {
             let text = std::fs::read_to_string(path)
                 .map_err(|e| format!("cannot read project file {shown}: {e}"))?;
             let project = Project::from_json(&text).map_err(|e| format!("{shown}: {e}"))?;
+            // Until full-fire checks are available, reject before opening any output.
+            if matches!(project.fire, Fire::Parametric(_)) {
+                return Err(format!(
+                    "{shown}: parametric fire is not yet supported by the CLI"
+                ));
+            }
             let section = project.section().map_err(|e| format!("{shown}: {e}"))?;
             // Sections start at the origin, so the maximum vertex is the bounding box.
             let corner = section.edges().iter().fold([0.0_f64; 2], |m, e| {
@@ -389,6 +395,7 @@ fn write_case<W: Write>(
     let fire_name = match fire {
         Fire::Iso834 => "ISO 834",
         Fire::AstmE119 => "ASTM E119",
+        Fire::Parametric(_) => "EN 1991-1-2 Annex A",
     };
 
     writeln!(out, "# calcina {}", env!("CARGO_PKG_VERSION"))?;

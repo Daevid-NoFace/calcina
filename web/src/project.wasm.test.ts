@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import {
-  TEMPLATES, buildProject, initialState, isSavable, openProject, prettyProject, projectToState, setDim, setDuration, switchTemplate,
+  TEMPLATES, buildProject, initialState, isSavable, openProject, prettyProject, projectToState, setDim, setDuration, switchTemplate, translateError,
   type BuilderState, type Exposure,
 } from './builder'
 import { initSync, inspect, simulate } from './wasm/calcina_wasm.js'
+import { en } from './i18n/en'
+import { es } from './i18n/es'
 import { thermalCache } from './thermalCache'
 
 beforeAll(() => {
@@ -141,10 +143,21 @@ describe('open filter', () => {
       sim.free()
     }
   })
+  it('reports an unsupported fire in both languages without returning a replacement builder state', () => {
+    const input = readFileSync(new URL('../../docs/examples/parametric-sx042a.json', import.meta.url), 'utf8')
+    const result = open(input)
+    expect(result).toEqual({ ok: false, code: 'unsupported_fire', params: {} })
+    if (result.ok) throw new Error('Expected the editor to keep the current project')
+    for (const [dict, phrase] of [[es, 'fuego paramétrico'], [en, 'parametric fires']] as const) {
+      const { message } = translateError(result.code, result.params, dict, initialState.template)
+      expect(message).toContain(phrase)
+      expect(message).not.toContain('JSON')
+    }
+  })
   it('rejects schema errors', () => {
     const codes = [
       ['{', 'json'],
-      [{ ...ok, version: 4 }, 'unsupported_version'],
+      [{ ...ok, version: 5 }, 'unsupported_version'],
       [{ ...ok, exposure: ['fire'] }, 'exposure_count'],
       [{ ...ok, duration_min: 0 }, 'invalid_duration'],
       [{ ...ok, extra: 1 }, 'json'],

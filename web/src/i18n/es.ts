@@ -374,6 +374,7 @@ export const es = {
     },
     errors: {
       json: 'El proyecto no es un JSON válido ({message}).',
+      unsupported_fire: 'Esta versión de Calcina aún no admite proyectos con fuego paramétrico.',
       unsupported_version: 'Versión de proyecto no soportada ({version}).',
       exposure_count: 'La exposición tiene {got} aristas y la sección {expected}.',
       invalid_duration: 'La duración debe ser un número entero de minutos mayor que 0.',

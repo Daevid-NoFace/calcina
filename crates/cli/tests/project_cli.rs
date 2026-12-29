@@ -213,9 +213,19 @@ fn project_errors() {
     let err = failure(&["--project", bad.s()]);
     assert!(err.contains("invalid project file"), "{err}");
 
-    let future = write_project("err_future", r#"{"version":4}"#);
+    let parametric = write_project(
+        "parametric",
+        include_str!("../../../docs/examples/parametric-sx042a.json"),
+    );
+    let err = failure(&["--project", parametric.s()]);
+    assert!(
+        err.contains("parametric fire is not yet supported"),
+        "{err}"
+    );
+
+    let future = write_project("err_future", r#"{"version":5}"#);
     let err = failure(&["--project", future.s()]);
-    assert!(err.contains("unsupported project version 4"), "{err}");
+    assert!(err.contains("unsupported project version 5"), "{err}");
 
     let missing = tmp("missing.json");
     let err = failure(&["--project", missing.s()]);
@@ -360,8 +370,8 @@ fn upgrading_v2_steel_keeps_mechanical_csv_and_trace_identical() {
             std::fs::read(&trace.0).unwrap(),
         )
     };
-    let v3 = Project::from_json(REINFORCED).unwrap().to_json();
-    assert_eq!(run("steel_v2", REINFORCED), run("steel_v3", &v3));
+    let v4 = Project::from_json(REINFORCED).unwrap().to_json();
+    assert_eq!(run("steel_v2", REINFORCED), run("steel_v4", &v4));
 }
 
 #[test]
@@ -630,8 +640,21 @@ fn bad_comparisons_and_end_fields_leave_existing_files_intact() {
     let thermal = write_project("safe_thermal", "thermal");
     let output = write_project("safe_results", "results");
     let mut b = serde_json::from_str::<serde_json::Value>(HYBRID).unwrap();
+    // Keep the geometry and duration identical so only the curve can
+    // invalidate reuse of A's thermal history.
+    let mut parametric = b.clone();
+    parametric["version"] = 4.into();
+    parametric["fire"] = json!({"parametric": {
+        "o": 0.1024, "b": 1234, "q_td": 181.8, "growth": "medium"
+    }});
     b["duration_min"] = 15.into();
     for (data, flag, dest, expected) in [
+        (
+            json!({"kind":"variants","project":parametric}),
+            "--compare",
+            "--comparison",
+            "thermal inputs differ",
+        ),
         (
             json!({"kind":"variants","project":b}),
             "--compare",
