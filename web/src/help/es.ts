@@ -237,13 +237,13 @@ export function es(t: Dict): HelpText {
       ] },
       shear: { title: 'Cortante en incendio', body: [
         'El fuego calienta los estribos muy pronto, porque están cerca de la superficie. Por eso el cortante puede fallar antes que la flexión.',
-        { h: 'Cómo lo calcula' },
+        { h: 'Cómo lo calcula con armadura de acero' },
         { list: [
           'Con estribos: suma lo que resiste cada rama a su temperatura, sin superar lo que aguanta el hormigón comprimido entre ellas.',
           'Sin estribos: usa la resistencia a cortante del hormigón que queda.',
         ] },
         'La temperatura de cada rama se toma en un punto de control, llamado P en la memoria.',
-        { note: 'EN 1992-1-2:2004, anejo D. Con barras longitudinales de GFRP se usa ACI CODE-440.11-22.' },
+        { note: 'EN 1992-1-2:2004, anejo D. Con barras longitudinales de GFRP se usa ACI CODE-440.11-22, que suma la resistencia del hormigón y la de los estribos.' },
       ] },
       frp: { title: 'Barras de FRP', body: [
         'El FRP es un material de fibras y resina que no se oxida. Calcina admite el de fibra de vidrio, GFRP. En un incendio pierde resistencia antes que el acero y rompe sin avisar.',
@@ -257,7 +257,7 @@ export function es(t: Dict): HelpText {
         { list: [
           'Se calcula con ACI CODE-440.11-22 sobre la sección reducida a 500 °C.',
           `**${e.resistance}** muestra una tabla, sin curvas ni clase R.`,
-          'El aviso de Tg indica que la resina se reblandece en el anclaje. No comprueba la adherencia.',
+          `El aviso de Tg indica que la resina se reblandece en el anclaje. Solo se evalúa si indicas la Tg de la fila y cargas las temperaturas de los extremos en **${e.resistance}**. No comprueba la adherencia.`,
           'Los estribos de GFRP necesitan al menos una fila longitudinal de GFRP.',
         ] },
         { note: 'la norma ACI es para temperatura ambiente. Su uso en incendio y la mezcla con acero son hipótesis de Calcina con fin didáctico.' },
