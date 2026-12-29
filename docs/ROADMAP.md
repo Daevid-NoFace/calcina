@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M5.3, thermal solver on cooling (`PYRO-54`). Latest milestone release: M4 as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0).
+**Current step:** M5.4, project v4 (`PYRO-55`). Latest milestone release: M4 as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -663,8 +663,8 @@ decay phase included (EN 1992-1-2 §2.1.3). Tasks are `PYRO-52` to `PYRO-63`
 - **Scope:** parametric fire only, with steel, GFRP and hybrid sections.
 - **Inputs:** O, b, q_t,d and growth rate, within the Annex A limits.
   No compartment calculator.
-- **Thermal properties on cooling:** irreversible. Conductivity stays at the
-  value for T_max and the moisture peak is spent once.
+- **Thermal properties on cooling:** irreversible. Conductivity and density stay
+  at their values for T_max and the moisture peak is spent once.
 - **Strength on cooling:** concrete and GFRP use T_max. Hot-rolled steel uses
   the current temperature and cold-worked steel uses T_max. One shared
   function computes the running maximum for the CLI and WASM.
@@ -684,10 +684,10 @@ decay phase included (EN 1992-1-2 §2.1.3). Tasks are `PYRO-52` to `PYRO-63`
    corrigendum AC:2013 is still missing.
 2. [x] **Parametric gas curve** (`PYRO-53`). `fire.rs`, with h = 35 W/m²K tied
    to the fire. Check: SX042a, continuity at the peak, both regimes.
-3. [ ] **Thermal solver on cooling** (`PYRO-54`). Check: energy balance over
-   the full cycle, convergence in Δt, T_max never decreases. Include a
-   fast-cooling fire (up to 140 °C/min) and a peak that falls between two
-   30 s steps, as in SX042a.
+3. [x] **[Thermal solver on cooling](thermal-solver.md#parametric-fire-and-cooling)**
+   (`PYRO-54`). SX042a and fast cooling (140 °C/min) checked at 30, 15 and
+   7.5 s. Maximum final relative energy imbalance 1.67 × 10⁻⁵. Mean temperature
+   differences fell by factors of 2.02 and 2.11 under time refinement.
 4. [ ] **Project v4** (`PYRO-55`). Check: round trip, Annex A limits,
    parametric fire rejected in v3.
 5. [ ] **Mechanics with T and T_max** (`PYRO-56`). Flexure, shear, GFRP and

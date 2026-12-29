@@ -12,6 +12,11 @@ pub trait Thermal {
     fn rho(&self, t: f64) -> f64;
     /// Specific heat at `t` [°C] [J/(kg·K)]
     fn cp(&self, t: f64) -> f64;
+    /// Specific heat [J/(kg·K)] when cooling or reheating at `t` [°C] below the maximum.
+    /// Defaults to reversible behaviour.
+    fn cp_spent(&self, t: f64) -> f64 {
+        self.cp(t)
+    }
     /// True if no property depends on temperature.
     fn is_constant(&self) -> bool {
         false

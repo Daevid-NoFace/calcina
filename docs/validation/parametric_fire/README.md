@@ -89,8 +89,8 @@ compartment, so the floor reading would require a wider section.
 ## Material behaviour on cooling
 
 EN 1992-1-2 gives no cooling rule for thermal properties. Calcina keeps
-conductivity at the value for the maximum temperature and spends the
-moisture peak once. Published models support both choices.
+conductivity and density at their values for the maximum temperature
+and spends the moisture peak once. Published models support these choices.
 
 - Dimia et al., p. 7: evaporation energy is not recovered, density keeps
   its value at maximum temperature, and conductivity does not recover.

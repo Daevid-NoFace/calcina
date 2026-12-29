@@ -23,3 +23,28 @@ Sparse linear algebra uses `faer`.
 - The 1D solver in `thermal1d.rs` (M0) is finite differences with backward
   Euler and Thomas. On a uniform 1D grid that is identical to linear FEM with
   lumped mass.
+
+## Parametric fire and cooling
+
+For a parametric exposure, each triangle uses conductivity at the mean
+of its three nodal peak temperatures. Each Picard trial includes its own
+temperature in that maximum. Only a converged step updates the history.
+
+Let `T` be the current temperature and `M` the nodal maximum. The
+first-heating table `H_wet` integrates ρ·cp for the specified moisture
+[J/m³]. The dry table `E_dry` integrates only the zero-moisture specific
+heat [J/kg]. Both start at 20 °C and use §3.3.2(2). Energy per unit
+volume [J/m³] is
+
+```
+H(T, M) = H_wet(M) − ρ(M) · [E_dry(M) − E_dry(T)]
+```
+
+The capacity is the secant of this energy over the step. Cooling and
+reheating below `M` exchange only sensible heat at the density reached
+at `M`. A step crossing `M` uses that density up to the old maximum and
+the first-heating table above it. This consumes the moisture peak only
+once and keeps density loss irreversible.
+
+These are [modelling assumptions](validation/parametric_fire/README.md#material-behaviour-on-cooling).
+ISO 834 and ASTM E119 retain their original property evaluation.
