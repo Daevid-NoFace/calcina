@@ -96,8 +96,10 @@ pub enum DemandCheck {
         verified_through_min: Option<f64>,
         /// Largest verified class [min] allowed by Table B.1, from R60 to R240.
         /// With an indeterminate failure time this class is a lower bound.
+        /// Absent unless the fire is ISO 834.
         class_r_min: Option<u16>,
-        /// Highest numerical threshold [min] for methods without a Table B.1 check.
+        /// Highest numerical threshold [min] without a Table B.1 check: methods
+        /// other than the 500 °C isotherm, and any fire other than ISO 834.
         #[serde(skip_serializing_if = "Option::is_none")]
         numerical_threshold_min: Option<u16>,
         /// Whether the demand is verified at 30 minutes from the start.
@@ -118,7 +120,8 @@ pub struct ResistanceSeries {
     pub setbacks_m: Option<Vec<Option<Vec<f64>>>>,
     /// Flexural check of the signed action, if applicable.
     pub demand: DemandCheck,
-    /// Highest class supported by the reference width alone [min], if Table B.1 applies.
+    /// Highest class supported by the reference width alone [min], if Table B.1
+    /// applies (500 °C isotherm under ISO 834).
     pub width_class_limit_min: Option<u16>,
 }
 

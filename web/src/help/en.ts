@@ -1,0 +1,338 @@
+import type { Dict, HelpText } from './structure'
+
+/** User manual in English. Names of controls come from the interface dictionary where possible; some are literals. */
+export function en(t: Dict): HelpText {
+  const { editor: e, builder: b, results: r, report: m } = t
+  const p = b.project
+  const error = b.errors
+  return {
+    ui: {
+      title: 'Calcina Help', close: 'Close help', contents: 'Contents', index: 'Index', hide: 'Hide', show: 'Show',
+      topic: 'Topic', back: 'Back', print: 'Print', find: 'Type the word you are looking for',
+      none: 'No entry contains that word. Try another one or look in Contents.', note: 'Note:', see: 'See also', go: 'Go to',
+    },
+    books: {
+      start: 'Getting started', model: 'Modeling', thermal: 'Temperatures', resistance: 'Resistance', files: 'Report and files',
+      concepts: 'Concepts', problems: 'Limits and problems',
+    },
+    topics: {
+      about: { title: 'What Calcina is', body: [
+        'Calcina calculates how long a reinforced concrete section holds up in a fire. It is free and open source, and it runs in the browser with nothing to install and no account.',
+        { h: 'What you need' },
+        { list: ['The shape and dimensions of the section.', 'The sides exposed to fire and the fire duration.', 'The reinforcement.', 'The bending moment and shear in the fire situation, if you want to check them.'] },
+        { h: 'What you get' },
+        { list: ['The temperature at any point and minute.', 'Bending and shear resistance as the fire goes on.', 'The minute of the first failure.', 'A calculation report on A4 pages.'] },
+        'Your project is not sent to any server. The calculation runs on your own device.',
+        { note: 'educational use. Calcina does not certify the fire resistance of a structure.' },
+      ] },
+      firstBeam: { title: 'Your first beam in five steps', body: [
+        'These steps take you through a complete beam. Results update on their own, so there is no calculate button.',
+        { steps: [
+          `In **${e.model}**, open **${t.section}**, choose a template and enter its dimensions.`,
+          `Under **Exposure**, choose **${b.brushes.fire}** and select the sides that heat up. Set the fire duration too.`,
+          `In **${e.reinforcement}**, select **${e.add}** and enter the bar count, diameter and axis distance.`,
+          `In **${e.actions}**, enter the moment and shear in the fire situation.`,
+          `Open **${e.resistance}** and read **${r.global}**.`,
+        ] },
+        { note: `if you arrive without a project link, Calcina opens a worked example. Select **${p.startBlank}** to work on your own section.` },
+      ] },
+      screen: { title: 'The Calcina screen', body: [
+        'The navigation menu has five areas. They all work on the same project and the same minute.',
+        { list: [
+          `**${e.model}**: section, reinforcement, materials and actions.`,
+          `**${e.thermal}**: temperature map and history.`,
+          `**${e.resistance}**: curves and first failure.`,
+          `**${e.comparison}**: two variants, or many values of one input.`,
+          `**${e.report}**: the document to print.`,
+        ] },
+        { h: 'Around the drawing' },
+        { list: [
+          `**${t.shell.layers}**: what is shown on the section, such as dimensions, isotherms or reinforcement.`,
+          'Inspector: inputs and results for what you have selected.',
+          'Time bar: the minute shown by the map, the curves and the report.',
+          `**${p.group}** menu: open, save and copy the link.`,
+        ] },
+        { note: 'on small screens the navigation and the inspector are folded. Open them with the buttons in the top bar.' },
+      ] },
+      section: { title: 'Choosing the section', body: [
+        'There are four templates: rectangle, slab, T and I. Choose the closest to your member and adjust its dimensions.',
+        { steps: [
+          `In **${e.model}**, open **${t.section}**.`,
+          'Choose a template.',
+          'Enter the dimensions in millimetres, in the panel or on the drawing itself.',
+          'Choose the fire curve and the duration, from 15 to 240 minutes.',
+        ] },
+        { note: 'a slab is calculated as a strip: temperature changes only with depth. Its ends are fixed planes of symmetry and the results are per metre of width.' },
+      ] },
+      fire: { title: 'Choosing the sides exposed to fire', body: [
+        'Each edge of the drawing is a side of the member and has a condition. It works like a brush: choose the condition first, then select the edge.',
+        { steps: [
+          `In **${e.model}**, open **${t.section}**.`,
+          'Under **Exposure**, choose a condition.',
+          `Select the edges on the drawing. To change them all at once, use **${b.applyAll}**.`,
+        ] },
+        { h: 'Which one do I choose?' },
+        { list: [
+          `**${b.brushes.fire}**: the side receives heat from the fire.`,
+          `**${b.brushes.ambient}**: the side faces an area with no fire.`,
+          `**${b.brushes.adiabatic}**: no heat crosses the side. Use it for a plane of symmetry.`,
+        ] },
+        { note: 'a beam with a floor slab on top is usually exposed on three sides: both lateral sides and the bottom.' },
+      ] },
+      reinforcement: { title: 'Placing the reinforcement', body: [
+        'Reinforcement is defined in rows. Each row has a bar count, a diameter and an axis distance. Calcina spreads the bars across the width.',
+        { figure: 'axis', alt: 'Distance a runs from the bottom face to the centre of the bar. The cover ends at the stirrup.', key: ['cover'] },
+        'Distance **a** reaches the centre of the bar. It is not the cover.',
+        { steps: [
+          `In **${e.model}**, open **${e.reinforcement}**.`,
+          `Select **${e.add}** and choose the bottom or top face.`,
+          'Enter the bar count, the diameter and distance **a**.',
+          `If there are stirrups, tick **${e.stirrups}** and fill in their data.`,
+          `In **${e.materials}**, set the concrete and the steel.`,
+        ] },
+        { note: 'a deeper bar heats up more slowly but works with a shorter lever arm. Try several values of **a** and compare the failure time.' },
+      ] },
+      actions: { title: 'Entering the actions', body: [
+        'These are the design moment and shear in the fire situation, **MEd,fi** and **VEd,fi**. Calcina compares them with the resistance at every minute.',
+        { list: [
+          'Positive moment: tension on the bottom face. Negative: tension on the top face.',
+          'Shear: enter its value without a sign.',
+          'If you leave a field blank, Calcina shows the resistance but does not look for failure in that check.',
+        ] },
+        { h: 'If you only have the actions at normal temperature' },
+        { steps: [`Open **${e.helper}**.`, 'Enter **MEd**, **VEd** and the factor **ηfi**, above 0 and up to 1.', 'Check the preview and select **Apply reduction**.'] },
+        { note: 'factor ηfi comes from EN 1992-1-2:2004, §2.4.2, which suggests 0.7 as a simplification. Check your National Annex.' },
+      ] },
+      map: { title: 'Reading the temperature map', body: [
+        'The map colours the section by the concrete temperature at the selected minute. Dark tones are the coolest and yellow the hottest.',
+        { list: [
+          'Dashed white line: the 500 °C isotherm.',
+          'Thin lines: other isotherms.',
+          'Circles: the bars. Select one to see its temperature.',
+        ] },
+        { h: 'Values at that minute' },
+        { list: [
+          'Gas: fire temperature.',
+          'Maximum and minimum: the extremes in the section.',
+          '500 °C depth: distance from the bottom face to that isotherm, measured on the centreline.',
+        ] },
+        { note: 'heat is calculated in the concrete only. Each bar takes the concrete temperature at its centre.' },
+      ] },
+      points: { title: 'Tracking a bar or a point', body: [
+        'You can track up to six locations at once and see how they heat up in the history chart.',
+        { steps: [
+          `Open **${e.thermal}**.`,
+          'Select a bar or any point on the map.',
+          `For an exact point, enter its coordinates in the inspector and select **${t.pinAdd}**.`,
+        ] },
+        'Coordinates are in millimetres from the bottom left corner. The seventh location replaces the oldest.',
+        { note: 'compare a corner bar with a central one in the same row. The corner bar receives heat from two sides and heats up sooner.' },
+      ] },
+      minute: { title: 'Changing the minute', body: [
+        'The time bar sets the minute shown by the map, the resistance values and the report.',
+        { list: [
+          'Drag the control or type the minute in the box.',
+          'Use the buttons to move one minute at a time.',
+          `Select **${t.play}** to watch the fire progress.`,
+          'Select a point on a curve to jump to that minute.',
+        ] },
+        { note: 'the first failure does not depend on the minute you are viewing. It is searched over the whole fire.' },
+      ] },
+      curves: { title: 'Reading the resistance curves', body: [
+        'Each chart shows how resistance drops as the fire goes on.',
+        { list: [
+          'Solid blue line: resistance, in bending or in shear.',
+          'Dotted green line: bending by the zone method, for reference.',
+          `Dashed orange line: **${r.action}**, what the section has to resist.`,
+          'Vertical line: the selected minute.',
+          `Red diamond: **${r.failure}**, where resistance falls below the demand.`,
+        ] },
+        `Select a name in the legend to highlight its curve. **${r.direction}** changes only the curves you see, not the check.`,
+        { note: 'with longitudinal GFRP bars this screen shows a table instead of curves.' },
+      ] },
+      failure: { title: 'What fails first', body: [
+        'At every minute Calcina compares what the section resists with the demand you entered. The first failure is the moment when any resistance falls below its demand.',
+        'In the example beam, at 105 minutes:',
+        { label: 'Checks of the example beam at 105 minutes', table: [
+          ['', r.action, r.capacity, r.failure],
+          [r.shear, '35 kN', '32.05 kN', '100.28 min'],
+          [r.flexure, '60 kN·m', '66.81 kN·m', '112.42 min'],
+        ] },
+        'Shear governs. Bending still passes at that minute, but the beam does not.',
+        { h: 'Where to look' },
+        { list: [
+          `**${r.global}**: the minute and the check that fails.`,
+          'Utilization: demand divided by resistance. Above 100 % it does not pass.',
+          `**${r.deficit}** or **${r.margin}**: how much is missing or left over.`,
+        ] },
+        { note: 'the R rating covers bending only. An R90 beam can fail in shear before 90 minutes.' },
+        { note: 'with longitudinal GFRP bars, the first failure appears below a table of demand and capacity, with no R rating or utilization.' },
+      ] },
+      compare: { title: 'Comparing variants', body: [
+        `**${e.comparison}** has three views.`,
+        { list: [
+          '**Variants A/B**: two reinforcement layouts of the same section in the same fire.',
+          '**Models**: the same layout with the Bisby and Saafi models. It needs longitudinal GFRP bars.',
+          '**Sweep**: the first failure for many values of one input, such as the axis distance or the bar count.',
+        ] },
+        { h: 'Creating variant B' },
+        { steps: ['In **Variants A/B**, select **Duplicate A**.', 'Select **Edit B** and change the reinforcement, materials or actions.', 'Select **Apply changes**.'] },
+        { note: 'variant B is lost when you reload the page or open another project. Keep it with **Export B**.' },
+      ] },
+      report: { title: 'Preparing and printing the report', body: [
+        'The report gathers the inputs, the results and the clauses used in an A4 document.',
+        { steps: [
+          `Open **${e.report}** and choose the minute you want in detail.`,
+          'Under **Configure report**, choose the language and the annexes.',
+          'Under **Identification and notes**, enter the project, member and author.',
+          `Check the pages in **${m.preview}**.`,
+          `Select **${m.print}**. To save it, choose PDF in the print dialog.`,
+        ] },
+        { note: 'Annex F works out the formulas with the numbers of your section. It is off at first and needs valid reinforcement.' },
+      ] },
+      save: { title: 'Saving and opening a project', body: [
+        'The project is saved as a file on your device.',
+        { steps: [
+          `Open the **${p.group}** menu: the folder icon or, on a phone, the three dots.`,
+          `Select **${p.save}**. A JSON file is downloaded.`,
+          `To get it back, select **${p.open}** and choose that file.`,
+        ] },
+        'The file keeps the inputs, not the results. Calcina calculates them again when you open it.',
+        { note: 'the browser address keeps the last valid project, and reloading the page opens it again. It leaves out the identification and variant B.' },
+      ] },
+      link: { title: 'Sharing a link', body: [
+        'The link carries the project inside the address itself. Nothing is uploaded to a server.',
+        { steps: [
+          `Open the **${p.group}** menu: the folder icon or, on a phone, the three dots.`,
+          `Select **${p.copyLink}**.`,
+          'Paste it into an email or a message.',
+        ] },
+        'Whoever opens it gets a copy. Their changes do not affect your project.',
+        { h: 'What the link leaves out' },
+        { list: ['The project, member, author and notes of the report.', 'Variant B.', 'Any anchorage temperature fields you have loaded.'] },
+        { note: 'anyone with the link can see the section, the reinforcement and the actions.' },
+      ] },
+      fireCurves: { title: 'ISO 834 and ASTM E119 curves', body: [
+        'They are two standard fires. They fix the gas temperature at every minute, always rising, so members can be compared under the same conditions.',
+        { label: 'Gas temperature in each curve', table: [
+          ['Minute', 'ISO 834', 'ASTM E119'],
+          ['30', '842 °C', '843 °C'], ['60', '945 °C', '927 °C'], ['90', '1006 °C', '978 °C'], ['120', '1049 °C', '1010 °C'],
+        ] },
+        'ISO 834 is the usual curve in Europe and ASTM E119 in the United States. You choose it next to the section dimensions.',
+        { note: 'a real fire cools down and these curves do not. Calcina does not calculate the cooling phase yet.' },
+      ] },
+      isotherm: { title: '500 °C isotherm', body: [
+        'It is a simple method for bending in fire. Concrete above 500 °C is discarded and the rest counts with its full strength.',
+        { figure: 'isotherm', alt: 'Section with fire on three sides. A dashed line separates the discarded edge from the core that still counts.',
+          key: ['Above 500 °C: does not count', 'Below 500 °C: counts in full', '500 °C isotherm', 'Bars', 'Diagram, not to scale.'] },
+        'Bars are not discarded even if they lie outside the line. Each one loses strength according to its own temperature.',
+        'In the example beam, at 105 minutes, the line is 35.5 mm from the bottom face, measured on the centreline.',
+        { note: 'EN 1992-1-2:2004, Annex B.1.' },
+      ] },
+      zones: { title: 'Zone method', body: [
+        'It is the alternative to the 500 °C isotherm. Instead of a fixed limit, it divides the concrete into zones and looks at how much strength each one keeps.',
+        'From that it removes a damaged strip on each hot side and reduces the strength of the concrete that remains.',
+        `Calcina shows this method as a numerical reference. **${r.global}** and the R rating do not use it. To see it on the section, tick **Zone method** under **${t.shell.layers}**.`,
+        { note: 'EN 1992-1-2:2004, Annex B.2. Calcina takes one profile per side, so review the re-entrant corners of T and I sections.' },
+      ] },
+      shear: { title: 'Shear in fire', body: [
+        'Fire heats the stirrups very early because they are close to the surface. That is why shear can fail before bending.',
+        { h: 'How it is calculated' },
+        { list: [
+          'With stirrups: it adds what each leg resists at its temperature, up to what the compressed concrete between them can take.',
+          'Without stirrups: it uses the shear resistance of the concrete that remains.',
+        ] },
+        'The temperature of each leg is taken at a control point, called P in the report.',
+        { note: 'EN 1992-1-2:2004, Annex D. With longitudinal GFRP bars, ACI CODE-440.11-22 is used.' },
+      ] },
+      frp: { title: 'FRP bars', body: [
+        'FRP is made of fibres and resin and does not rust. Calcina supports the glass fibre type, GFRP. In a fire it loses strength before steel does and breaks without warning.',
+        { steps: [
+          `In **${e.model}**, open **${e.reinforcement}** and select the material of the row.`,
+          'Choose **GFRP** and enter its design strength and modulus at 20 °C.',
+          'Choose the reduction model: Bisby or Saafi.',
+          'If the stirrups are GFRP too, enter their bend strength.',
+        ] },
+        { h: 'What changes' },
+        { list: [
+          'It is calculated with ACI CODE-440.11-22 on the section reduced at 500 °C.',
+          `**${e.resistance}** shows a table, with no curves or R rating.`,
+          'The Tg warning means the resin softens at the anchorage. It does not check bond.',
+          'GFRP stirrups need at least one longitudinal GFRP row.',
+        ] },
+        { note: 'the ACI code is for ambient temperature. Its use in fire and the mix with steel are Calcina assumptions for teaching.' },
+      ] },
+      rating: { title: 'R rating', body: [
+        'R90 means the section keeps the resistance it needs for 90 minutes of standard fire.',
+        'In Calcina the rating covers only bending calculated with the 500 °C isotherm. It must meet two conditions:',
+        { list: ['Bending resistance stays above the demand up to that minute.', 'The section has the minimum width that Table B.1 requires for that class.'] },
+        'Classes run from R60 to R240. The fire must last at least as long as the class you are after. With the ASTM E119 curve no class is given, because the R class is defined for the ISO 834 fire.',
+        { note: `shear is not part of the rating. Always read **${r.global}** next to it.` },
+      ] },
+      limits: { title: 'What Calcina does not do', body: [
+        'Calcina is an educational tool. It does not certify fire resistance or replace the judgement of an engineer.',
+        { list: [
+          'It does not calculate columns or torsion.',
+          'It does not check bar anchorage. It assumes it is sufficient.',
+          'It does not model explosive spalling of the concrete.',
+          'It does not calculate the cooling phase.',
+          'It includes only the ISO 834 and ASTM E119 fires.',
+        ] },
+        { h: 'Supported ranges' },
+        { list: [
+          'Fire duration: 15 to 240 minutes.',
+          'Concrete: 20 to 50 MPa with steel and 21 to 50 MPa with GFRP.',
+          'Size: up to about 2 × 2 metres for a rectangular section.',
+        ] },
+        `**${t.shell.validation}** shows the cases used to check the temperature calculation.`,
+      ] },
+      errors: { title: 'Error messages', body: [
+        'These are the most common messages and how to solve them.',
+        { h: 'In the section' },
+        { list: [
+          `**${error.no_fire_edge}** Choose ${b.brushes.fire} and select an edge.`,
+          `**${error.web_wider_than_flange_tee}** Reduce the web width or increase the flange width.`,
+          `**${error.flanges_too_tall_tee}** Reduce the flange depth or increase the total depth.`,
+        ] },
+        { h: 'In the reinforcement' },
+        { list: [
+          `**${e.rowNoFit}** Use fewer bars or a smaller diameter.`,
+          `**${r.noBars}** Without reinforcement only temperatures are calculated.`,
+          `**${error.concrete_strength.replace('{path}', `${e.materials} · ${e.f_ck_mpa}`)}** Correct the value of fck.`,
+        ] },
+        { h: 'When opening or sharing' },
+        { list: [
+          `**${p.linkBad}** It is usually cut short. Ask for a new copy.`,
+          `**${p.fileTooBig}** Check that it is a Calcina project.`,
+          `**${b.loadError}** If it continues, try an up-to-date browser.`,
+        ] },
+      ] },
+    },
+    index: {
+      about: ['Calcina, what it is', 'privacy'],
+      firstBeam: ['first beam', 'getting started', 'worked example'],
+      screen: ['inspector', 'layers', 'navigation', 'screen'],
+      section: ['dimensions', 'fire duration', 'I beam', 'section', 'slab', 'T beam', 'templates'],
+      fire: ['adiabatic side', 'ambient side', 'exposure to fire', 'sides exposed to fire', 'symmetry'],
+      reinforcement: ['axis distance', 'bars, placing', 'concrete', 'cover', 'materials', 'reinforcement', 'steel', 'stirrups'],
+      actions: ['fire actions', 'MEd,fi', 'moment, entering', 'shear, entering', 'VEd,fi', 'ηfi'],
+      map: ['isotherms on the map', 'maximum temperature', 'temperature map'],
+      points: ['bars, temperature of', 'coordinates', 'points, tracking', 'temperature history'],
+      minute: ['minute, changing', 'play', 'time bar'],
+      curves: ['bending direction', 'legend', 'resistance curves'],
+      failure: ['deficit', 'failure, first', 'margin', 'utilization'],
+      compare: ['Bisby and Saafi models', 'comparing', 'sweep', 'variants A and B'],
+      report: ['annexes of the report', 'calculation report', 'PDF', 'printing the report'],
+      save: ['JSON file', 'opening a project', 'saving'],
+      link: ['link, copying', 'sharing'],
+      fireCurves: ['ASTM E119', 'fire curves', 'ISO 834'],
+      isotherm: ['500 °C isotherm', 'Annex B.1', 'bending, calculation'],
+      zones: ['Annex B.2', 'zone method'],
+      shear: ['Annex D', 'shear, calculation'],
+      frp: ['ACI CODE-440.11-22', 'FRP', 'GFRP', 'glass fibre', 'Tg, glass transition'],
+      rating: ['R rating', 'R90', 'Table B.1'],
+      limits: ['columns', 'cooling', 'limits', 'spalling', 'validation'],
+      errors: ['error messages', 'invalid link', 'warnings'],
+    },
+  }
+}

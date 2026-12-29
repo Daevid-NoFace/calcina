@@ -141,7 +141,12 @@ body {
   [data-area=report] .app-title p { display: none; }
 }
 .app-project { position: relative; }
-.app-project > button { color: var(--ink); }
+.app-project > button, .app-help { color: var(--ink); }
+.help-failed {
+  position: fixed; top: 74px; right: 12px; z-index: 30; max-width: min(360px, 100vw - 24px);
+  display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; line-height: 1.4;
+  background: var(--error-bg); color: var(--danger); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+}
 .app-language { position: relative; color: var(--link); }
 .app-language select {
   appearance: none; border: 1px solid var(--line); border-radius: 9px; height: var(--touch);
@@ -233,6 +238,7 @@ dialog::backdrop { background: #22293950; }
   .app-time > div { margin: 0 8px; }
   .app-time > div span:nth-child(even) { display: none; }
   .app-project .app-menu { right: -44px; }
+  .help-failed { top: 122px; }
   .app-time label { padding: 0 7px; }
 }
 @media (max-width: 370px) {
@@ -240,6 +246,6 @@ dialog::backdrop { background: #22293950; }
   .app-time { padding-inline: 4px; }
 }
 @media print {
-  .app-sidebar, .app-toolbar, .work-inspector, .work-time, .app-alert, .app-shell dialog { display: none !important; }
+  .app-sidebar, .app-toolbar, .work-inspector, .work-time, .app-alert, .app-shell dialog, .help-failed { display: none !important; }
   .app-shell, .app-content, .work-area, .work-main, .work-main > main { display: block; height: auto; overflow: visible; }
 }

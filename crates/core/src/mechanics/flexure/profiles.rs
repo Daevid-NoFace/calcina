@@ -164,7 +164,7 @@ impl Profile {
         let theta_m = sample(self.at_m);
         let k_m = k_c(theta_m, aggregate);
         let mean = B11_CORRECTION * (factors.iter().sum::<f64>() / N as f64);
-        let raw = (k_m > 0.0).then(|| self.width * (1.0 - mean / k_m));
+        let raw = (k_m > 0.0).then_some(self.width * (1.0 - mean / k_m));
         let setback = raw.map(|value| if cold { 0.0 } else { value.max(0.0) });
         EdgeZones {
             edge: self.edge,

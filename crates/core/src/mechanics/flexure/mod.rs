@@ -9,7 +9,7 @@ mod trace;
 use std::fmt;
 
 use crate::mesh::Mesh;
-use crate::project::{Project, ProjectError, Shape};
+use crate::project::{Fire, Project, ProjectError, Shape};
 use crate::reinforcement::{Bar, Materials, ReinforcementMaterial};
 use crate::section::{Exposure, SLAB_STRIP};
 use crate::standards::ec2_2004::{SteelStrengthCurve, SteelType, k_es, k_s};
@@ -234,6 +234,8 @@ pub(super) struct Flexure<'mesh> {
     demand_knm: Option<f64>,
     duration_min: usize,
     reference_width: f64,
+    /// Whether the project's fire is ISO 834, the standard fire of the R classes.
+    standard_fire: bool,
     slab_lateral_exposure: bool,
     slab_profile: Option<SlabProfile>,
     x_scale: f64,
@@ -304,12 +306,20 @@ impl<'mesh> Flexure<'mesh> {
             demand_knm: project.actions.and_then(|a| a.m_ed_fi_knm),
             duration_min: project.duration_min as usize,
             reference_width,
+            standard_fire: project.fire == Fire::Iso834,
             slab_lateral_exposure,
             slab_profile,
             x_scale: if is_slab { 1.0 / SLAB_STRIP } else { 1.0 },
             zones: profiles,
             method,
         })
+    }
+
+    /// Width [m] to classify with Table B.1. Only the 500 °C isotherm under the
+    /// standard fire (EN 1992-1-2:2004 §1.6) has one.
+    fn width_limit(&self) -> Option<f64> {
+        (matches!(self.method, Method::Isotherm500) && self.standard_fire)
+            .then_some(self.reference_width)
     }
 
     pub(super) fn point(
@@ -354,8 +364,7 @@ impl<'mesh> Flexure<'mesh> {
                 history.push(frame.and_then(|f| f.zones?.setbacks));
             }
         }
-        let width_limit =
-            matches!(self.method, Method::Isotherm500).then_some(self.reference_width);
+        let width_limit = self.width_limit();
         Ok(ResistanceSeries {
             demand: check_demand(&points, self.demand_knm, width_limit),
             points,

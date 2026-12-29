@@ -48,7 +48,10 @@ mod tests {
 
     use super::*;
     use crate::{
-        project::Shape, reinforcement::Materials, section::Exposure, standards::ec2_2004::SteelType,
+        project::{Fire, Shape},
+        reinforcement::Materials,
+        section::Exposure,
+        standards::ec2_2004::SteelType,
     };
 
     fn rectangle() -> Project {
@@ -226,5 +229,54 @@ mod tests {
                 .all(|p| p.sagging == Resistance::SlabLateralExposure
                     && p.hogging == Resistance::SlabLateralExposure)
         );
+    }
+
+    #[test]
+    fn only_the_iso_834_fire_gets_an_r_class() {
+        let mut project = rectangle();
+        project.duration_min = 60;
+        project.actions = serde_json::from_str(r#"{"m_ed_fi_knm":60}"#).unwrap();
+        let mesh = project.section().unwrap().mesh(0.04);
+        let frames = vec![vec![20.0; mesh.nodes.len()]; 61];
+        let run = |project: &Project| {
+            let method = Isotherm500::new(project, &mesh).unwrap();
+            let trace = method.trace(60, &frames[60], Bending::Sagging).unwrap();
+            step(&trace, "reference_width");
+            let classes: Vec<_> = trace
+                .steps
+                .iter()
+                .filter(|s| s.quantity == "minimum_width")
+                .map(|s| input(s, "class_min"))
+                .collect();
+            (method.series(&frames).unwrap(), classes)
+        };
+        let (iso, iso_classes) = run(&project);
+        project.fire = Fire::AstmE119;
+        let (astm, astm_classes) = run(&project);
+
+        assert_eq!(iso_classes, [60.0, 90.0, 120.0, 180.0, 240.0]);
+        assert!(astm_classes.is_empty());
+        assert_eq!(iso.width_class_limit_min, Some(240));
+        assert_eq!(astm.width_class_limit_min, None);
+        assert_eq!(iso.points, astm.points);
+        let checked = |demand| match demand {
+            DemandCheck::Checked {
+                failure,
+                verified_through_min,
+                class_r_min,
+                numerical_threshold_min,
+                verified_30_min,
+                ..
+            } => (
+                (failure, verified_through_min, verified_30_min),
+                (class_r_min, numerical_threshold_min),
+            ),
+            other => panic!("expected checked demand, got {other:?}"),
+        };
+        let (iso_times, iso_rating) = checked(iso.demand);
+        let (astm_times, astm_rating) = checked(astm.demand);
+        assert_eq!(iso_times, astm_times);
+        assert_eq!(iso_rating, (Some(60), None));
+        assert_eq!(astm_rating, (None, Some(60)));
     }
 }

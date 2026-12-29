@@ -5,6 +5,21 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
+### Added
+
+- A user manual in Spanish and English, opened with the new help button: contents,
+  index and short topics that can be printed and lead to the screen they describe.
+
+### Fixed
+
+- The 500 °C isotherm check no longer reports an R class with the ASTM E119 curve, as
+  EN 1992-1-2 defines the classes for the ISO 834 standard fire. It gives a threshold in minutes
+  instead.
+
+Resistance curves, failure times and the project format are unchanged from v0.4.3.
+
 ## [0.4.3] - 2026-12-23
 
 ### Added
@@ -205,7 +220,8 @@ still open.
   pinned points, ES/EN interface, spalling note.
 - Deploy of the web app to GitHub Pages from CI on pushes to `main`.
 
-[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.3...v0.5.0
 [0.4.3]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.0...v0.4.1
