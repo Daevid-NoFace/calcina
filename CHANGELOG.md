@@ -5,6 +5,11 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+### Changed
+
+- The manual says what the Tg warning needs to be evaluated and how shear is calculated
+  with GFRP bars.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added

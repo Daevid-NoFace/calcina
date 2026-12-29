@@ -237,13 +237,13 @@ export function en(t: Dict): HelpText {
       ] },
       shear: { title: 'Shear in fire', body: [
         'Fire heats the stirrups very early because they are close to the surface. That is why shear can fail before bending.',
-        { h: 'How it is calculated' },
+        { h: 'How it is calculated with steel reinforcement' },
         { list: [
           'With stirrups: it adds what each leg resists at its temperature, up to what the compressed concrete between them can take.',
           'Without stirrups: it uses the shear resistance of the concrete that remains.',
         ] },
         'The temperature of each leg is taken at a control point, called P in the report.',
-        { note: 'EN 1992-1-2:2004, Annex D. With longitudinal GFRP bars, ACI CODE-440.11-22 is used.' },
+        { note: 'EN 1992-1-2:2004, Annex D. With longitudinal GFRP bars, ACI CODE-440.11-22 is used, which adds the resistance of the concrete and the stirrups.' },
       ] },
       frp: { title: 'FRP bars', body: [
         'FRP is made of fibres and resin and does not rust. Calcina supports the glass fibre type, GFRP. In a fire it loses strength before steel does and breaks without warning.',
@@ -257,7 +257,7 @@ export function en(t: Dict): HelpText {
         { list: [
           'It is calculated with ACI CODE-440.11-22 on the section reduced at 500 °C.',
           `**${e.resistance}** shows a table, with no curves or R rating.`,
-          'The Tg warning means the resin softens at the anchorage. It does not check bond.',
+          `The Tg warning means the resin softens at the anchorage. It is evaluated only if you enter the Tg of the row and load the end temperatures in **${e.resistance}**. It does not check bond.`,
           'GFRP stirrups need at least one longitudinal GFRP row.',
         ] },
         { note: 'the ACI code is for ambient temperature. Its use in fire and the mix with steel are Calcina assumptions for teaching.' },
