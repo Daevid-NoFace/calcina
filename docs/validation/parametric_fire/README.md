@@ -2,7 +2,8 @@
 
 PYRO-52, 2026-12-29. Clauses, equations and published cases for the
 EN 1991-1-2 Annex A fire and for concrete sections that cool down.
-No Calcina result appears here yet.
+The gas curve is implemented and tested in `crates/core/src/fire.rs`.
+No Calcina section result appears here yet.
 
 ## Gas curve — EN 1991-1-2:2002, Annex A
 
@@ -26,7 +27,7 @@ Time is in hours inside the equations.
 
 `q_t,d` refers to the total enclosure area: `q_t,d = q_f,d A_f / A_t`.
 
-Three details matter for the code:
+Five details matter for the code:
 
 - Cooling uses `Γ` even in the fuel-controlled case. `Γ_lim` applies only
   to heating. The two branches still meet at `t = t_lim`.
@@ -36,6 +37,15 @@ Three details matter for the code:
   standard. Do not smooth it.
 - The gas stays at 20 °C once the cooling line reaches that value. The
   standard gives no lower bound. Example SX042a below draws the same floor.
+- (A.10) can give `k ≤ 0` inside the permitted ranges. With `O = 0.20`,
+  `b = 100` and `q_t,d = 50`, `k = −0.218`. This needs roughly `O ≥ 0.17`,
+  `b ≤ 290` and `q_t,d ≤ 54`. Annex A then gives no heating curve, so
+  Calcina rejects the input. Just above `k = 0` the curve is valid but very
+  mild: 113 °C at the peak for `O = 0.20`, `b = 300`, `q_t,d = 50` and a
+  medium fire.
+- At exactly `t_max = t_lim` the fire is fuel controlled. Round-off can push
+  `0.2·10⁻³ q_t,d / O` just above `t_lim`, so the comparison has a relative
+  tolerance of 10⁻⁹.
 
 **Open.** Corrigendum EN 1991-1-2:2002/AC:2013 also lists changes to
 Annex A. Its text was not found in public sources. Check it before the
@@ -52,7 +62,13 @@ An independent script reproduced the equations above.
 | Dimia et al., p. 11 | `Γ = 1`, 180 min of heating | 20 °C after 441 min | 441.06 min |
 
 All three are ventilation controlled. No published fuel-controlled example
-was found. Cover that branch with hand calculations.
+was found. For these cases (medium fire) the heating factors were checked by
+hand, and the temperatures come from the script alone:
+
+| Input | Heating factor | Peak at 20 min | Later |
+| --- | --- | --- | --- |
+| `O = 0.10`, `b = 1160`, `q_t,d = 100` | `Γ_lim = 0.5625` | 717.2 °C | 261.5 °C at 30 min |
+| `O = 0.10`, `b = 500`, `q_t,d = 60` | `k Γ_lim = 0.9039` | 776.8 °C | 20 °C at 30 min |
 
 ## Cooling in EN 1992-1-2:2004
 

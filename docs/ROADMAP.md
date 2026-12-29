@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M5.2, parametric gas curve (`PYRO-53`). Latest milestone release: M4 as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0).
+**Current step:** M5.3, thermal solver on cooling (`PYRO-54`). Latest milestone release: M4 as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -682,10 +682,12 @@ decay phase included (EN 1992-1-2 §2.1.3). Tasks are `PYRO-52` to `PYRO-63`
    Annex A equations read from the standard and cross-checked against three
    published curves. Two computed benchmarks with cooling found. The text of
    corrigendum AC:2013 is still missing.
-2. [ ] **Parametric gas curve** (`PYRO-53`). `fire.rs`, with h = 35 W/m²K tied
+2. [x] **Parametric gas curve** (`PYRO-53`). `fire.rs`, with h = 35 W/m²K tied
    to the fire. Check: SX042a, continuity at the peak, both regimes.
 3. [ ] **Thermal solver on cooling** (`PYRO-54`). Check: energy balance over
-   the full cycle, convergence in Δt, T_max never decreases.
+   the full cycle, convergence in Δt, T_max never decreases. Include a
+   fast-cooling fire (up to 140 °C/min) and a peak that falls between two
+   30 s steps, as in SX042a.
 4. [ ] **Project v4** (`PYRO-55`). Check: round trip, Annex A limits,
    parametric fire rejected in v3.
 5. [ ] **Mechanics with T and T_max** (`PYRO-56`). Flexure, shear, GFRP and
@@ -693,12 +695,14 @@ decay phase included (EN 1992-1-2 §2.1.3). Tasks are `PYRO-52` to `PYRO-63`
 6. [ ] **Full-fire verdict** (`PYRO-57`). Failure while heating or cooling,
    fire survived, or fire not completed. Check: one case of each.
 7. [ ] **CLI and WASM** (`PYRO-58`). Optional zones, curve trace and duration
-   limit. Check: both interfaces match the core.
+   limit. `thermal_metadata` must report `h_exposed(fire)`, not the constant 25.
+   Check: both interfaces match the core.
 8. [ ] **Validation** (`PYRO-59`). Dimia et al. column with cooling, then the
    ACI slabs if their inputs can be confirmed.
 9. [ ] **Mockups** (`PYRO-60`). Fire inputs with a curve preview, damaged
    outline against the current isotherm, and verdict.
-10. [ ] **Web: editor, map and resistance** (`PYRO-61`).
+10. [ ] **Web: editor, map and resistance** (`PYRO-61`). The `hyp` text in
+    both languages hardcodes h = 25.
 11. [ ] **Web: report and help** (`PYRO-62`). Annex A trace and assumptions,
     help topics in both languages, README and reference docs.
 12. [ ] **Release v0.6.0** (`PYRO-63`).
