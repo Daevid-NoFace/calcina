@@ -7,7 +7,7 @@ export const en: typeof es = {
     beam: 'Beam', slab: 'Slab', face: 'side', faces: 'sides', exposed: 'exposed', exposedOne: 'exposed',
     previous: 'Previous minute', next: 'Next minute', minute: 'Selected minute',
     overview: 'Overview', curves: 'Curves', history: 'History', layers: 'Layers', expand: 'Enlarge section',
-    views: 'View', close: 'Close', drawing: 'Thermal section', details: 'View details',
+    views: 'View', help: 'Help', helpFailed: 'Could not load the help. Reload the page.', close: 'Close', drawing: 'Thermal section', details: 'View details',
   },
   badge: 'EN 1992-1-2:2004 · validated: Annex A slab and beam',
   badgeHref: 'https://github.com/Daevid-NoFace/calcina/blob/main/docs/validation/ec2_annex_a/README.md',

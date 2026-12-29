@@ -5,7 +5,7 @@ export const es = {
     beam: 'Viga', slab: 'Losa', face: 'cara', faces: 'caras', exposed: 'expuestas', exposedOne: 'expuesta',
     previous: 'Minuto anterior', next: 'Minuto siguiente', minute: 'Minuto seleccionado',
     overview: 'Conjunto', curves: 'Curvas', history: 'Historial', layers: 'Capas', expand: 'Ampliar sección',
-    views: 'Vista', close: 'Cerrar', drawing: 'Sección térmica', details: 'Ver detalles',
+    views: 'Vista', help: 'Ayuda', helpFailed: 'No se pudo cargar la ayuda. Recarga la página.', close: 'Cerrar', drawing: 'Sección térmica', details: 'Ver detalles',
   },
   badge: 'EN 1992-1-2:2004 · validado: losa y viga del Anejo A',
   badgeHref: 'https://github.com/Daevid-NoFace/calcina/blob/main/docs/validation/ec2_annex_a/README.md',

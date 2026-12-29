@@ -1,8 +1,20 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from './i18n'
 import { Icon, type IconName } from './Icon'
 import { Context, type Area, type Workspace } from './workspaceContext'
+
+// The manual stays out of the first load.
+// A failed download (old tab after a deploy, network down) must not reach the root error boundary.
+const HelpWindow = lazy(() => import('./help/HelpWindow').catch(() => ({ default: HelpFailed })))
+
+function HelpFailed({ onClose }: { onClose: () => void }) {
+  const s = useT().shell
+  return <div className="help-failed" role="alert">
+    <span>{s.helpFailed}</span>
+    <button type="button" className="icon-button" aria-label={s.close} title={s.close} onClick={onClose}><Icon name="close" /></button>
+  </div>
+}
 
 type Slots = { action: HTMLElement | null; sidebar: HTMLElement | null; toolbar: HTMLElement | null; inspector: HTMLElement | null; timeline: HTMLElement | null }
 const Targets = createContext<Slots | null>(null)
@@ -87,6 +99,8 @@ export function Shell({ children, area, navigate, element, subtitle, project, me
   const [navShown, setNavShown] = useState(false)
   const [panelHidden, setPanelHidden] = useState(false)
   const [sheetShown, setSheetShown] = useState(false)
+  const [help, setHelp] = useState<{ area: Area; tab: Workspace['modelTab'] } | null>(null)
+  const helpButton = useRef<HTMLButtonElement>(null)
   const navOpen = drawer ? navShown : !collapsed
   const inspectorOpen = compact ? sheetShown : !panelHidden
   const showNav = useRef<HTMLButtonElement>(null)
@@ -106,6 +120,10 @@ export function Shell({ children, area, navigate, element, subtitle, project, me
     setNavShown(false)
     setSheetShown(false)
     navigate(next)
+  }
+  function closeHelp() {
+    setHelp(null)
+    requestAnimationFrame(() => helpButton.current?.focus())
   }
   const nav = <aside className="app-sidebar" hidden={!drawer && !navOpen}>
     <div className="app-brand">
@@ -142,6 +160,8 @@ export function Shell({ children, area, navigate, element, subtitle, project, me
             <div className="app-views" ref={setToolbar} />
             <div className="app-actions">
               <div className="contents" ref={setAction} />
+              <button ref={helpButton} className="icon-button app-help" aria-label={s.help} title={s.help} aria-expanded={!!help}
+                onClick={() => help ? closeHelp() : setHelp({ area, tab: shared.modelTab })}><Icon name="help" size={22} /></button>
               {project(compact)}
               <button className="icon-button" aria-label={inspectorLabel} title={inspectorLabel} aria-expanded={inspectorOpen}
                 onClick={() => setInspectorOpen(!inspectorOpen)}><Icon name="inspector" /></button>
@@ -163,6 +183,7 @@ export function Shell({ children, area, navigate, element, subtitle, project, me
           </div>
         </div>
       </div>
+      {help && <Suspense fallback={null}><HelpWindow at={help} compact={compact} onClose={closeHelp} /></Suspense>}
     </Targets>
   </Context>
 }

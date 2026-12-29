@@ -5,6 +5,11 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+### Added
+
+- A user manual in Spanish and English, opened with the new help button: contents,
+  index and short topics that can be printed and lead to the screen they describe.
+
 ## [0.4.3] - 2026-12-23
 
 ### Added

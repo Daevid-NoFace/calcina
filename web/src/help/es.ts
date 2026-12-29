@@ -1,0 +1,338 @@
+import type { Dict, HelpText } from './structure'
+
+/** User manual in Spanish. Names of controls come from the interface dictionary where possible; some are literals. */
+export function es(t: Dict): HelpText {
+  const { editor: e, builder: b, results: r, report: m } = t
+  const p = b.project
+  const error = b.errors
+  return {
+    ui: {
+      title: 'Ayuda de Calcina', close: 'Cerrar ayuda', contents: 'Contenido', index: 'Índice', hide: 'Ocultar', show: 'Mostrar',
+      topic: 'Tema', back: 'Atrás', print: 'Imprimir', find: 'Escribe la palabra que buscas',
+      none: 'Ninguna entrada contiene esa palabra. Prueba con otra o mira en Contenido.', note: 'Nota:', see: 'Vea también', go: 'Ir a',
+    },
+    books: {
+      start: 'Empezar', model: 'Modelar', thermal: 'Temperaturas', resistance: 'Resistencia', files: 'Memoria y archivos',
+      concepts: 'Conceptos', problems: 'Límites y problemas',
+    },
+    topics: {
+      about: { title: 'Qué es Calcina', body: [
+        'Calcina calcula cuánto aguanta una sección de hormigón armado durante un incendio. Es libre, gratuita y funciona en el navegador, sin instalar nada ni crear una cuenta.',
+        { h: 'Qué necesitas' },
+        { list: ['La forma y las medidas de la sección.', 'Las caras expuestas al fuego y la duración del incendio.', 'La armadura.', 'El momento y el cortante en situación de incendio, si quieres comprobarlos.'] },
+        { h: 'Qué obtienes' },
+        { list: ['La temperatura en cualquier punto y minuto.', 'La resistencia a flexión y a cortante mientras avanza el incendio.', 'El minuto del primer fallo.', 'Una memoria de cálculo en A4.'] },
+        'Tu proyecto no se envía a ningún servidor. El cálculo se hace en tu propio equipo.',
+        { note: 'uso didáctico. Calcina no certifica la resistencia al fuego de una estructura.' },
+      ] },
+      firstBeam: { title: 'Tu primera viga en cinco pasos', body: [
+        'Con estos pasos calculas una viga de principio a fin. Los resultados se actualizan solos, no hay botón de calcular.',
+        { steps: [
+          `En **${e.model}**, abre **${t.section}**, elige una plantilla y escribe sus medidas.`,
+          `En **Exposición**, elige **${b.brushes.fire}** y pulsa las caras que se calientan. Indica también la duración.`,
+          `En **${e.reinforcement}**, pulsa **${e.add}** y escribe el número de barras, el diámetro y la distancia al eje.`,
+          `En **${e.actions}**, escribe el momento y el cortante en situación de incendio.`,
+          `Abre **${e.resistance}** y lee **${r.global}**.`,
+        ] },
+        { note: `si entras sin un enlace, Calcina abre un ejemplo resuelto. Pulsa **${p.startBlank}** para trabajar en tu propia sección.` },
+      ] },
+      screen: { title: 'La pantalla de Calcina', body: [
+        'El menú de navegación tiene cinco áreas. Todas trabajan sobre el mismo proyecto y el mismo minuto.',
+        { list: [
+          `**${e.model}**: sección, armadura, materiales y acciones.`,
+          `**${e.thermal}**: mapa de temperaturas e historial.`,
+          `**${e.resistance}**: curvas y primer fallo.`,
+          `**${e.comparison}**: dos variantes, o muchos valores de un dato.`,
+          `**${e.report}**: el documento para imprimir.`,
+        ] },
+        { h: 'Alrededor del dibujo' },
+        { list: [
+          `**${t.shell.layers}**: qué se ve sobre la sección, como cotas, isotermas o armadura.`,
+          'Inspector: los datos y resultados de lo que tienes seleccionado.',
+          'Barra de tiempo: el minuto que muestran el mapa, las curvas y la memoria.',
+          `Menú **${p.group}**: abrir, guardar y copiar el enlace.`,
+        ] },
+        { note: 'en pantallas pequeñas, la navegación y el inspector están plegados. Ábrelos con los botones de la barra superior.' },
+      ] },
+      section: { title: 'Elegir la sección', body: [
+        'Hay cuatro plantillas: rectángulo, losa, T e I. Elige la que se parezca a tu elemento y ajusta sus medidas.',
+        { steps: [
+          `En **${e.model}**, abre **${t.section}**.`,
+          'Elige una plantilla.',
+          'Escribe las medidas en milímetros, en el panel o sobre el propio dibujo.',
+          `Elige la curva de incendio y la duración, entre 15 y 240 minutos.`,
+        ] },
+        { note: 'la losa se calcula como una franja: la temperatura solo cambia con la profundidad. Sus extremos son planos de simetría fijos y los resultados son por metro de ancho.' },
+      ] },
+      fire: { title: 'Elegir las caras con fuego', body: [
+        'Cada arista del dibujo es una cara del elemento y tiene una condición. Funciona como un pincel: primero eliges la condición y luego pulsas la arista.',
+        { steps: [
+          `En **${e.model}**, abre **${t.section}**.`,
+          'En **Exposición**, elige una condición.',
+          `Pulsa las aristas en el dibujo. Para cambiarlas todas a la vez, usa **${b.applyAll}**.`,
+        ] },
+        { h: '¿Cuál elijo?' },
+        { list: [
+          `**${b.brushes.fire}**: la cara recibe el calor del incendio.`,
+          `**${b.brushes.ambient}**: la cara da a una zona sin incendio.`,
+          `**${b.brushes.adiabatic}**: por la cara no pasa calor. Sirve para un plano de simetría.`,
+        ] },
+        { note: 'una viga con forjado encima suele recibir fuego por tres caras: los dos laterales y la inferior.' },
+      ] },
+      reinforcement: { title: 'Colocar la armadura', body: [
+        'La armadura se define por filas. Cada fila tiene un número de barras, un diámetro y una distancia al eje. Calcina reparte las barras a lo ancho.',
+        { figure: 'axis', alt: 'La distancia a va de la cara inferior al centro de la barra. El recubrimiento termina en el estribo.', key: ['recubrimiento'] },
+        'La distancia **a** llega hasta el centro de la barra. No es el recubrimiento.',
+        { steps: [
+          `En **${e.model}**, abre **${e.reinforcement}**.`,
+          `Pulsa **${e.add}** y elige la cara inferior o superior.`,
+          'Escribe el número de barras, el diámetro y la distancia **a**.',
+          `Si hay estribos, marca **${e.stirrups}** y completa sus datos.`,
+          `En **${e.materials}**, indica el hormigón y el acero.`,
+        ] },
+        { note: 'una barra más profunda se calienta más despacio, pero trabaja con menos brazo. Prueba varios valores de **a** y compara el minuto de fallo.' },
+      ] },
+      actions: { title: 'Introducir las acciones', body: [
+        'Son el momento y el cortante de cálculo en situación de incendio, **MEd,fi** y **VEd,fi**. Calcina los compara con la resistencia de cada minuto.',
+        { list: [
+          'Momento positivo: tracciona la cara inferior. Negativo: tracciona la superior.',
+          'Cortante: escribe su valor sin signo.',
+          'Si dejas un campo en blanco, Calcina muestra la resistencia pero no busca el fallo de esa comprobación.',
+        ] },
+        { h: 'Si solo tienes las acciones a temperatura normal' },
+        { steps: [`Abre **${e.helper}**.`, 'Escribe **MEd**, **VEd** y el factor **ηfi**, mayor que 0 y hasta 1.', 'Revisa el resultado y pulsa **Aplicar reducción**.'] },
+        { note: 'el factor ηfi se obtiene según EN 1992-1-2:2004, §2.4.2, que propone 0,7 como simplificación. Comprueba tu anejo nacional.' },
+      ] },
+      map: { title: 'Leer el mapa de temperaturas', body: [
+        'El mapa colorea la sección según la temperatura del hormigón en el minuto elegido. Los tonos oscuros son los más fríos y los amarillos los más calientes.',
+        { list: [
+          'Línea blanca discontinua: la isoterma de 500 °C.',
+          'Líneas finas: otras isotermas.',
+          'Círculos: las barras. Pulsa una para ver su temperatura.',
+        ] },
+        { h: 'Datos del minuto' },
+        { list: [
+          'Gas: temperatura del incendio.',
+          'Máxima y mínima: valores extremos en la sección.',
+          'Profundidad a 500 °C: distancia desde la cara inferior hasta esa isoterma, medida en el eje.',
+        ] },
+        { note: 'el calor se calcula solo en el hormigón. Cada barra toma la temperatura del hormigón en su centro.' },
+      ] },
+      points: { title: 'Seguir una barra o un punto', body: [
+        'Puedes seguir hasta seis lugares a la vez y ver cómo se calientan en la gráfica de historial.',
+        { steps: [
+          `Abre **${e.thermal}**.`,
+          'Pulsa una barra o cualquier punto del mapa.',
+          `Si necesitas un punto exacto, escribe sus coordenadas en el inspector y pulsa **${t.pinAdd}**.`,
+        ] },
+        'Las coordenadas se miden en milímetros desde la esquina inferior izquierda. El séptimo punto sustituye al más antiguo.',
+        { note: 'compara una barra de esquina con una central de la misma fila. La de esquina recibe calor por dos caras y se calienta antes.' },
+      ] },
+      minute: { title: 'Cambiar de minuto', body: [
+        'La barra de tiempo decide qué minuto muestran el mapa, los valores de resistencia y la memoria.',
+        { list: [
+          'Arrastra el control o escribe el minuto en la casilla.',
+          'Usa los botones para avanzar o retroceder de minuto en minuto.',
+          `Pulsa **${t.play}** para ver avanzar el incendio.`,
+          'Pulsa sobre una curva para saltar a ese minuto.',
+        ] },
+        { note: 'el primer fallo no depende del minuto que mires. Se busca en todo el incendio.' },
+      ] },
+      curves: { title: 'Leer las curvas de resistencia', body: [
+        'Cada gráfica muestra cómo baja la resistencia a medida que avanza el incendio.',
+        { list: [
+          'Línea azul continua: resistencia, a flexión o a cortante.',
+          `Línea verde de puntos: flexión por el método de zonas, como referencia.`,
+          `Línea naranja discontinua: **${r.action}**, lo que tiene que resistir.`,
+          'Línea vertical: el minuto elegido.',
+          `Rombo rojo: **${r.failure}**, donde la resistencia baja de la acción.`,
+        ] },
+        `Pulsa un nombre de la leyenda para resaltar su curva. **${r.direction}** solo cambia las curvas que ves, no la comprobación.`,
+        { note: 'con barras longitudinales de GFRP, esta pantalla muestra una tabla en lugar de curvas.' },
+      ] },
+      failure: { title: 'Qué falla primero', body: [
+        'En cada minuto, Calcina compara lo que la sección resiste con la acción que has introducido. El primer fallo es el momento en que alguna resistencia baja de su acción.',
+        'En la viga del ejemplo, a los 105 minutos:',
+        { label: 'Comprobaciones de la viga del ejemplo a los 105 minutos', table: [
+          ['', r.action, r.capacity, r.failure],
+          [r.shear, '35 kN', '32,05 kN', '100,28 min'],
+          [r.flexure, '60 kN·m', '66,81 kN·m', '112,42 min'],
+        ] },
+        'Manda el cortante. La flexión todavía cumple en ese minuto, pero la viga ya no.',
+        { h: 'Dónde mirarlo' },
+        { list: [
+          `**${r.global}**: el minuto y la comprobación que falla.`,
+          'Aprovechamiento: la acción dividida entre la resistencia. Por encima del 100 % no cumple.',
+          `**${r.deficit}** o **${r.margin}**: cuánto falta o cuánto sobra.`,
+        ] },
+        { note: 'la clase R solo habla de flexión. Una viga R90 puede fallar por cortante antes de los 90 minutos.' },
+        { note: 'con barras longitudinales de GFRP, el primer fallo aparece bajo una tabla de demanda y resistencia, sin clase R ni aprovechamiento.' },
+      ] },
+      compare: { title: 'Comparar variantes', body: [
+        `**${e.comparison}** tiene tres vistas.`,
+        { list: [
+          '**Variantes A/B**: dos armados de la misma sección con el mismo incendio.',
+          '**Modelos**: el mismo armado con los modelos Bisby y Saafi. Requiere barras longitudinales de GFRP.',
+          '**Barrido**: el primer fallo para muchos valores de un dato, como la distancia al eje o el número de barras.',
+        ] },
+        { h: 'Crear una variante B' },
+        { steps: ['En **Variantes A/B**, pulsa **Duplicar A**.', 'Pulsa **Editar B** y cambia la armadura, los materiales o las acciones.', 'Pulsa **Aplicar cambios**.'] },
+        { note: 'la variante B se pierde al recargar la página o abrir otro proyecto. Guárdala con **Exportar B**.' },
+      ] },
+      report: { title: 'Preparar e imprimir la memoria', body: [
+        'La memoria reúne los datos, los resultados y las cláusulas usadas en un documento A4.',
+        { steps: [
+          `Abre **${e.report}** y elige el minuto que quieres detallar.`,
+          'En **Configurar memoria**, elige el idioma y los anejos.',
+          'En **Identificación y notas**, escribe el proyecto, el elemento y el autor.',
+          `Revisa las páginas en **${m.preview}**.`,
+          `Pulsa **${m.print}**. Para guardarla, elige PDF en el cuadro de impresión.`,
+        ] },
+        { note: 'el anejo F desarrolla las fórmulas con los números de tu sección. Está desactivado al principio y necesita una armadura válida.' },
+      ] },
+      save: { title: 'Guardar y abrir un proyecto', body: [
+        'El proyecto se guarda como un archivo en tu equipo.',
+        { steps: [
+          `Abre el menú **${p.group}**: el icono de carpeta o, en el móvil, los tres puntos.`,
+          `Pulsa **${p.save}**. Se descarga un archivo JSON.`,
+          `Para recuperarlo, pulsa **${p.open}** y elige ese archivo.`,
+        ] },
+        'El archivo guarda los datos, no los resultados. Calcina los vuelve a calcular al abrirlo.',
+        { note: 'la dirección del navegador guarda el último proyecto válido, y al recargar la página vuelve a abrirse. No incluye la identificación ni la variante B.' },
+      ] },
+      link: { title: 'Compartir un enlace', body: [
+        'El enlace lleva el proyecto dentro de la propia dirección. No se sube nada a ningún servidor.',
+        { steps: [
+          `Abre el menú **${p.group}**: el icono de carpeta o, en el móvil, los tres puntos.`,
+          `Pulsa **${p.copyLink}**.`,
+          'Pégalo en un correo o en un mensaje.',
+        ] },
+        'Quien lo abre recibe una copia. Sus cambios no afectan a tu proyecto.',
+        { h: 'Qué no va en el enlace' },
+        { list: ['El proyecto, el elemento, el autor y las notas de la memoria.', 'La variante B.', 'Los campos de temperatura de anclajes que hayas cargado.'] },
+        { note: 'quien tenga el enlace puede ver la sección, la armadura y las acciones.' },
+      ] },
+      fireCurves: { title: 'Curvas ISO 834 y ASTM E119', body: [
+        'Son dos incendios normalizados. Fijan la temperatura del gas en cada minuto, siempre en aumento, para comparar elementos en las mismas condiciones.',
+        { label: 'Temperatura del gas en cada curva', table: [
+          ['Minuto', 'ISO 834', 'ASTM E119'],
+          ['30', '842 °C', '843 °C'], ['60', '945 °C', '927 °C'], ['90', '1006 °C', '978 °C'], ['120', '1049 °C', '1010 °C'],
+        ] },
+        'ISO 834 es la curva habitual en Europa y ASTM E119, en Estados Unidos. Se elige junto a las medidas de la sección.',
+        { note: 'un incendio real se enfría y estas curvas no. Calcina todavía no calcula la fase de enfriamiento.' },
+      ] },
+      isotherm: { title: 'Isoterma de 500 °C', body: [
+        'Es un método sencillo para calcular la flexión en caliente. El hormigón que pasa de 500 °C se descarta y el resto cuenta con toda su resistencia.',
+        { figure: 'isotherm', alt: 'Sección con fuego por tres caras. Una línea discontinua separa el borde descartado del núcleo que sigue contando.',
+          key: ['Más de 500 °C: no cuenta', 'Menos de 500 °C: cuenta entero', 'Isoterma de 500 °C', 'Barras', 'Esquema, no está a escala.'] },
+        'Las barras no se descartan aunque queden fuera de la línea. Cada una pierde resistencia según su propia temperatura.',
+        'En la viga del ejemplo, a los 105 minutos, la línea está a 35,5 mm de la cara inferior, medidos en el eje.',
+        { note: 'EN 1992-1-2:2004, anejo B.1.' },
+      ] },
+      zones: { title: 'Método de zonas', body: [
+        'Es la alternativa a la isoterma de 500 °C. En lugar de un límite fijo, divide el hormigón en zonas y mira cuánta resistencia conserva cada una.',
+        'Con ese resultado descuenta una franja dañada en cada cara caliente y reduce la resistencia del hormigón que queda.',
+        `Calcina muestra este método como referencia numérica. **${r.global}** y la clase R no lo utilizan. Para verlo sobre la sección, activa **Método de zonas** en **${t.shell.layers}**.`,
+        { note: 'EN 1992-1-2:2004, anejo B.2. Calcina toma un perfil por cada cara, así que conviene revisar las esquinas entrantes de las secciones en T e I.' },
+      ] },
+      shear: { title: 'Cortante en incendio', body: [
+        'El fuego calienta los estribos muy pronto, porque están cerca de la superficie. Por eso el cortante puede fallar antes que la flexión.',
+        { h: 'Cómo lo calcula' },
+        { list: [
+          'Con estribos: suma lo que resiste cada rama a su temperatura, sin superar lo que aguanta el hormigón comprimido entre ellas.',
+          'Sin estribos: usa la resistencia a cortante del hormigón que queda.',
+        ] },
+        'La temperatura de cada rama se toma en un punto de control, llamado P en la memoria.',
+        { note: 'EN 1992-1-2:2004, anejo D. Con barras longitudinales de GFRP se usa ACI CODE-440.11-22.' },
+      ] },
+      frp: { title: 'Barras de FRP', body: [
+        'El FRP es un material de fibras y resina que no se oxida. Calcina admite el de fibra de vidrio, GFRP. En un incendio pierde resistencia antes que el acero y rompe sin avisar.',
+        { steps: [
+          `En **${e.model}**, abre **${e.reinforcement}** y pulsa el material de la fila.`,
+          'Elige **GFRP** y escribe su resistencia de cálculo y su módulo a 20 °C.',
+          'Elige el modelo de reducción: Bisby o Saafi.',
+          'Si los estribos también son de GFRP, indica su resistencia de doblado.',
+        ] },
+        { h: 'Qué cambia' },
+        { list: [
+          'Se calcula con ACI CODE-440.11-22 sobre la sección reducida a 500 °C.',
+          `**${e.resistance}** muestra una tabla, sin curvas ni clase R.`,
+          'El aviso de Tg indica que la resina se reblandece en el anclaje. No comprueba la adherencia.',
+          'Los estribos de GFRP necesitan al menos una fila longitudinal de GFRP.',
+        ] },
+        { note: 'la norma ACI es para temperatura ambiente. Su uso en incendio y la mezcla con acero son hipótesis de Calcina con fin didáctico.' },
+      ] },
+      rating: { title: 'Clase R', body: [
+        'R90 quiere decir que la sección conserva la resistencia necesaria durante 90 minutos de incendio normalizado.',
+        'En Calcina, la clase se refiere solo a la flexión calculada con la isoterma de 500 °C. Debe cumplir dos condiciones:',
+        { list: ['La resistencia a flexión supera la acción hasta ese minuto.', 'La sección tiene el ancho mínimo que pide la tabla B.1 para esa clase.'] },
+        'Las clases van de R60 a R240. El incendio debe durar al menos lo mismo que la clase que buscas.',
+        { note: `el cortante no entra en la clase. Mira siempre **${r.global}** junto a ella.` },
+      ] },
+      limits: { title: 'Qué no hace Calcina', body: [
+        'Calcina es una herramienta didáctica. No certifica la resistencia al fuego ni sustituye el criterio de un técnico.',
+        { list: [
+          'No calcula pilares ni torsión.',
+          'No comprueba el anclaje de las barras. Supone que es suficiente.',
+          'No modela el desprendimiento explosivo del hormigón, llamado spalling.',
+          'No calcula la fase de enfriamiento.',
+          'Solo incluye los incendios ISO 834 y ASTM E119.',
+        ] },
+        { h: 'Rangos admitidos' },
+        { list: [
+          'Duración del incendio: de 15 a 240 minutos.',
+          'Hormigón: de 20 a 50 MPa con acero y de 21 a 50 MPa con GFRP.',
+          'Tamaño: hasta unos 2 × 2 metros en una sección rectangular.',
+        ] },
+        `En **${t.shell.validation}** puedes ver con qué casos se ha comprobado el cálculo de temperaturas.`,
+      ] },
+      errors: { title: 'Mensajes de error', body: [
+        'Estos son los avisos más frecuentes y cómo resolverlos.',
+        { h: 'En la sección' },
+        { list: [
+          `**${error.no_fire_edge}** Elige ${b.brushes.fire} y pulsa una arista.`,
+          `**${error.web_wider_than_flange_tee}** Reduce el ancho del alma o aumenta el del ala.`,
+          `**${error.flanges_too_tall_tee}** Reduce el canto del ala o aumenta el canto total.`,
+        ] },
+        { h: 'En la armadura' },
+        { list: [
+          `**${e.rowNoFit}** Usa menos barras o un diámetro menor.`,
+          `**${r.noBars}** Sin armadura solo se calculan las temperaturas.`,
+          `**${error.concrete_strength.replace('{path}', `${e.materials} · ${e.f_ck_mpa}`)}** Corrige el valor de fck.`,
+        ] },
+        { h: 'Al abrir o compartir' },
+        { list: [
+          `**${p.linkBad}** Suele estar cortado. Pide que lo copien de nuevo.`,
+          `**${p.fileTooBig}** Comprueba que es un proyecto de Calcina.`,
+          `**${b.loadError}** Si continúa, prueba con un navegador actualizado.`,
+        ] },
+      ] },
+    },
+    index: {
+      about: ['Calcina, qué es', 'privacidad'],
+      firstBeam: ['ejemplo resuelto', 'empezar', 'primera viga'],
+      screen: ['capas', 'inspector', 'navegación', 'pantalla'],
+      section: ['duración del incendio', 'losa', 'medidas', 'plantillas', 'sección', 'viga en I', 'viga en T'],
+      fire: ['adiabática, cara', 'ambiente, cara', 'caras con fuego', 'exposición al fuego', 'simetría'],
+      reinforcement: ['acero', 'armadura', 'barras, colocar', 'distancia al eje', 'estribos', 'hormigón', 'materiales', 'recubrimiento'],
+      actions: ['acciones de incendio', 'cortante, introducir', 'MEd,fi', 'momento, introducir', 'VEd,fi', 'ηfi'],
+      map: ['isotermas en el mapa', 'mapa de temperaturas', 'temperatura máxima'],
+      points: ['barras, temperatura de', 'coordenadas', 'historial de temperatura', 'puntos, seguir'],
+      minute: ['barra de tiempo', 'minuto, cambiar', 'reproducir'],
+      curves: ['curvas de resistencia', 'leyenda', 'sentido de flexión'],
+      failure: ['aprovechamiento', 'déficit', 'fallo, primer', 'margen'],
+      compare: ['barrido', 'comparar', 'modelos Bisby y Saafi', 'variantes A y B'],
+      report: ['anejos de la memoria', 'imprimir la memoria', 'memoria de cálculo', 'PDF'],
+      save: ['abrir un proyecto', 'archivo JSON', 'guardar'],
+      link: ['compartir', 'enlace, copiar'],
+      fireCurves: ['ASTM E119', 'curvas de incendio', 'ISO 834'],
+      isotherm: ['anejo B.1', 'flexión, cálculo', 'isoterma de 500 °C'],
+      zones: ['anejo B.2', 'zonas, método de'],
+      shear: ['anejo D', 'cortante, cálculo'],
+      frp: ['ACI CODE-440.11-22', 'fibra de vidrio', 'FRP', 'GFRP', 'Tg, transición vítrea'],
+      rating: ['clase R', 'R90', 'tabla B.1'],
+      limits: ['enfriamiento', 'límites', 'pilares', 'spalling', 'validación'],
+      errors: ['avisos', 'enlace no válido', 'errores, mensajes de'],
+    },
+  }
+}

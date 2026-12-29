@@ -1,0 +1,104 @@
+.help-window {
+  position: fixed; inset: auto; margin: 0; padding: 0; z-index: 30; overflow: hidden;
+  width: min(420px, 100vw - 24px); height: min(564px, 100vh - 24px); max-width: none; max-height: none;
+  background: var(--paper); border: 1px solid #b9bfcc; border-radius: 12px; box-shadow: 0 12px 40px #172b4d40;
+  line-height: 1.5;
+}
+.help-window[open] { display: flex; flex-direction: column; }
+.help-window.nav { width: min(820px, 100vw - 24px); height: min(640px, 100vh - 24px); }
+.help-window.compact { inset: 0; width: 100%; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; }
+
+.help-titlebar {
+  flex: none; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px 0 14px;
+  background: var(--sidebar); border-bottom: 1px solid var(--line); cursor: move; user-select: none; touch-action: none;
+}
+.help-titlebar strong { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; }
+.help-titlebar button { display: grid; place-items: center; width: 44px; height: 44px; }
+.help-window.compact .help-titlebar { cursor: auto; touch-action: auto; }
+
+.help-toolbar { flex: none; display: flex; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.help-toolbar button {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-width: 76px; min-height: 50px; border-radius: 8px; font-size: 12px;
+}
+.help-toolbar svg { color: var(--link); }
+
+.help-body { flex: 1; min-height: 0; display: flex; }
+.help-nav {
+  flex: none; width: 286px; max-width: 45%; min-height: 0; display: flex; flex-direction: column;
+  border-right: 1px solid var(--line);
+}
+.help-tabs { flex: none; display: flex; gap: 3px; padding: 10px 10px 0; background: var(--panel); border-bottom: 1px solid var(--line); }
+.help-tabs button {
+  min-height: 34px; margin-bottom: -1px; padding: 0 16px; border: 1px solid var(--line); border-radius: 8px 8px 0 0;
+  background: var(--control); color: var(--muted); font-size: 13px; font-weight: 500;
+}
+.help-tabs button[aria-pressed=true] { background: white; border-bottom-color: white; color: var(--ink); font-weight: 600; }
+.help-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; }
+.help-list button {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 3px 8px;
+  border-radius: 6px; font-size: 13px; line-height: 1.3; text-align: left;
+}
+.help-list button.help-book { font-weight: 600; }
+.help-book svg { fill: #bc3754; color: #8f2747; }
+.help-book[aria-expanded=true] svg { fill: #f3d3dc; }
+.help-list button.help-leaf { padding-left: 30px; }
+.help-list button[aria-current=page] { background: var(--selection); color: white; }
+.help-list p { margin: 8px; font-size: 13px; color: var(--muted); }
+.help-find { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 12px 12px 0; font-size: 13px; font-weight: 500; }
+
+.help-topic { overflow-wrap: break-word; }
+article.help-topic { flex: 1; min-width: 0; overflow-y: auto; padding: 22px 26px 26px; }
+.help-topic h1 { margin-bottom: 10px; font-size: 21px; font-weight: 600; line-height: 1.25; text-wrap: balance; }
+article.help-topic h1:focus { outline: none; }
+.help-topic h2 { margin: 18px 0 6px; font-size: 15px; font-weight: 600; }
+.help-topic p, .help-topic ol, .help-topic ul { max-width: 62ch; margin-bottom: 12px; }
+.help-topic ol { list-style: decimal; padding-left: 22px; }
+.help-topic ul { list-style: disc; padding-left: 20px; }
+.help-topic li { margin-bottom: 5px; }
+.help-topic strong { font-weight: 600; }
+.help-note { padding: 10px 12px; background: var(--sidebar); border-radius: 8px; }
+.help-topic table { width: 100%; max-width: 480px; margin-bottom: 14px; border-collapse: collapse; font-size: 13px; }
+.help-topic th, .help-topic td { padding: 6px 0 6px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+.help-topic thead :is(th, td) { border-bottom-color: #9399a8; vertical-align: bottom; }
+.help-topic tr > :first-child { padding-left: 0; text-align: left; }
+.help-topic tbody td { font-weight: 400; white-space: nowrap; }
+.help-topic figure { margin: 4px 0 16px; }
+.help-topic figure svg { max-width: 100%; height: auto; }
+.help-topic figure.help-isotherm { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; }
+.help-isotherm figcaption { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.help-isotherm figcaption span { display: flex; align-items: center; gap: 8px; }
+.help-isotherm span::before { content: ''; flex: none; width: 18px; height: 12px; }
+.help-key-hot::before { background: #f4b183; }
+.help-key-cold::before { background: #dfe6f7; }
+.help-isotherm .help-key-line::before { height: 0; border-top: 2px dashed var(--ink); }
+.help-isotherm .help-key-bar::before { width: 12px; margin: 0 3px; border-radius: 50%; background: #0066cc; }
+.help-isotherm .help-key-caption { color: var(--muted); }
+.help-isotherm .help-key-caption::before { content: none; }
+.help-see { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.help-see h2 { margin: 0 0 4px; font-size: 13px; }
+.help-see button {
+  display: block; min-height: 30px; color: var(--link); font-size: 13px; text-align: left;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+
+.help-window.compact .help-nav { width: 100%; max-width: none; border-right: 0; }
+.help-window.compact.nav .help-topic { display: none; }
+.help-window.compact article.help-topic { padding: 20px 18px 28px; }
+.help-window.compact :is(.help-tabs button, .help-list button, .help-see button, .help-topic .lab-button) { min-height: var(--touch); }
+.help-window.compact .help-find input { font-size: 16px; }
+
+@media (hover: hover) {
+  .help-titlebar button:hover, .help-toolbar button:hover:not(:disabled),
+  .help-list button:hover:not([aria-current=page]) { background: var(--hover); }
+}
+
+.help-print { display: none; }
+/* The window never goes on paper, so printing the report is unaffected while it is open. */
+@media print {
+  .help-window { display: none !important; }
+  html[data-help-print] .app-shell { display: none !important; }
+  html[data-help-print] .help-print {
+    display: block; print-color-adjust: exact; -webkit-print-color-adjust: exact;
+  }
+}
