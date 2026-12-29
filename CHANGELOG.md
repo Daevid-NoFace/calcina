@@ -5,10 +5,14 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-29
+
 ### Changed
 
 - The manual says what the Tg warning needs to be evaluated and how shear is calculated
   with GFRP bars.
+
+The calculation methods and the project format are unchanged from v0.5.0.
 
 ## [0.5.0] - 2026-12-29
 
@@ -225,7 +229,8 @@ still open.
   pinned points, ES/EN interface, spalling note.
 - Deploy of the web app to GitHub Pages from CI on pushes to `main`.
 
-[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/Daevid-NoFace/calcina/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.3...v0.5.0
 [0.4.3]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.1...v0.4.2
