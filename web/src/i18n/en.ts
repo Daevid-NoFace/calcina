@@ -224,7 +224,7 @@ export const en: typeof es = {
     compare: 'B.2 for numerical comparison only',
   },
   results: {
-    shortScope: 'The R rating applies only to 500 °C isotherm bending. Zones are a numerical reference.',
+    shortScope: 'The R rating applies only to 500 °C isotherm bending under the ISO 834 fire. Zones are a numerical reference.',
     selected: 'Selected series', difference: 'Difference', deficit: 'Deficit', margin: 'Margin',
     utilization: 'Utilization at', annex: 'Annex D', reference: 'Zones · reference',
     rating: 'Rating · 500 °C only', cutoff: 'Cut-off temperature', depth: 'Centreline depth',
@@ -257,7 +257,7 @@ export const en: typeof es = {
     from: 'from',
     gap: 'Some intervals are indeterminate. Curves break at missing values and only the class demonstrated before the first gap is retained.',
     unsupported: 'Slab checks require adiabatic sides.',
-    scope: 'The summary compares isotherm bending and shear. Zones are a numerical reference. The R class applies only to isotherm bending (Table B.1).',
+    scope: 'The summary compares isotherm bending and shear. Zones are a numerical reference. The R class applies only to isotherm bending under the ISO 834 fire (Table B.1).',
     visual: 'The selector changes curves only. Checks use the sign of the demand.',
     layers: 'Reduced section',
     iso: '500 °C isotherm',

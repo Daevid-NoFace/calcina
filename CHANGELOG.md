@@ -10,6 +10,11 @@ All notable changes to this project are documented here, following
 - A user manual in Spanish and English, opened with the new help button: contents,
   index and short topics that can be printed and lead to the screen they describe.
 
+### Fixed
+
+- The 500 °C isotherm check no longer reports an R class with the ASTM E119 curve, as
+  EN 1992-1-2 defines the classes for the ISO 834 standard fire.
+
 ## [0.4.3] - 2026-12-23
 
 ### Added

@@ -266,7 +266,7 @@ export function en(t: Dict): HelpText {
         'R90 means the section keeps the resistance it needs for 90 minutes of standard fire.',
         'In Calcina the rating covers only bending calculated with the 500 °C isotherm. It must meet two conditions:',
         { list: ['Bending resistance stays above the demand up to that minute.', 'The section has the minimum width that Table B.1 requires for that class.'] },
-        'Classes run from R60 to R240. The fire must last at least as long as the class you are after.',
+        'Classes run from R60 to R240. The fire must last at least as long as the class you are after. With the ASTM E119 curve no class is given, because the R class is defined for the ISO 834 fire.',
         { note: `shear is not part of the rating. Always read **${r.global}** next to it.` },
       ] },
       limits: { title: 'What Calcina does not do', body: [

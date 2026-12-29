@@ -193,12 +193,14 @@ pub(super) fn build(
             method.reference_width,
             "m",
         ));
-        for (class, minimum) in STANDARD_WIDTHS {
-            steps.push(
-                S::new("ec2_1_2.table_b_1", "minimum_width", minimum, "m")
-                    .with("class_min", f64::from(class))
-                    .with("meets_width", f64::from(method.reference_width >= minimum)),
-            );
+        if let Some(width) = method.width_limit() {
+            for (class, minimum) in STANDARD_WIDTHS {
+                steps.push(
+                    S::new("ec2_1_2.table_b_1", "minimum_width", minimum, "m")
+                        .with("class_min", f64::from(class))
+                        .with("meets_width", f64::from(width >= minimum)),
+                );
+            }
         }
     }
     bar_steps(

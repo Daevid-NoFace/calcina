@@ -266,7 +266,7 @@ export function es(t: Dict): HelpText {
         'R90 quiere decir que la sección conserva la resistencia necesaria durante 90 minutos de incendio normalizado.',
         'En Calcina, la clase se refiere solo a la flexión calculada con la isoterma de 500 °C. Debe cumplir dos condiciones:',
         { list: ['La resistencia a flexión supera la acción hasta ese minuto.', 'La sección tiene el ancho mínimo que pide la tabla B.1 para esa clase.'] },
-        'Las clases van de R60 a R240. El incendio debe durar al menos lo mismo que la clase que buscas.',
+        'Las clases van de R60 a R240. El incendio debe durar al menos lo mismo que la clase que buscas. Con la curva ASTM E119 no se da clase, porque la clase R se define para el incendio ISO 834.',
         { note: `el cortante no entra en la clase. Mira siempre **${r.global}** junto a ella.` },
       ] },
       limits: { title: 'Qué no hace Calcina', body: [

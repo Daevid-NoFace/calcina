@@ -222,7 +222,7 @@ export const es = {
     compare: 'B.2 solo como comparación numérica',
   },
   results: {
-    shortScope: 'La clase R solo corresponde a flexión por isoterma de 500 °C. Zonas es una referencia numérica.',
+    shortScope: 'La clase R solo corresponde a flexión por isoterma de 500 °C con fuego ISO 834. Zonas es una referencia numérica.',
     selected: 'Serie seleccionada', difference: 'Diferencia', deficit: 'Déficit', margin: 'Margen',
     utilization: 'Aprovechamiento a', annex: 'Anejo D', reference: 'Zonas · referencia',
     rating: 'Clase · solo 500 °C', cutoff: 'Isoterma de corte', depth: 'Profundidad en el eje',
@@ -255,7 +255,7 @@ export const es = {
     from: 'desde',
     gap: 'Hay intervalos indeterminados. Las curvas se interrumpen y solo se conserva la clase demostrada antes del primer intervalo sin resolver.',
     unsupported: 'La comprobación de losas requiere laterales adiabáticos.',
-    scope: 'El resumen compara flexión por isoterma y cortante. Zonas es una referencia numérica. La clase R solo corresponde a flexión por isoterma (tabla B.1).',
+    scope: 'El resumen compara flexión por isoterma y cortante. Zonas es una referencia numérica. La clase R solo corresponde a flexión por isoterma con fuego ISO 834 (tabla B.1).',
     visual: 'El selector solo cambia las curvas. La comprobación usa el signo de la acción.',
     layers: 'Sección reducida',
     iso: 'Isoterma 500 °C',
