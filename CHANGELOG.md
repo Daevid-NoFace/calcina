@@ -5,6 +5,37 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
+### Added
+
+- EN 1991-1-2 Annex A parametric fires with heating and cooling. Enter the
+  opening factor, thermal inertia, fire load density and growth rate in
+  the web editor or a [project file](docs/examples/parametric-beam.json).
+- Full-cycle bending and shear checks for steel, GFRP and hybrid sections.
+  The first failure still governs after recovery. If cooling is incomplete,
+  Calcina reports it instead of claiming survival.
+- Shared event navigation, synchronized gas and resistance curves, and
+  separate map layers for accumulated damage, its outline and the current
+  500 °C isotherm.
+- Annex A calculation traces in the CLI, WASM and report. The bilingual
+  manual explains the method limits and the temperatures governing strength.
+
+### Changed
+
+- The editor saves project format v4. Calcina still reads v1–v3. Older
+  versions of Calcina cannot open v4 files.
+- Parametric fires allow up to 480 minutes within the web memory budget.
+  ISO 834 and ASTM E119 retain their previous duration limits.
+
+### Limitations
+
+- Parametric fires have no R rating or zone method result. The 500 °C
+  check flags results outside the opening and width limits as numerical only.
+- Additional concrete strength loss during cooling is omitted. A 208 °C
+  discrepancy at the exposed corner in a [SAFIR comparison](docs/validation/parametric_fire/README.md#cooling-benchmarks)
+  remains unresolved.
+
 ## [0.5.1] - 2026-12-29
 
 ### Changed
@@ -229,8 +260,9 @@ still open.
   pinned points, ES/EN interface, spalling note.
 - Deploy of the web app to GitHub Pages from CI on pushes to `main`.
 
-[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.5.1...HEAD
-[0.5.1]: https://github.com/Daevid-NoFace/calcina/compare/v0.5.0...v0.5.1
+[Unreleased]: https://github.com/Daevid-NoFace/calcina/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Daevid-NoFace/calcina/compare/bf2f8d215615d79de4d4a6581012d4f8604bd5ea...v0.6.0
+[0.5.1]: https://github.com/Daevid-NoFace/calcina/compare/v0.5.0...bf2f8d215615d79de4d4a6581012d4f8604bd5ea
 [0.5.0]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.3...v0.5.0
 [0.4.3]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/Daevid-NoFace/calcina/compare/v0.4.1...v0.4.2
