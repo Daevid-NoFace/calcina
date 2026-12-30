@@ -1,3 +1,4 @@
+import { useCanvasNavigation, type View } from './CanvasNavigation'
 import { FireEditor, type CycleProps } from './FireWorkspace'
 import { fireName } from './projectV3'
 import { barLabel, rowsOf, type Bar } from './reinforcement'
@@ -27,7 +28,7 @@ function Sample({ kind }: { kind: Exposure }) {
 }
 
 /** Scale and screen mapping of an outline [mm] inside the drawing frame. */
-function fit(o: number[], width: number, height: number, compact: boolean, complex: boolean) {
+function fit(o: number[], width: number, height: number, compact: boolean, complex: boolean, view: View) {
   let W = 0, H = 0
   for (let i = 0; i < o.length; i += 2) {
     W = Math.max(W, o[i])
@@ -36,11 +37,15 @@ function fit(o: number[], width: number, height: number, compact: boolean, compl
   const top = compact ? 60 : complex ? 60 : 80
   const bottom = compact && !complex ? 36 : 57
   const margin = compact ? 96 : 139
-  const scale = Math.min(Math.max(60, width - margin * 2) / W, (height - top - bottom) / H)
-  const ox = (width - W * scale) / 2
-  const oy = top + (height - top - bottom - H * scale) / 2
+  // Reserve room for the tool strip when the width limits the fit.
+  const strip = compact ? 54 : 62
+  const scale = Math.min(Math.max(60, width - margin * 2 - strip) / W, (height - top - bottom) / H)
+  const left = Math.max(margin + strip, (width - W * scale) / 2)
+  const ox = width / 2 + view.x + (left - width / 2) * view.zoom
+  const oy = height / 2 + view.y + (top - bottom - H * scale) * view.zoom / 2
   const r1 = (v: number) => Math.round(v * 10) / 10
-  return { height, width, scale, W, H, X: (x: number) => r1(ox + x * scale), Y: (y: number) => r1(oy + (H - y) * scale) }
+  const pixels = scale * view.zoom
+  return { height, width, scale: pixels, W, H, X: (x: number) => r1(ox + x * pixels), Y: (y: number) => r1(oy + (H - y) * pixels) }
 }
 
 type Scene = NonNullable<ReturnType<typeof fit>>
@@ -115,6 +120,8 @@ export function SectionPanel({ cycle, drawing, openElement, bars, selected, sele
   const exposure = state.exposure ?? defaults
   const outline = useMemo(() => (geom ? drawOutline(template, geom.outline) : []), [geom, template])
   const frame = useRef<HTMLDivElement>(null)
+  const visible = area === 'model' && modelTab !== 'fire'
+  const { view, events, tools } = useCanvasNavigation(frame, visible, template)
   const [size, setSize] = useState({ width: 0, height: 0 })
   useEffect(() => {
     if (!frame.current) return
@@ -124,9 +131,9 @@ export function SectionPanel({ cycle, drawing, openElement, bars, selected, sele
     })
     observer.observe(frame.current)
     return () => observer.disconnect()
-  }, [area])
-  const scene = useMemo(() => outline.length && size.width ? fit(outline, size.width, size.height, compact, complex) : null,
-    [outline, size, compact, complex])
+  }, [visible])
+  const scene = useMemo(() => outline.length && size.width ? fit(outline, size.width, size.height, compact, complex, view) : null,
+    [outline, size, compact, complex, view])
   const lines = useMemo(() => scene ? dimLines(template, outline).map(l => {
     if (l.key === 'b') return { ...l, at: scene.H, offset: compact ? -30 : -40 }
     if (!l.offset) return l
@@ -301,7 +308,7 @@ export function SectionPanel({ cycle, drawing, openElement, bars, selected, sele
       </div>
     </Inspector>}
 
-    <div className={'model-canvas drawing-surface' + (expanded ? ' is-large' : '')} ref={frame}>
+    <div className={'model-canvas drawing-surface' + (expanded ? ' is-large' : '')} ref={frame} {...events}>
       {scene && geom ? <>
         <svg ref={drawing} role="group" aria-label={b.drawing} width={scene.width} height={scene.height}>
           <g opacity={faded ? .35 : 1}>
@@ -399,6 +406,7 @@ export function SectionPanel({ cycle, drawing, openElement, bars, selected, sele
           </label>
         </div>}
       </> : <div role={wasmFailed ? 'alert' : 'status'} className="model-loading">{wasmFailed ? b.loadError : b.loading}</div>}
+      {scene && tools}
       {!compact && <div className="model-caption">
         <h2>{text.shape[template]}</h2>
         {scene && !faded && <p>{!slab && scene.W + ' × '}{scene.H} mm</p>}
