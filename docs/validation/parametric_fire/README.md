@@ -3,7 +3,7 @@
 PYRO-52, 2026-12-29. Clauses, equations and published cases for the
 EN 1991-1-2 Annex A fire and for concrete sections that cool down.
 The gas curve is implemented and tested in `crates/core/src/fire.rs`.
-No Calcina section result appears here yet.
+Section comparisons (PYRO-59) are in [Cooling benchmarks](#cooling-benchmarks).
 
 ## Gas curve — EN 1991-1-2:2002, Annex A
 
@@ -162,31 +162,186 @@ The gas peaks at 20 min. A demand of 8.0 kN·m fails during heating and
 and 1 kN both checks are incomplete at 180 min (hottest node 31.01 °C)
 and pass at 240 min (23.40 °C).
 
-## Candidate temperature benchmarks
+## Cooling benchmarks
 
-Both cases are computed, not measured. No furnace data with cooling
-was found.
+Both references are SAFIR simulations. They provide a numerical comparison
+without experimental verification. The tests exercise only heat transfer.
+The column geometry does not extend the scope of the mechanical methods.
 
-### Column of Dimia et al. (SAFIR)
+Run the two column comparisons, the location scan, the refinement study and the
+exploratory slab calculations together with
 
-- 300 × 300 mm, fire on three faces, fourth face adiabatic, 8 Ø16 with
-  30 mm cover (pp. 4–6).
-- `Γ = 1`, `h = 35` W/(m²·K), `ε = 0.7`, siliceous concrete, 2400 kg/m³,
-  46 kg/m³ of water, **upper-limit** conductivity, properties irreversible
-  on cooling (p. 7). Bars are part of the thermal model.
-- Figures 5 and 6 plot five bars after 15 and 180 min of heating. In
-  Figure 5 the corner bar peaks near 340 °C and the bar at the adiabatic
-  face near 100 °C, long after the gas peak.
+```sh
+cargo test -p calcina-core --test parametric_cooling -- --include-ignored --nocapture --test-threads=1
+```
 
-This is the main case for `PYRO-59`. The test needs the upper-limit
-conductivity, which Calcina does not offer to users. Bar conduction is
-absent from Calcina and will add a difference.
+### Dimia et al., Figures 5 and 6
 
-### Slabs of the ACI report (SAFIR)
+**Open discrepancy.** In the 180 min fire, node 121 at the heated corner
+is much hotter in Calcina. At 120 min the paper gives about 546 °C and
+Calcina gives 754.20 °C using the paper's concrete inputs. The computed
+peak is 903 °C at 205 min, compared with about 732 °C near 230 min in
+Figure 6. The test tracks this difference as a regression. The long-fire
+corner history remains unvalidated.
 
-- 90 mm siliceous slab, 43 min of heating with `Γ = 1`: Figure 58 (p. 61)
-  plots the unexposed face. The criterion on p. 60 places its peak at the
-  220 °C limit.
-- 105 mm slab, 60 min of heating: Figure 59 (p. 61) peaks near 213 °C.
-- The thermal inputs for these slabs still need confirmation in the report.
-  Do not set a tolerance until they are known.
+[Dimia et al.](https://orbi.uliege.be/bitstream/2268/95993/1/Possibility%20of%20collapse%20for%20concrete%20columns%20during%20and%20after%20the%20cooling%20phase.pdf)
+describe the column on pp. 4–7 and the bar locations on pp. 10–12.
+[dimia.csv](dimia.csv) contains 105 readings from the five plotted paths
+in Figures 5 and 6. The paths were read from the vector PDF in legend
+order. For each vertical slice at 0.06 PDF point spacing, take the midpoint
+of the stroke edges, approximating each cubic segment by eight chords.
+Interpolate between visible fragments across dashed gaps and round to
+whole °C. These readings are approximate, especially on steep slopes and
+across gaps (up to about 18 min). For reproduction, the plot origins in PDF
+points from the upper left and the spans used for scaling are
+
+| Figure | Origin (x, y) | Horizontal span | Vertical span upwards |
+| --- | --- | --- | --- |
+| 5 | 127.44, 497.40 | 374.88 pt / 1000 min | 284.16 pt / 350 °C |
+| 6 | 128.88, 371.52 | 377.16 pt / 1500 min | 275.88 pt / 800 °C |
+
+The full section is 300 × 300 mm with three heated faces and an adiabatic
+top. Model the left half, insulated at x = 150 mm. The 30 mm cover and
+16 mm diameter put bar centres at 38 mm. Relative to the lower left
+corner, nodes 121, 26, 231, 390 and 333 are at (38,38), (150,38),
+(38,150), (38,262) and (150,262) mm. Calcina samples concrete at those
+locations. SAFIR includes the bars in its thermal mesh. The [independent calculation](#corner-investigation) below estimates the effect of steel.
+
+Use Γ = 1, O = 0.04 m^½, b = 1160 J/(m²·s^½·K), fast growth, h = 35 W/(m²·K)
+and ε = 0.7. For 15 min use q_t,d = 50.0001 MJ/m² to stay on the
+ventilation-controlled side of the regime change (15.00003 min). For
+180 min use 600 MJ/m². The gas returns to 20 °C at 85.51 and 441.06 min.
+The core test follows the second case to 600 min to sample late cooling.
+The 480 min limit on CLI and WASM projects is unchanged.
+
+Both runs use 10 mm cells and 30 s steps. The test material uses the
+[EC2 §3.3.3 upper limit](https://www.phd.eng.br/wp-content/uploads/2015/12/en.1992.1.2.2004.pdf#page=30),
+2400 kg/m³ and 46 kg/m³ water (1.917% by mass). Defaults use the lower
+limit, 2300 kg/m³ and 1.5%. Both retain Calcina's irreversible properties
+and specific-heat treatment. Differences between runs include all three
+input changes.
+
+| Heating | Concrete | Samples | Mean absolute error [°C] | Max absolute error [°C] | Max after gas returns to 20 °C [°C] |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 15 min | Paper inputs | 45 | 6.81 | 37.54 | 15.56 |
+| 15 min | Defaults | 45 | 3.81 | 11.78 | 10.64 |
+| 180 min | Paper inputs | 60 | 35.49 | 208.20 | 119.65 |
+| 180 min | Defaults | 60 | 35.87 | 196.00 | 125.51 |
+
+For the short fire, node 333 peaks at 109 °C after 174 min with the
+paper inputs and 98 °C after 192 min with defaults. Figure 5 shows
+about 104 °C near 192 min. Both runs capture heating after the gas
+returns to ambient. For the long fire the other four bars have maximum
+errors of 20.01–43.70 °C with the paper inputs. Each bar has its own
+regression bound of approximately 1.25 times its measured maximum.
+Those bounds are specific to these readings and carry no design tolerance.
+
+Halving the mesh size to 5 mm and reducing the step to 7.5 s changed
+the five minute histories by at most 5.86 °C in either fire. The long-fire
+corner error at 120 min increased to 208.35 °C. Repeating the 10 mm run
+on the full section changed the sampled histories by at most 0.83 °C and
+gave 754.23 °C at that corner. Neither check explains the discrepancy.
+
+### Corner investigation
+
+**Keep the digitised values and the published coordinates.** The 208 °C
+difference occurs during heating, 60 min before the long fire starts to
+cool. Changing the cooling rule cannot explain it. The original SAFIR
+mesh, node map and time histories would be needed to establish the cause.
+
+**Figure check.** The paper states that Figures 5 and 6 use the same
+locations. The gas histories agree up to minute 15, after which the long
+fire stays hotter. Yet the solid line labelled 121 is substantially cooler
+in Figure 6 for part of the next half hour. The extra readings below are
+diagnostic and outside the 105-point error statistics.
+
+| Minute | Figure 5, short fire [°C] | Figure 6, long fire [°C] |
+| ---: | ---: | ---: |
+| 30 | 260 | 191 |
+| 35 | 295 | 222 |
+| 45 | 331 | 277 |
+| 60 | 333 | 348 |
+
+A separate raster check at 16 pixels per PDF point confirms the inversion.
+At minute 35 the top dark stroke spans approximately 284–306 °C in Figure 5
+and 205–241 °C in Figure 6. At minute 120 in Figure 6 it spans 539–555 °C,
+consistent with the vector reading of 546 °C. These spans include line
+thickness and slope. The occasional merging of strokes makes them unsuitable
+as measurement uncertainties.
+
+**Independent discretisation.** [corner_fv.rs](corner_fv.rs) solves only
+the first 120 min of heating. It uses vertex-centred finite volumes, harmonic
+face conductivity, explicit Euler stepping and apparent heat capacity.
+It shares the physical assumptions of the homogeneous comparison and
+implements the gas curve, thermal properties and boundary fluxes separately
+from Calcina. Temperatures are interpolated bilinearly at the five bar centres.
+Run from the repository root with
+
+```sh
+rustc --edition 2024 -O docs/validation/parametric_fire/corner_fv.rs -o /tmp/calcina-corner
+/tmp/calcina-corner
+```
+
+| Heating time [min] | Figure 6 [°C] | Calcina 10 mm [°C] | Finite volumes 2 mm [°C] | With Ø16 steel [°C] |
+| ---: | ---: | ---: | ---: | ---: |
+| 30 | 191 | 320.11 | 317.92 | 312.44 |
+| 45 | 277 | 443.73 | 442.33 | 435.22 |
+| 60 | 348 | 534.28 | 533.33 | 525.29 |
+| 120 | 546 | 754.20 | 754.33 | 734.08 |
+
+The homogeneous calculation uses 0.75 s steps at 2 mm. At 3 mm and 1.5 s
+it gives 754.53 °C at minute 120. The integration test checks the four
+homogeneous 2 mm values independently of the paper's regression bounds.
+
+For a sensitivity check, assign steel to control volumes centred strictly
+inside each Ø16 circle, with perfect contact and temperature-dependent
+properties from [EN 1994-1-2:2005, equations 3.2 and 3.3](https://www.phd.eng.br/wp-content/uploads/2015/12/en.1994.1.2.2005.pdf#page=38).
+At 2 mm the corner disk occupies 180 mm² versus a nominal 201 mm².
+The stair-stepped interface limits accuracy. Steel requires smaller time
+steps because of its higher diffusivity. At 3 mm / 0.10 s and 2 mm / 0.05 s
+the corner reaches 733.09 and 734.08 °C respectively. This estimate leaves
+about 188 °C unexplained. Removing the side exposure entirely gives
+495.36 °C without steel, but also lowers node 231 to 80.27 °C versus
+502 °C in Figure 6. It is inconsistent with the other readings.
+
+**Location sensitivity.** The ignored `dimia_location_scan` test ranks every
+node of the 5 mm half mesh by root mean square error against the solid line,
+using 30 s steps, homogeneous concrete and all CSV times for each fire.
+
+| Point (x, y) [mm] | Short-fire RMSE [°C] | Long-fire RMSE [°C] |
+| --- | ---: | ---: |
+| (45, 40), best short-fire match | 6.93 | 109.88 |
+| (40, 105), best long-fire match | 60.24 | 3.76 |
+
+The best long-fire result within the actual corner disk still has
+109.84 °C RMSE. The long-fire curve resembles a location closer to one
+exposed face than to the other. A different sampling location or series
+assignment is plausible. This search cannot identify a SAFIR node and
+does not justify moving the bar or calibrating material properties.
+
+### ACI slab sensitivity
+
+[ACI Foundation CRC 2020 P0039](https://www.acifoundation.org/Portals/12/xBlog/uploads/2022/7/21/CRC_2020_P0039_BehaviorandDesignConcreteStructures.pdf),
+§5.1.1 and Figures 58–59, pp. 59–61. The highest plotted points on
+the unexposed face are approximately 220.5 °C at 115 min (90 mm slab)
+and 213.2 °C at 144 min (105 mm). The 220 °C criterion is a limit,
+distinct from a temperature read off Figure 58.
+
+The report specifies siliceous concrete, fire below, ambient air above
+and insulated sides. The slab-specific conductivity, moisture, density
+and film coefficients could not all be confirmed. Assume Γ = 1, the
+same O, b and growth as above, q_t,d = heating minutes / 0.3 in MJ/m²,
+2300 kg/m³, h = 35 and 4 W/(m²·K), ε = 0.7 and 20 °C initially.
+Integrate the top edge of a 10 mm strip at every 30 s step through
+300 min, with 2.5 mm cells. Vary moisture and the EC2 conductivity limit.
+
+| Slab / heating | Moisture | Lower limit peak [°C] / time [min] | Upper limit peak [°C] / time [min] |
+| --- | ---: | ---: | ---: |
+| 90 mm / 43 min | 1.5% | 197.4 / 123.5 | 232.4 / 111 |
+| 90 mm / 43 min | 3% | 187.3 / 128 | 224.6 / 114 |
+| 105 mm / 60 min | 1.5% | 194.8 / 161 | 229.9 / 145 |
+| 105 mm / 60 min | 3% | 185.4 / 166.5 | 222.7 / 148 |
+
+Changing conductivity shifts the peak by 35–37 °C at fixed moisture.
+Both reference peaks lie within the explored range. These cases have no
+acceptance tolerance and do not establish which inputs SAFIR used.

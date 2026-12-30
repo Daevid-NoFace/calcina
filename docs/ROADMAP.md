@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M5.8, validation (`PYRO-59`). Latest milestone release: M4 as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0).
+**Current step:** M5.9, mockups (`PYRO-60`). Latest milestone release: M4 as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -706,8 +706,10 @@ decay phase included (EN 1992-1-2 §2.1.3). Tasks are `PYRO-52` to `PYRO-63`
    Annex A trace, exposure coefficient and minute histories. Parametric
    steel checks omit zone values and explain why. Up to 480 min within
    the WASM frame budget. CLI and WASM checked against the core and each other.
-8. [ ] **Validation** (`PYRO-59`). Dimia et al. column with cooling, then the
-   ACI slabs if their inputs can be confirmed.
+8. [x] **[Cooling benchmarks](validation/parametric_fire/README.md#cooling-benchmarks)**
+   (`PYRO-59`). Compared 105 SAFIR readings with both concrete configurations.
+   The 180 min fire has an unresolved 208 °C corner discrepancy after
+   refinement. ACI slab sensitivity is exploratory because inputs are incomplete.
 9. [ ] **Mockups** (`PYRO-60`). Fire inputs with a curve preview, damaged
    outline against the current isotherm, and verdict.
 10. [ ] **Web: editor, map and resistance** (`PYRO-61`). The `hyp` text in
