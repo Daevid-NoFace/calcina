@@ -14,6 +14,6 @@ pub use equilibrium::{
     BarLaw, BarResult, Bending, CompressionBlock, ConcreteResult, Convergence, Equilibrium,
     EquilibriumError, LimitState, SteelBar, solve, solve_with_laws,
 };
-pub use flexure::{aci_flexure, shear};
+pub use flexure::{ParametricLimits, aci_flexure, shear};
 pub use geometry::{AreaMoments, ReducedSection};
 pub use history::{Field, ThermalHistory};

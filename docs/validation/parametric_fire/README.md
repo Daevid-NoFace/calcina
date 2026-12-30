@@ -132,6 +132,36 @@ Dimia et al., p. 8, apply an additional 10 % from EN 1994-1-2. The 500 °C
 isotherm method keeps full strength below 500 °C, so it cannot represent
 this loss. State the limitation next to every verdict that includes cooling.
 
+## Full-fire verdict
+
+For each active bending or shear action, Calcina stops at the first sample
+below demand and interpolates the crossing from the preceding minute.
+Later recovery cannot undo a failure. A crossing at or before the analytical
+gas peak gives `failed_heating`, a later one gives `failed_cooling`.
+An unresolved sample before failure keeps the result indeterminate.
+
+With no undershoot or gap, `survived` requires all three conditions at the
+last sample: the peak has passed, the gas has returned to 20 °C and every
+current nodal temperature is strictly below 25 °C. Otherwise the result is
+`fire_not_completed`, even at 480 min. The 5 °C tolerance is a Calcina
+approximation to thermal equilibrium. It is not a Eurocode criterion.
+The additional concrete strength loss on cooling described above is omitted.
+
+For Table B.1(b), take the first row covering q_t,d, including the 200 row
+for lower loads. For example, 350 MJ/m² requires 160 mm. Above 800 MJ/m²
+there is no tabulated minimum. A missing minimum, insufficient original
+width or O below 0.14 m^½ sets `parametric_limits.numerical_only` on the
+series. Keep the numerical result with a warning. Parametric fires receive
+no R class or `numerical_threshold_min`.
+
+The regression in `crates/core/tests/parametric_mechanics.rs` uses a
+100 × 120 mm beam with two Ø12 bars at 25 mm axis distance, a 10 mm mesh
+and a medium fire (O = 0.15 m^½, b = 1500 J/(m²·s^½·K), q_t,d = 100 MJ/m²).
+The gas peaks at 20 min. A demand of 8.0 kN·m fails during heating and
+7.6 kN·m during cooling despite later recovery to 8.61 kN·m. At 1 kN·m
+and 1 kN both checks are incomplete at 180 min (hottest node 31.01 °C)
+and pass at 240 min (23.40 °C).
+
 ## Candidate temperature benchmarks
 
 Both cases are computed, not measured. No furnace data with cooling

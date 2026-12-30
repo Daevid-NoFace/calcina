@@ -183,6 +183,11 @@ impl TryFrom<ParametricInput> for ParametricFire {
 }
 
 impl ParametricFire {
+    /// Analytical time of the gas peak [min].
+    pub fn peak_min(self) -> f64 {
+        self.curve.peak_min()
+    }
+
     /// Original compartment inputs for applicability checks and reports.
     pub fn input(self) -> ParametricInput {
         self.input

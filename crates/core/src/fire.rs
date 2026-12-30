@@ -172,6 +172,11 @@ impl Parametric {
         })
     }
 
+    /// Analytical time of the gas peak [min].
+    pub fn peak_min(self) -> f64 {
+        self.t_peak * 60.0
+    }
+
     /// Gas temperature [°C] at time `t` [s].
     fn temperature(&self, t: f64) -> f64 {
         assert!(t.is_finite() && t >= 0.0, "invalid fire time: {t} s");

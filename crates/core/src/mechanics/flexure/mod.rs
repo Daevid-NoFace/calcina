@@ -24,7 +24,9 @@ use super::{
 use profiles::{Profiles, ZoneFrame};
 use resistance::{check_demand, verified_class};
 
-pub use resistance::{DemandCheck, FailureTime, Resistance, ResistancePoint, ResistanceSeries};
+pub use resistance::{
+    DemandCheck, FailureTime, ParametricLimits, Resistance, ResistancePoint, ResistanceSeries,
+};
 pub use trace::{BendingTrace, TraceInput, TraceStep};
 
 /// Concrete retention threshold [°C], including the threshold itself.
@@ -376,8 +378,10 @@ impl<'mesh> Flexure<'mesh> {
             }
         }
         let width_limit = self.width_limit();
+        let cycle = resistance::FireCycle::from_frames(self.fire, self.reference_width, frames);
         Ok(ResistanceSeries {
-            demand: check_demand(&points, self.demand_knm, width_limit),
+            parametric_limits: cycle.map(|c| c.limits),
+            demand: check_demand(&points, self.demand_knm, width_limit, cycle),
             points,
             setbacks_m,
             reference_width: self.reference_width,

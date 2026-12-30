@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M5.6, full-fire verdict (`PYRO-57`). Latest milestone release: M4 as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0).
+**Current step:** M5.7, CLI and WASM (`PYRO-58`). Latest milestone release: M4 as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -697,11 +697,11 @@ decay phase included (EN 1992-1-2 §2.1.3). Tasks are `PYRO-52` to `PYRO-63`
    hot-rolled steel recovers. The T_g warning needed no change. The outputs
    of four ISO 834 and E119 CLI runs stayed byte-identical. The zone method
    refuses parametric fires.
-6. [ ] **Full-fire verdict** (`PYRO-57`). Failure while heating or cooling,
-   fire survived, or fire not completed. Resistance may drop and recover, so
-   keep the first crossing. Check Table B.1(b) and O ≥ 0.14, with a warning
-   outside those limits, and decide what replaces `numerical_threshold_min`.
-   Check: one case of each.
+6. [x] **[Full-fire verdict](validation/parametric_fire/README.md#full-fire-verdict)**
+   (`PYRO-57`). First crossing during heating or cooling, or survival only
+   after the gas returns to 20 °C and all nodes fall below 25 °C. Otherwise
+   the fire is incomplete. Table B.1(b) rounds loads up. No R class or
+   numerical threshold. All four outcomes checked on a solved beam.
 7. [ ] **CLI and WASM** (`PYRO-58`). Optional zones (`Mechanics::new` still
    builds them), `ThermalHistory` for every point and trace, curve trace and
    duration limit. `thermal_metadata` must report `h_exposed(fire)`, not the constant 25.

@@ -8,7 +8,7 @@ mod thesis;
 use super::{
     Bending, EquilibriumError, Field, Flexure, Frame, Mesh, Method, Project, SLAB_STRIP,
     SteelStrengthCurve, ThermalHistory, TraceStep, reinforcement_temperature,
-    resistance::first_failure,
+    resistance::{FireCycle, ParametricLimits, first_failure},
 };
 pub use super::{FailureTime, InputError};
 use crate::reinforcement::Stirrups;
@@ -179,6 +179,9 @@ pub struct ShearTrace {
 /// Shear resistance and demand check over the project duration.
 #[derive(Debug, Serialize)]
 pub struct ShearSeries {
+    /// Applicability of the 500 °C reduced section under a parametric fire.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parametric_limits: Option<ParametricLimits>,
     /// Samples including minute zero.
     pub points: Vec<ShearPoint>,
     /// Design action [kN].
@@ -218,14 +221,17 @@ impl<'mesh> Shear<'mesh> {
         for (minute, t) in frames.iter().enumerate() {
             points.push(self.point(minute, thermal.advance(t.as_ref()))?);
         }
+        let cycle = FireCycle::from_frames(self.flexure.fire, self.flexure.reference_width, frames);
         let failure = self.demand_kn.filter(|v| *v > 0.0).map(|demand| {
             first_failure(
                 points.iter().map(|p| p.resistance_n.map(|v| v / 1000.0)),
                 demand,
+                cycle,
             )
             .0
         });
         Ok(ShearSeries {
+            parametric_limits: cycle.map(|c| c.limits),
             points,
             demand_kn: self.demand_kn,
             failure,
