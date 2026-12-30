@@ -5,10 +5,13 @@
 //! from the two-dimensional field, but a midpoint profile does not follow
 //! changes in temperature along the edge near a re-entrant corner.
 
-use crate::{mesh::Mesh, project::Project};
+use crate::{
+    mesh::Mesh,
+    project::{Fire, Project},
+};
 
 use super::{
-    Bending,
+    Bending, Field,
     flexure::{Flexure, Method},
 };
 
@@ -23,12 +26,20 @@ pub struct ZoneMethod<'mesh>(Flexure<'mesh>);
 impl<'mesh> ZoneMethod<'mesh> {
     /// Validates inputs and caches the thermal sample locations.
     pub fn new(project: &Project, mesh: &'mesh Mesh) -> Result<Self, InputError> {
+        // EN 1992-1-2:2004 §4.2.1 Note 1 limits Annex B.2 to standard fires.
+        if matches!(project.fire, Fire::Parametric(_)) {
+            return Err(InputError::ZonesStandardFireOnly);
+        }
         Flexure::new(project, mesh, Method::Zones).map(Self)
     }
 
     /// Compute both bending directions at one minute [min] from nodal temperatures [°C].
-    pub fn point(&self, minute: usize, t: &[f64]) -> Result<ResistancePoint, InputError> {
-        self.0.point(minute, t)
+    pub fn point<'a>(
+        &self,
+        minute: usize,
+        t: impl Into<Field<'a>>,
+    ) -> Result<ResistancePoint, InputError> {
+        self.0.point(minute, t.into())
     }
 
     /// Computes both directions for every minute from zero through the project duration.
@@ -37,13 +48,13 @@ impl<'mesh> ZoneMethod<'mesh> {
     }
 
     /// Computes the trace for one minute and direction from its nodal temperatures [°C].
-    pub fn trace(
+    pub fn trace<'a>(
         &self,
         minute: usize,
-        temperature: &[f64],
+        temperature: impl Into<Field<'a>>,
         bending: Bending,
     ) -> Result<BendingTrace, InputError> {
-        self.0.trace(minute, temperature, bending)
+        self.0.trace(minute, temperature.into(), bending)
     }
 }
 

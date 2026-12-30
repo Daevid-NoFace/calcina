@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M5.5, mechanics with T and T_max (`PYRO-56`). Latest milestone release: M4 as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0).
+**Current step:** M5.6, full-fire verdict (`PYRO-57`). Latest milestone release: M4 as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -680,8 +680,8 @@ decay phase included (EN 1992-1-2 §2.1.3). Tasks are `PYRO-52` to `PYRO-63`
 
 1. [x] **[Sources](validation/parametric_fire/README.md)** (`PYRO-52`).
    Annex A equations read from the standard and cross-checked against three
-   published curves. Two computed benchmarks with cooling found. The text of
-   corrigendum AC:2013 is still missing.
+   published curves. Two computed benchmarks with cooling found. Corrigendum
+   AC:2013 leaves the equations unchanged.
 2. [x] **Parametric gas curve** (`PYRO-53`). `fire.rs`, with h = 35 W/m²K tied
    to the fire. Check: SX042a, continuity at the peak, both regimes.
 3. [x] **[Thermal solver on cooling](thermal-solver.md#parametric-fire-and-cooling)**
@@ -691,12 +691,20 @@ decay phase included (EN 1992-1-2 §2.1.3). Tasks are `PYRO-52` to `PYRO-63`
 4. [x] **[Project v4](reference.md#project-files)** (`PYRO-55`). The core
    upgrades v1–v3 and validates the [parametric inputs](examples/parametric-sx042a.json)
    in v4. CLI and WASM remain limited to nominal fires until M5.7.
-5. [ ] **Mechanics with T and T_max** (`PYRO-56`). Flexure, shear, GFRP and
-   anchorage. Check: imposed fields against hand calculations.
+5. [x] **[Mechanics with T and T_max](validation/parametric_fire/README.md#strength-on-cooling)**
+   (`PYRO-56`). Flexure, shear and GFRP checked against hand calculations on
+   imposed fields. A solved SX042a beam loses concrete for good, and only
+   hot-rolled steel recovers. The T_g warning needed no change. The outputs
+   of four ISO 834 and E119 CLI runs stayed byte-identical. The zone method
+   refuses parametric fires.
 6. [ ] **Full-fire verdict** (`PYRO-57`). Failure while heating or cooling,
-   fire survived, or fire not completed. Check: one case of each.
-7. [ ] **CLI and WASM** (`PYRO-58`). Optional zones, curve trace and duration
-   limit. `thermal_metadata` must report `h_exposed(fire)`, not the constant 25.
+   fire survived, or fire not completed. Resistance may drop and recover, so
+   keep the first crossing. Check Table B.1(b) and O ≥ 0.14, with a warning
+   outside those limits, and decide what replaces `numerical_threshold_min`.
+   Check: one case of each.
+7. [ ] **CLI and WASM** (`PYRO-58`). Optional zones (`Mechanics::new` still
+   builds them), `ThermalHistory` for every point and trace, curve trace and
+   duration limit. `thermal_metadata` must report `h_exposed(fire)`, not the constant 25.
    Check: both interfaces match the core.
 8. [ ] **Validation** (`PYRO-59`). Dimia et al. column with cooling, then the
    ACI slabs if their inputs can be confirmed.
@@ -705,7 +713,8 @@ decay phase included (EN 1992-1-2 §2.1.3). Tasks are `PYRO-52` to `PYRO-63`
 10. [ ] **Web: editor, map and resistance** (`PYRO-61`). The `hyp` text in
     both languages hardcodes h = 25.
 11. [ ] **Web: report and help** (`PYRO-62`). Annex A trace and assumptions,
-    help topics in both languages, README and reference docs.
+    help topics in both languages, README and reference docs. Say which bar and
+    stirrup temperatures are current and which govern.
 12. [ ] **Release v0.6.0** (`PYRO-63`).
 
 ## Later milestones

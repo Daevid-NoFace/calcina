@@ -2,9 +2,9 @@
 //! The fire combination and hybrid rules are Calcina modelling assumptions.
 //! See `docs/validation/frp/README.md` for the SI sources and hand checks.
 
-use super::super::{ES, LEVEL, aci_flexure::AciFlexure};
+use super::super::{ES, aci_flexure::AciFlexure};
 use super::{
-    Depths, Evidence, Frame, InputError, Leg, Mesh, Outcome, PI, Project, Shear,
+    Depths, Evidence, Field, Frame, InputError, Leg, Mesh, Outcome, PI, Project, Shear,
     SteelStrengthCurve, Stirrups, TraceStep, k_s_interpolation,
 };
 use crate::reinforcement::ReinforcementMaterial;
@@ -34,7 +34,7 @@ impl<'mesh> Shear<'mesh> {
         &self,
         frame: &Frame,
         depths: &Depths,
-        t: &[f64],
+        t: Field,
         steps: &mut Evidence,
     ) -> Result<(Outcome, f64), Outcome> {
         let fc = self.flexure.materials.f_ck_mpa;
@@ -245,7 +245,7 @@ impl<'mesh> Shear<'mesh> {
             // Subtract the concrete displaced by retained steel. GFRP in compression
             // contributes no stiffness beyond the gross concrete section.
             let compressed = if steel {
-                tensile - if hot.temperature <= LEVEL { area } else { 0.0 }
+                tensile - if hot.in_retained_concrete { area } else { 0.0 }
             } else {
                 0.0
             };
@@ -307,8 +307,9 @@ impl<'mesh> Shear<'mesh> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mechanics::Bending;
+    use crate::mechanics::history::parametric_fire;
     use crate::mechanics::shear::{DirectionTrace, FailureTime};
+    use crate::mechanics::{Bending, ThermalHistory};
     use crate::project::Shape;
 
     fn beam() -> Project {
@@ -610,5 +611,119 @@ mod tests {
         let trace = Shear::aci(&p, &mesh).unwrap().trace(1, &t).unwrap();
         assert_eq!(trace.point.governing, Some(Bending::Hogging));
         check(trace.point.leg_temperatures.hogging.unwrap()[0], 100.0);
+    }
+
+    fn cooling(mut project: Project) -> Project {
+        project.fire = parametric_fire();
+        project.duration_min = 2;
+        project
+    }
+
+    #[test]
+    fn cooled_gfrp_links_keep_the_hot_factors() {
+        let mut p = cooling(beam());
+        // Saafi loses everything at 400 °C. Bisby keeps legs to report.
+        let r = p.reinforcement.as_mut().unwrap();
+        let links = &mut r.stirrups.as_mut().unwrap().material;
+        for material in [&mut r.bottom[0].material, links] {
+            let ReinforcementMaterial::Gfrp { model, .. } = material else {
+                unreachable!()
+            };
+            *model = frp::FrpModel::Bisby;
+        }
+        let mesh = p.section().unwrap().mesh(0.025);
+        let method = Shear::aci(&p, &mesh).unwrap();
+        let [cold, hot] = [20.0, 400.0].map(|t| vec![t; mesh.nodes.len()]);
+        assert_eq!(
+            method.trace(0, &cold).unwrap_err(),
+            InputError::MissingHistory
+        );
+        let mut history = ThermalHistory::new(p.fire);
+        history.advance(&cold);
+        history.advance(&hot);
+        let trace = method.trace(2, history.advance(&cold)).unwrap();
+        let bends: Vec<_> = trace.directions[0]
+            .steps
+            .iter()
+            .filter(|s| s.quantity == "hot_bend_strength")
+            .collect();
+        assert_eq!(bends.len(), 2);
+        for bend in bends {
+            for (key, expected) in [
+                ("temperature_c", 400.0),
+                ("k_f", frp::k_f(400.0, frp::FrpModel::Bisby)),
+                ("k_e", frp::k_e(400.0, frp::FrpModel::Bisby)),
+            ] {
+                let input = bend.inputs.iter().find(|i| i.quantity == key).unwrap();
+                check(input.value, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn cooled_side_cut_keeps_the_narrow_web() {
+        // Parametric mirror of the SCBEAM issue 5 case: 500 °C at 15 mm.
+        let p = cooling(beam());
+        let mesh = Mesh::rectangle(0.3, 0.5, 60, 20);
+        let cold = vec![20.0; mesh.nodes.len()];
+        let cut: Vec<_> = mesh
+            .nodes
+            .iter()
+            .map(|[x, _]| (650.0 - 10000.0 * x).max(20.0))
+            .collect();
+        let method = Shear::aci(&p, &mesh).unwrap();
+        let mut history = ThermalHistory::new(p.fire);
+        for (minute, (frame, width)) in [(&cold, 0.3), (&cut, 0.285), (&cold, 0.285)]
+            .into_iter()
+            .enumerate()
+        {
+            let trace = method.trace(minute, history.advance(frame)).unwrap();
+            // Measured peak relative error 5.9e-15 from the width sweep.
+            let got = step(&trace.directions[0], "web_width").value;
+            assert!((got / width - 1.0).abs() < 7.4e-15, "{got} vs {width}");
+        }
+    }
+
+    #[test]
+    fn steel_in_removed_concrete_displaces_none_after_it_cools() {
+        let mut p = cooling(beam());
+        let r = p.reinforcement.as_mut().unwrap();
+        r.stirrups = None;
+        let mut top = r.bottom[0];
+        top.n = 2;
+        top.diameter_mm = 12.0;
+        top.material = ReinforcementMaterial::Steel {};
+        r.top.push(top);
+        let mesh = p.section().unwrap().mesh(0.025);
+        let cold = vec![20.0; mesh.nodes.len()];
+        // 600 °C around the top bars at y = 460 mm only.
+        let hot: Vec<_> = mesh
+            .nodes
+            .iter()
+            .map(|[_, y]| if *y > 0.43 { 600.0 } else { 20.0 })
+            .collect();
+        let method = Shear::aci(&p, &mesh).unwrap();
+        let mut history = ThermalHistory::new(p.fire);
+        history.advance(&cold);
+        history.advance(&hot);
+        let trace = method.trace(2, history.advance(&cold)).unwrap();
+        let bar = trace.directions[0]
+            .steps
+            .iter()
+            .filter(|s| s.quantity == "transformed_tension_area")
+            .find(|s| {
+                s.inputs
+                    .iter()
+                    .any(|i| i.quantity == "modulus_pa" && i.value == ES)
+            })
+            .unwrap();
+        let input = |key| bar.inputs.iter().find(|i| i.quantity == key).unwrap().value;
+        assert_eq!(input("temperature_c"), 20.0);
+        assert_eq!(input("k_e"), 1.0);
+        // No deduction of the displaced concrete.
+        check(
+            input("compression_area_m2"),
+            PI * 0.006_f64.powi(2) * ES / aci::concrete_modulus(30.0),
+        );
     }
 }

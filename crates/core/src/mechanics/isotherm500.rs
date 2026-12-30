@@ -3,7 +3,7 @@
 use crate::{mesh::Mesh, project::Project};
 
 use super::{
-    Bending,
+    Bending, Field,
     flexure::{Flexure, Method},
 };
 
@@ -22,8 +22,12 @@ impl<'mesh> Isotherm500<'mesh> {
     }
 
     /// Compute both bending directions at one minute [min] from nodal temperatures [°C].
-    pub fn point(&self, minute: usize, t: &[f64]) -> Result<ResistancePoint, InputError> {
-        self.0.point(minute, t)
+    pub fn point<'a>(
+        &self,
+        minute: usize,
+        t: impl Into<Field<'a>>,
+    ) -> Result<ResistancePoint, InputError> {
+        self.0.point(minute, t.into())
     }
 
     /// Computes both directions for every minute from zero through the project duration.
@@ -32,13 +36,13 @@ impl<'mesh> Isotherm500<'mesh> {
     }
 
     /// Computes the trace for one minute and direction from its nodal temperatures [°C].
-    pub fn trace(
+    pub fn trace<'a>(
         &self,
         minute: usize,
-        temperature: &[f64],
+        temperature: impl Into<Field<'a>>,
         bending: Bending,
     ) -> Result<BendingTrace, InputError> {
-        self.0.trace(minute, temperature, bending)
+        self.0.trace(minute, temperature.into(), bending)
     }
 }
 
@@ -48,6 +52,9 @@ mod tests {
 
     use super::*;
     use crate::{
+        mechanics::{
+            ThermalHistory, check::Mechanics, history::parametric_fire, zones::ZoneMethod,
+        },
         project::{Fire, Shape},
         reinforcement::Materials,
         section::Exposure,
@@ -278,5 +285,146 @@ mod tests {
         assert_eq!(iso_times, astm_times);
         assert_eq!(iso_rating, (Some(60), None));
         assert_eq!(astm_rating, (None, Some(60)));
+    }
+
+    fn cooling_project(steel: SteelType) -> Project {
+        let mut project = rectangle();
+        project.fire = parametric_fire();
+        project.duration_min = 2;
+        project.materials = Some(Materials {
+            steel,
+            ..Materials::default()
+        });
+        project
+    }
+
+    #[test]
+    fn only_cold_worked_steel_keeps_its_hot_strength_after_cooling() {
+        // Curve 1 keeps k_s = 1 up to 400 °C, so hot-rolled steel also needs 500 °C
+        // (concrete still retained) to lose anything while hot.
+        for (steel, peak, drops, recovers) in [
+            (SteelType::HotRolled, 400.0, false, true),
+            (SteelType::HotRolled, 500.0, true, true),
+            (SteelType::ColdWorked, 400.0, true, false),
+        ] {
+            let project = cooling_project(steel);
+            let mesh = project.section().unwrap().mesh(0.03);
+            let [cold, hot] = [20.0, peak].map(|t| vec![t; mesh.nodes.len()]);
+            let series = Isotherm500::new(&project, &mesh)
+                .unwrap()
+                .series(&[&cold, &hot, &cold])
+                .unwrap();
+            let [m0, m1, m2] = [0, 1, 2].map(|i| series.points[i].sagging.moment().unwrap());
+            assert_eq!(m1 < m0, drops, "{steel:?} at {peak}");
+            assert_eq!(m2, if recovers { m0 } else { m1 }, "{steel:?}");
+            // R classes belong to ISO 834.
+            assert_eq!(series.width_class_limit_min, None);
+        }
+    }
+
+    #[test]
+    fn removed_concrete_does_not_come_back_on_cooling() {
+        let project = cooling_project(SteelType::HotRolled);
+        let mesh = crate::mesh::Mesh::rectangle(0.3, 0.5, 60, 20);
+        let cold = vec![20.0; mesh.nodes.len()];
+        // 500 °C at 15 mm from the left face.
+        let cut: Vec<_> = mesh
+            .nodes
+            .iter()
+            .map(|[x, _]| (650.0 - 10000.0 * x).max(20.0))
+            .collect();
+        let got = Isotherm500::new(&project, &mesh)
+            .unwrap()
+            .series(&[&cold, &cut, &cold])
+            .unwrap()
+            .points[2]
+            .sagging
+            .moment()
+            .unwrap();
+        let tension = 3.0 * PI * 0.008_f64.powi(2) * 500e6;
+        let expected = tension * (0.46 - tension / (2.0 * 0.285 * 30e6));
+        eprintln!("relative error {:.3e}", (got / expected - 1.0).abs());
+        // Measured relative error 9.147e-11.
+        close(got, expected, 1.15e-10 * expected);
+
+        // The same cut from below a slab, on its centreline profile.
+        let mut project = project;
+        project.section = Shape::Slab { h: 500.0 };
+        let mesh = crate::mesh::Mesh::rectangle(crate::section::SLAB_STRIP, 0.5, 2, 100);
+        let cold = vec![20.0; mesh.nodes.len()];
+        let cut: Vec<_> = mesh
+            .nodes
+            .iter()
+            .map(|[_, y]| (650.0 - 10000.0 * y).max(20.0))
+            .collect();
+        let method = Isotherm500::new(&project, &mesh).unwrap();
+        let mut history = ThermalHistory::new(project.fire);
+        history.advance(&cold);
+        history.advance(&cut);
+        let trace = method
+            .trace(2, history.advance(&cold), Bending::Sagging)
+            .unwrap();
+        close(step(&trace, "retained_concrete_area").value, 0.485, 1e-12);
+    }
+
+    #[test]
+    fn trace_with_history_matches_the_series_at_every_minute() {
+        let project = cooling_project(SteelType::ColdWorked);
+        let mesh = project.section().unwrap().mesh(0.03);
+        let frames = [20.0, 550.0, 100.0].map(|bottom| {
+            mesh.nodes
+                .iter()
+                .map(|p| (bottom - 1000.0 * p[1]).max(20.0))
+                .collect::<Vec<_>>()
+        });
+        let method = Isotherm500::new(&project, &mesh).unwrap();
+        let series = method.series(&frames).unwrap();
+        let mut history = ThermalHistory::new(project.fire);
+        for (minute, frame) in frames.iter().enumerate() {
+            let trace = method
+                .trace(minute, history.advance(frame), Bending::Sagging)
+                .unwrap();
+            assert_eq!(trace.resistance, series.points[minute].sagging);
+        }
+    }
+
+    #[test]
+    fn a_short_frame_under_a_parametric_fire_is_invalid() {
+        let project = cooling_project(SteelType::HotRolled);
+        let mesh = project.section().unwrap().mesh(0.04);
+        let t = vec![20.0; mesh.nodes.len()];
+        let method = Isotherm500::new(&project, &mesh).unwrap();
+        for (frames, minute) in [([&t[1..], &t, &t], 0), ([&t, &t[1..], &t], 1)] {
+            assert_eq!(
+                method.series(&frames).unwrap_err(),
+                InputError::InvalidFrame { minute }
+            );
+        }
+    }
+
+    #[test]
+    fn parametric_fire_needs_history_and_has_no_zone_method() {
+        let project = cooling_project(SteelType::HotRolled);
+        let mesh = project.section().unwrap().mesh(0.04);
+        let t = vec![20.0; mesh.nodes.len()];
+        let method = Isotherm500::new(&project, &mesh).unwrap();
+        for minute in [0, 1] {
+            assert_eq!(
+                method.point(minute, &t).unwrap_err(),
+                InputError::MissingHistory
+            );
+            assert_eq!(
+                method.trace(minute, &t, Bending::Sagging),
+                Err(InputError::MissingHistory)
+            );
+        }
+        assert!(matches!(
+            ZoneMethod::new(&project, &mesh),
+            Err(InputError::ZonesStandardFireOnly)
+        ));
+        assert!(matches!(
+            Mechanics::new(&project, &mesh),
+            Err(InputError::ZonesStandardFireOnly)
+        ));
     }
 }

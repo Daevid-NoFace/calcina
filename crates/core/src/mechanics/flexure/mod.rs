@@ -18,8 +18,8 @@ use crate::standards::{aci_440_11, frp};
 use super::equilibrium::{LAMBDA, ULTIMATE_STRAIN};
 use super::geometry::WidthProfile;
 use super::{
-    BarLaw, Bending, CompressionBlock, Equilibrium, EquilibriumError, ReducedSection, SteelBar,
-    solve_with_laws,
+    BarLaw, Bending, CompressionBlock, Equilibrium, EquilibriumError, Field, ReducedSection,
+    SteelBar, ThermalHistory, solve_with_laws,
 };
 use profiles::{Profiles, ZoneFrame};
 use resistance::{check_demand, verified_class};
@@ -81,6 +81,10 @@ pub enum InputError {
     MinuteOutsideProject,
     /// The steel strength could not be represented in pascals.
     SteelStrengthOverflow,
+    /// A parametric fire was given temperatures without their maxima.
+    MissingHistory,
+    /// The zone method was asked for a parametric fire.
+    ZonesStandardFireOnly,
 }
 
 impl fmt::Display for InputError {
@@ -126,6 +130,12 @@ impl fmt::Display for InputError {
             Self::SteelStrengthOverflow => {
                 f.write_str("steel strength is too large to represent in pascals")
             }
+            Self::MissingHistory => {
+                f.write_str("parametric fire needs the maximum temperatures, see ThermalHistory")
+            }
+            Self::ZonesStandardFireOnly => f.write_str(
+                "the zone method applies to standard fires only (EN 1992-1-2 §4.2.1 Note 1)",
+            ),
         }
     }
 }
@@ -234,8 +244,8 @@ pub(super) struct Flexure<'mesh> {
     demand_knm: Option<f64>,
     duration_min: usize,
     reference_width: f64,
-    /// Whether the project's fire is ISO 834, the standard fire of the R classes.
-    standard_fire: bool,
+    /// Fire curve. ISO 834 has R classes; parametric fires need temperature maxima.
+    fire: Fire,
     slab_lateral_exposure: bool,
     slab_profile: Option<SlabProfile>,
     x_scale: f64,
@@ -306,7 +316,7 @@ impl<'mesh> Flexure<'mesh> {
             demand_knm: project.actions.and_then(|a| a.m_ed_fi_knm),
             duration_min: project.duration_min as usize,
             reference_width,
-            standard_fire: project.fire == Fire::Iso834,
+            fire: project.fire,
             slab_lateral_exposure,
             slab_profile,
             x_scale: if is_slab { 1.0 / SLAB_STRIP } else { 1.0 },
@@ -318,14 +328,14 @@ impl<'mesh> Flexure<'mesh> {
     /// Width [m] to classify with Table B.1. Only the 500 °C isotherm under the
     /// standard fire (EN 1992-1-2:2004 §1.6) has one.
     fn width_limit(&self) -> Option<f64> {
-        (matches!(self.method, Method::Isotherm500) && self.standard_fire)
+        (matches!(self.method, Method::Isotherm500) && self.fire == Fire::Iso834)
             .then_some(self.reference_width)
     }
 
     pub(super) fn point(
         &self,
         minute: usize,
-        values: &[f64],
+        values: Field,
     ) -> Result<ResistancePoint, InputError> {
         if minute > self.duration_min {
             return Err(InputError::MinuteOutsideProject);
@@ -357,8 +367,9 @@ impl<'mesh> Flexure<'mesh> {
         let mut setbacks_m =
             matches!(self.method, Method::Zones).then(|| Vec::with_capacity(frames.len()));
         let mut points = Vec::with_capacity(frames.len());
+        let mut thermal = ThermalHistory::new(self.fire);
         for (minute, values) in frames.iter().enumerate() {
-            let frame = self.prepare(minute, values.as_ref())?;
+            let frame = self.prepare(minute, thermal.advance(values.as_ref()))?;
             points.push(self.resistances(minute, frame.as_ref()));
             if let Some(history) = &mut setbacks_m {
                 history.push(frame.and_then(|f| f.zones?.setbacks));
@@ -379,7 +390,7 @@ impl<'mesh> Flexure<'mesh> {
     pub(super) fn trace(
         &self,
         minute: usize,
-        temperature: &[f64],
+        temperature: Field,
         bending: Bending,
     ) -> Result<BendingTrace, InputError> {
         if minute > self.duration_min {
@@ -396,28 +407,35 @@ impl<'mesh> Flexure<'mesh> {
         Ok(trace::build(self, minute, bending, &frame, &result))
     }
 
-    fn prepare(&self, minute: usize, t: &[f64]) -> Result<Option<Frame>, InputError> {
-        if t.len() != self.mesh.nodes.len() || t.iter().any(|t| !t.is_finite()) {
+    fn prepare(&self, minute: usize, t: Field) -> Result<Option<Frame>, InputError> {
+        let valid = |values: &[f64]| {
+            values.len() == self.mesh.nodes.len() && values.iter().all(|t| t.is_finite())
+        };
+        if !valid(t.current()) || !t.maximum().is_none_or(valid) {
             return Err(InputError::InvalidFrame { minute });
+        }
+        if matches!(self.fire, Fire::Parametric(_)) && t.maximum().is_none() {
+            return Err(InputError::MissingHistory);
         }
         if self.slab_lateral_exposure {
             return Ok(None);
         }
         // A one-way slab is uniform across its width. Discard mesh-induced
         // lateral variation before extending the centreline profile to 1 m.
+        let concrete = t.concrete();
         let slab_field = self
             .slab_profile
             .as_ref()
-            .map(|slab| slab.project(self.mesh, t));
+            .map(|slab| slab.project(self.mesh, concrete));
         let zones = self
             .zones
             .as_ref()
-            .map(|profiles| profiles.evaluate(self.mesh, t, self.materials.aggregate));
+            .map(|profiles| profiles.evaluate(self.mesh, concrete, self.materials.aggregate));
         let section = match (&self.zones, &zones) {
             (Some(profiles), Some(zones)) => profiles.reduce(self.mesh, zones, self.x_scale),
             _ => Some(ReducedSection::through_isotherm(
                 self.mesh,
-                slab_field.as_deref().unwrap_or(t),
+                slab_field.as_deref().unwrap_or(concrete),
                 LEVEL,
                 self.x_scale,
             )),
@@ -434,8 +452,11 @@ impl<'mesh> Flexure<'mesh> {
             .bars
             .iter()
             .map(|bar| {
-                let temperature = bar.temperature(self.mesh, t);
-                ThermalBar::new(temperature, bar.geometry.material, self.materials.steel)
+                let material = bar.geometry.material;
+                let field = t.reinforcement(material, self.materials.steel);
+                let temperature = bar.temperature(self.mesh, field);
+                let around = self.mesh.eval(concrete, bar.triangle, bar.weights);
+                ThermalBar::new(temperature, around, material, self.materials.steel)
             })
             .collect();
         Ok(Some(Frame {
@@ -451,7 +472,7 @@ impl<'mesh> Flexure<'mesh> {
                 }
             ) && slab_field
                 .as_deref()
-                .unwrap_or(t)
+                .unwrap_or(concrete)
                 .iter()
                 .all(|&value| value <= LEVEL),
         }))
@@ -585,8 +606,10 @@ impl Frame {
 }
 
 struct ThermalBar {
-    /// Interpolated centre temperature [°C].
+    /// Centre temperature [°C] that governs the bar's properties.
     temperature: f64,
+    /// Whether the concrete at the bar centre has not been removed.
+    in_retained_concrete: bool,
     /// Modulus ratio [–].
     modulus_factor: f64,
     /// Steel proof stress or GFRP tensile strength ratio [–].
@@ -596,16 +619,24 @@ struct ThermalBar {
 }
 
 impl ThermalBar {
-    fn new(temperature: f64, material: ReinforcementMaterial, steel: SteelType) -> Self {
+    fn new(
+        temperature: f64,
+        concrete_temperature: f64,
+        material: ReinforcementMaterial,
+        steel: SteelType,
+    ) -> Self {
+        let in_retained_concrete = concrete_temperature <= LEVEL;
         match material {
             ReinforcementMaterial::Steel {} => Self {
                 temperature,
+                in_retained_concrete,
                 modulus_factor: k_es(temperature, steel),
                 base_factor: k_s(temperature, SteelStrengthCurve::ProofStress),
                 tension_factor: Some(k_s(temperature, SteelStrengthCurve::Tension(steel))),
             },
             ReinforcementMaterial::Gfrp { model, .. } => Self {
                 temperature,
+                in_retained_concrete,
                 modulus_factor: frp::k_e(temperature, model),
                 base_factor: frp::k_f(temperature, model),
                 tension_factor: None,

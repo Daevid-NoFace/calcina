@@ -6,6 +6,7 @@ pub mod comparison;
 mod equilibrium;
 mod flexure;
 mod geometry;
+mod history;
 pub mod isotherm500;
 pub mod zones;
 
@@ -15,3 +16,4 @@ pub use equilibrium::{
 };
 pub use flexure::{aci_flexure, shear};
 pub use geometry::{AreaMoments, ReducedSection};
+pub use history::{Field, ThermalHistory};

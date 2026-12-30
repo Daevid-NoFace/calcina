@@ -47,9 +47,10 @@ Five details matter for the code:
   `0.2·10⁻³ q_t,d / O` just above `t_lim`, so the comparison has a relative
   tolerance of 10⁻⁹.
 
-**Open.** Corrigendum EN 1991-1-2:2002/AC:2013 also lists changes to
-Annex A. Its text was not found in public sources. Check it before the
-v0.6.0 release.
+Corrigendum EN 1991-1-2:2002/AC:2013 (February 2013, checked in French)
+changes one thing in Annex A: the NOTE to A(7) now says that the fire is
+ventilation controlled if `t_max`, not `t_lim`, is given by
+`0.2·10⁻³ q_t,d / O`. Calcina already works that way. No equation changes.
 
 ### Checks for the curve
 
@@ -104,6 +105,27 @@ and spends the moisture peak once. Published models support these choices.
 | Hot-rolled steel | Current | §3.2.3(5). Dimia et al., p. 7, also recover strength and stiffness |
 | Cold-worked steel | Maximum | Calcina assumption, more severe than §3.2.3(5) |
 | GFRP | Maximum | Calcina assumption. The [reduction fits](../frp/README.md#gfrp-material-factors--pyro-36) are hot values, not residual ones |
+
+### Strength on cooling
+
+`crates/core/src/mechanics/history.rs` holds the rule in the table and
+computes the maximum. It acts only under a parametric fire.
+
+- The maximum is taken node by node over the minute frames, then interpolated.
+  Against the 30 s solver steps it was at most 0.6 °C lower at 20–60 mm depth
+  and 2.3 °C at the surface. At 10 mm it was at most 1.3 °C lower, except for
+  10.6 °C at the extreme inputs `O = 0.20`, `b = 100`. This covers six fires
+  on a 300 × 300 mm section with 10 mm cells, three of them peaking between
+  two minutes. Fuel-controlled fires always peak on a whole minute.
+- GFRP strength interpolates the nodal maxima, which is never below the
+  maximum of the bar itself. The T_g screen uses the bar's own history.
+- The ACI shear check deducts the concrete displaced by a compressed steel bar.
+  Whether that concrete remains depends on the maximum, even when the bar
+  itself uses its current temperature.
+- Resistance can rise in small steps without any recovery of strength. The 0.9
+  factor of EN 1992-1-1 §3.1.7(3) stops applying when the compression zone no
+  longer narrows. With 25 mm cells this raised the SX042a beam by 0.36 % at
+  minute 7. With 12.5 mm cells it did not occur.
 
 **Not modelled.** Concrete can lose further strength while it cools.
 Dimia et al., p. 8, apply an additional 10 % from EN 1994-1-2. The 500 °C

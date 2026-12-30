@@ -6,8 +6,9 @@ mod aci;
 mod thesis;
 
 use super::{
-    Bending, EquilibriumError, Flexure, Frame, Mesh, Method, Project, SLAB_STRIP,
-    SteelStrengthCurve, TraceStep, reinforcement_temperature, resistance::first_failure,
+    Bending, EquilibriumError, Field, Flexure, Frame, Mesh, Method, Project, SLAB_STRIP,
+    SteelStrengthCurve, ThermalHistory, TraceStep, reinforcement_temperature,
+    resistance::first_failure,
 };
 pub use super::{FailureTime, InputError};
 use crate::reinforcement::Stirrups;
@@ -74,7 +75,8 @@ pub struct DirectionTrace {
     pub steps: Vec<TraceStep>,
 }
 
-/// Point P temperatures for each evaluated bending direction.
+/// Point P temperatures for each evaluated bending direction. They are the ones
+/// that govern the leg, which under a cooling fire may exceed the current ones.
 #[derive(Debug, Default, Serialize)]
 pub struct LegTemperatures {
     /// Bottom tension, left to right [°C]. Absent if P was not evaluated.
@@ -138,7 +140,7 @@ struct Leg {
     y: f64,
     /// Sampling abscissa on the thermal mesh [m].
     thermal_x: f64,
-    /// Temperature at P [°C].
+    /// Temperature at P that governs the leg [°C].
     temperature: f64,
 }
 
@@ -161,7 +163,7 @@ pub struct ShearPoint {
     pub resistance_n: Option<f64>,
     /// Governing direction, with sagging first in a tie.
     pub governing: Option<Bending>,
-    /// Stirrup temperatures [°C] at this minute.
+    /// Governing stirrup temperatures [°C] at this minute.
     pub leg_temperatures: LegTemperatures,
 }
 
@@ -211,11 +213,11 @@ impl<'mesh> Shear<'mesh> {
         if frames.len().checked_sub(1) != Some(self.flexure.duration_min) {
             return Err(InputError::FrameCount);
         }
-        let points = frames
-            .iter()
-            .enumerate()
-            .map(|(minute, t)| self.point(minute, t.as_ref()))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut thermal = ThermalHistory::new(self.flexure.fire);
+        let mut points = Vec::with_capacity(frames.len());
+        for (minute, t) in frames.iter().enumerate() {
+            points.push(self.point(minute, thermal.advance(t.as_ref()))?);
+        }
         let failure = self.demand_kn.filter(|v| *v > 0.0).map(|demand| {
             first_failure(
                 points.iter().map(|p| p.resistance_n.map(|v| v / 1000.0)),
@@ -231,16 +233,24 @@ impl<'mesh> Shear<'mesh> {
     }
 
     /// Compute shear at one minute [min] from nodal temperatures [°C] without tracing.
-    pub fn point(&self, minute: usize, t: &[f64]) -> Result<ShearPoint, InputError> {
-        self.evaluate(minute, t, false).map(|r| r.point)
+    pub fn point<'a>(
+        &self,
+        minute: usize,
+        t: impl Into<Field<'a>>,
+    ) -> Result<ShearPoint, InputError> {
+        self.evaluate(minute, t.into(), false).map(|r| r.point)
     }
 
     /// Evaluate a single minute from nodal temperatures [°C].
-    pub fn trace(&self, minute: usize, t: &[f64]) -> Result<ShearTrace, InputError> {
-        self.evaluate(minute, t, true)
+    pub fn trace<'a>(
+        &self,
+        minute: usize,
+        t: impl Into<Field<'a>>,
+    ) -> Result<ShearTrace, InputError> {
+        self.evaluate(minute, t.into(), true)
     }
 
-    fn evaluate(&self, minute: usize, t: &[f64], detailed: bool) -> Result<ShearTrace, InputError> {
+    fn evaluate(&self, minute: usize, t: Field, detailed: bool) -> Result<ShearTrace, InputError> {
         if minute > self.flexure.duration_min {
             return Err(InputError::MinuteOutsideProject);
         }
@@ -325,7 +335,7 @@ impl<'mesh> Shear<'mesh> {
         &self,
         frame: &Frame,
         bending: Bending,
-        t: &[f64],
+        t: Field,
         steps: &mut Evidence,
     ) -> Result<(Outcome, f64), Outcome> {
         let Some([bottom, top]) = frame.section.as_ref().and_then(|s| s.y_bounds()) else {
@@ -447,12 +457,13 @@ impl<'mesh> Shear<'mesh> {
         &self,
         links: Stirrups,
         y: f64,
-        t: &[f64],
+        t: Field,
         steps: &mut Evidence,
         contribution: impl Fn(Leg, &mut Evidence) -> f64,
     ) -> Result<f64, Outcome> {
         let half_span = self.flexure.reference_width / 2.0
             - (links.cover_mm + links.diameter_mm / 2.0) / 1000.0;
+        let field = t.reinforcement(links.material, self.flexure.materials.steel);
         let mut sum = 0.0;
         for i in 0..links.legs {
             let x =
@@ -464,7 +475,8 @@ impl<'mesh> Shear<'mesh> {
             };
             let mesh = self.flexure.mesh;
             let (triangle, weights) = mesh.locate(thermal_x, y).ok_or(Outcome::PointOutsideMesh)?;
-            let temperature = reinforcement_temperature(mesh, t, triangle, weights, links.material);
+            let temperature =
+                reinforcement_temperature(mesh, field, triangle, weights, links.material);
             steps.temperatures.push(temperature);
             sum += contribution(
                 Leg {
@@ -513,7 +525,10 @@ fn concrete_resistance(bw: f64, d: f64, area: f64, fck: f64, steps: &mut Evidenc
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mechanics::history::parametric_fire;
     use crate::project::Shape;
+    use crate::reinforcement::Materials;
+    use crate::standards::ec2_2004::SteelType;
 
     fn beam() -> Project {
         Project::from_json(
@@ -736,6 +751,50 @@ mod tests {
                 dir.resistance_n.unwrap(),
                 width * 0.414 * 0.528 * 30e6 * 3.0_f64.sqrt() / 4.0,
             );
+        }
+    }
+
+    #[test]
+    fn cooled_legs_recover_only_when_hot_rolled() {
+        // k_s on curve 3 is 0.70 at 400 °C. Hot-rolled steel returns to the cold force.
+        for (steel, ks, temperature) in [
+            (SteelType::HotRolled, 1.0, 20.0),
+            (SteelType::ColdWorked, 0.70, 400.0),
+        ] {
+            let mut project = beam();
+            project.fire = parametric_fire();
+            project.duration_min = 2;
+            project.materials = Some(Materials {
+                steel,
+                ..Materials::default()
+            });
+            let mesh = project.section().unwrap().mesh(0.025);
+            let shear = Shear::new(&project, &mesh).unwrap();
+            let [cold, hot] = [20.0, 400.0].map(|t| vec![t; mesh.nodes.len()]);
+            assert_eq!(
+                shear.point(0, &cold).unwrap_err(),
+                InputError::MissingHistory
+            );
+            assert_eq!(
+                shear.trace(0, &cold).unwrap_err(),
+                InputError::MissingHistory
+            );
+            let mut history = ThermalHistory::new(project.fire);
+            history.advance(&cold);
+            history.advance(&hot);
+            let trace = shear.trace(2, history.advance(&cold)).unwrap();
+            let legs: Vec<_> = trace.directions[0]
+                .steps
+                .iter()
+                .filter(|s| s.quantity == "leg_contribution")
+                .collect();
+            assert_eq!(legs.len(), 2);
+            for leg in legs {
+                check(leg.value, 69366.36579126262 * ks);
+                check(input(leg, "temperature_c"), temperature);
+            }
+            let series = shear.series(&[&cold, &hot, &cold]).unwrap();
+            assert_eq!(trace.point.resistance_n, series.points[2].resistance_n);
         }
     }
 }
