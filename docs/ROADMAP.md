@@ -710,8 +710,14 @@ decay phase included (EN 1992-1-2 §2.1.3). Tasks are `PYRO-52` to `PYRO-63`
    (`PYRO-59`). Compared 105 SAFIR readings with both concrete configurations.
    The 180 min fire has an unresolved 208 °C corner discrepancy after
    refinement. ACI slab sensitivity is exploratory because inputs are incomplete.
-9. [ ] **Mockups** (`PYRO-60`). Fire inputs with a curve preview, damaged
-   outline against the current isotherm, and verdict.
+9. [x] **Mockups** (`PYRO-60`). Selected B with C's clickable milestones.
+   The [fire tab](design/m5-9/fire.png) previews the gas curve.
+   The [thermal map](design/m5-9/damage.png) has separate toggles for
+   accumulated damage, its outline and the current 500 °C isotherm.
+   The [verdict](design/m5-9/verdict.png) keeps the first failure visible
+   above aligned gas and resistance curves. All views share the selected
+   minute. For events between samples, show the event time and select
+   the first sample after it.
 10. [ ] **Web: editor, map and resistance** (`PYRO-61`). The `hyp` text in
     both languages hardcodes h = 25.
 11. [ ] **Web: report and help** (`PYRO-62`). Annex A trace and assumptions,
