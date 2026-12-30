@@ -1,3 +1,18 @@
+.segmented.sliding { position: relative; }
+.segmented.sliding::before {
+  content: ''; position: absolute; inset: 3px auto 3px 0; pointer-events: none;
+  width: var(--tab-width); transform: translateX(var(--tab-x));
+  background: white; border-radius: 7px; box-shadow: var(--shadow);
+}
+.segmented.sliding button { position: relative; }
+.segmented.sliding button[aria-pressed=true] { background: transparent; box-shadow: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .segmented.sliding::before {
+    transition: transform 240ms cubic-bezier(.22, 1, .36, 1), width 240ms cubic-bezier(.22, 1, .36, 1);
+  }
+  .segmented.sliding button { transition: color 140ms; }
+}
+
 [data-area=model] .app-views .segmented {
   gap: clamp(2px, 4vw - 29px, 8px);
 }

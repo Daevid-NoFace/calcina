@@ -238,7 +238,7 @@ export function SectionPanel({ cycle, drawing, openElement, bars, selected, sele
   }
 
   const toolbar = <ToolbarSlot>
-      <Segmented<ModelTab> label={t.editor.model} value={modelTab} onChange={changeTab}
+      <Segmented<ModelTab> sliding label={t.editor.model} value={modelTab} onChange={changeTab}
         options={(['section', 'reinforcement', 'materials', 'actions', 'fire'] as const).map(value =>
           ({ value, label: value === 'fire' ? (lang === 'es' ? 'Incendio' : 'Fire') : value === 'section' ? t.section : t.editor[value] }))} />
     </ToolbarSlot>
