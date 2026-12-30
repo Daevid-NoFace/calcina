@@ -12,7 +12,7 @@ it('covers every solver quantity with Spanish and English text', () => {
   try {
     const trace: Trace = JSON.parse(sim.trace(json, 45))
     const quantities = new Set(
-      [...trace.isotherm500, ...trace.zones, ...trace.shear.directions].flatMap((f) =>
+      [...trace.isotherm500, ...trace.zones!, ...trace.shear.directions].flatMap((f) =>
         f.steps.map((s) => s.quantity),
       ),
     )

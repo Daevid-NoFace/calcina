@@ -82,7 +82,7 @@ it('opens the 120-minute beam between shear and bending failures', () => {
     })
 
     const trace: Trace = JSON.parse(sim.trace(input, minute))
-    for (const entries of [trace.isotherm500, trace.zones, trace.shear.directions]) {
+    for (const entries of [trace.isotherm500, trace.zones!, trace.shear.directions]) {
       expect(entries.find((entry) => entry.bending === 'sagging')?.steps.length).toBeGreaterThan(0)
     }
   } finally {

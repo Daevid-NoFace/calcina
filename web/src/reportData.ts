@@ -35,7 +35,7 @@ export type FlexureTrace = {
 export type Trace = {
   minute: number
   isotherm500: FlexureTrace[]
-  zones: FlexureTrace[]
+  zones: FlexureTrace[] | null
   shear: {
     point: Check['shear']['points'][number]
     directions: { bending: Direction; outcome: string | object; resistance_n: number | null; steps: Step[] }[]
@@ -108,4 +108,12 @@ export function outcomeMessage(outcome: string | object, t: ReturnType<typeof us
   if (outcome === 'negative_cover' || outcome === 'point_outside_mesh' || outcome === 'no_tension_steel')
     return t.report[outcome]
   return ''
+}
+
+/** Read the temperature used by the core, including for a mixed layout. */
+export function governingBar(directions: {steps:{quantity:string;value:number;inputs:{quantity:string;value:number}[]}[]}[] | undefined, index:number) {
+  for (const {steps} of directions ?? []) {
+    const sample = steps.find(s=>s.quantity==='bar_temperature' && s.inputs.some(v=>v.quantity==='bar' && v.value===index))
+    if (sample) return sample.value
+  }
 }

@@ -48,3 +48,18 @@ once and keeps density loss irreversible.
 
 These are [modelling assumptions](validation/parametric_fire/README.md#material-behaviour-on-cooling).
 ISO 834 and ASTM E119 retain their original property evaluation.
+
+The thermal solver updates its history at each converged step (30 s by
+default). Mechanics and the damage overlay use the stored whole-minute
+frames instead. For each node take the maximum from minute zero through
+the selected minute, then interpolate this field at a bar or stirrup or
+extract its 500 °C contour. A maximum of already interpolated temperatures
+can be lower because neighbouring nodes can peak at different times.
+The [sampling study](validation/parametric_fire/README.md#strength-on-cooling)
+quantifies this difference in temporal resolution.
+
+The gas history contains whole-minute samples. The analytical peak and
+return to 20 °C come directly from the Annex A trace. The gas can already
+be at ambient while heat still diffuses into the section. The
+[mechanical verdict](reference.md#parametric-fire-results) therefore also
+checks the current nodal field at the end of the run.

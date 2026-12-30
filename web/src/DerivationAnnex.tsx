@@ -422,7 +422,7 @@ export default function DerivationAnnex({
 }) {
   const t = useT(),
     d = t.report
-  if (!report.methods.length) return <p className="notice">{d.choose}</p>
+  if (!rows.some(row => report.methods.includes(row.method))) return <p className="notice">{d.choose}</p>
   if (!trace || trace.minute !== report.minute)
     return <p role="status">{trace === null ? d.unavailable : t.computing}</p>
   const forceUnit = rows.find((row) => row.method === 'shear')!.unit
@@ -450,7 +450,7 @@ export default function DerivationAnnex({
                 <TraceDetails steps={s.steps} />
               </div>
             ))
-          const f = trace[row.method].find((f) => f.bending === row.direction)
+          const f = trace[row.method]?.find((f) => f.bending === row.direction)
           return (
             <div className="mechanics-case" key={row.key} id={'detail-worked-' + row.key}>
               <h3>

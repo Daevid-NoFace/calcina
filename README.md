@@ -167,12 +167,29 @@ temperature benchmark for T or I sections.
   outside scope.
 - The zone method samples one profile per exposed edge. Review results
   near re-entrant corners where temperatures vary along the edge.
-- Web app: at most 40 401 mesh nodes (a 2 × 2 m rectangle at 10 mm cells).
-- The web app and CLI project files support ISO 834 and ASTM E119.
-  Neither curve has a cooling phase.
+- The web app accepts up to 40 401 mesh nodes and 9 736 641 stored
+  temperatures. At 480 minutes the limit is 20 242 nodes.
+- ISO 834 and ASTM E119 heat the section for the selected duration.
+  Choose **Modeling → Fire** for an EN 1991-1-2 Annex A fire with cooling.
+  The web duration is 15–240 min for nominal fires and 15–480 min for parametric fires.
 - Bars take the interpolated concrete temperature at their centres.
   The thermal mesh does not model heat conduction through reinforcement.
 - Spalling is not modelled (the UI shows a warning only).
+
+## Failure during cooling
+
+Open the [parametric beam](docs/examples/parametric-beam.json) in the web app.
+The gas peaks at 20 min. Bending resistance first falls below 7.6 kN·m at
+22.65 min, reaches its minimum at 27 min and exceeds demand again at 32 min.
+The first failure still governs. Select the failure marker to inspect the
+first sample after the crossing, at 23 min.
+
+On the thermal map, compare the dashed current 500 °C isotherm with the
+permanent outline. Concrete that reached 500 °C stays excluded. The model
+omits additional concrete strength loss during cooling. The zone method
+and R ratings do not apply to this fire. See the [method limits](docs/reference.md#parametric-fire-results)
+and [cooling benchmarks](docs/validation/parametric_fire/README.md#cooling-benchmarks).
+A 208 °C discrepancy at a SAFIR corner remains unresolved.
 
 ## Run the web app
 

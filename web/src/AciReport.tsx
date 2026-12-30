@@ -1,3 +1,4 @@
+import { governingBar } from './reportData'
 import { Fragment } from 'react'
 import { useLang, useT } from './i18n'
 import type { AciCheck } from './AciPanel'
@@ -114,6 +115,7 @@ export function AciReport({ data, report, bars, trace, slab, part }: Props) {
   const t = useT(),
     es = useLang().lang === 'es',
     m = report.minute
+  const cycle = data.flexure.parametric_limits
   const dirs = reportDirections(report.directions, data.actions.m_ed_fi_knm)
   const suffix = slab ? '/m' : ''
   const table = data.flexure.points
@@ -176,8 +178,8 @@ export function AciReport({ data, report, bars, trace, slab, part }: Props) {
     return (
       <>
         <Grid
-          head={[t.editor.bar, 'x [mm]', 'y [mm]', 'T [°C]']}
-          rows={bars.map((b, i) => [i + 1, num(b.x), num(b.y), num(data.bar_temperatures_c[m][i], 1)])}
+          head={[t.editor.bar, 'x [mm]', 'y [mm]', 'T [°C]', ...(cycle ? ['T* [°C]'] : [])]}
+          rows={bars.map((b, i) => [i + 1, num(b.x), num(b.y), num(data.bar_temperatures_c[m][i], 1), ...(cycle ? [num(governingBar(trace?.aci,i),1)] : [])])}
         />
         <h3>{es ? 'Anclajes · temperaturas observadas' : 'Anchorages · observed temperatures'}</h3>
         {rows.map((r) => (
@@ -234,7 +236,7 @@ export function AciReport({ data, report, bars, trace, slab, part }: Props) {
                 {direction(d.bending)} · {limit(d.limit_state, es)}
               </h3>
               <Grid
-                head={[t.editor.bar, 'T [°C]', 'kf', 'kE', 'σ [MPa]', 'F [kN]']}
+                head={[t.editor.bar, cycle ? 'T* [°C]' : 'T [°C]', 'kf', 'kE', 'σ [MPa]', 'F [kN]']}
                 rows={bars.map((_, i) => {
                   const get = (q: string) =>
                     d.steps.find((s) => s.quantity === q && s.inputs.some((v) => v.quantity === 'bar' && v.value === i))
@@ -243,7 +245,7 @@ export function AciReport({ data, report, bars, trace, slab, part }: Props) {
                     force = get('bar_force')
                   return [
                     i + 1,
-                    num(data.bar_temperatures_c[m][i], 1),
+                    num(cycle ? get('bar_temperature') : data.bar_temperatures_c[m][i], 1),
                     num(get('gfrp_strength_factor') ?? get('steel_strength_factor'), 4),
                     num(get('gfrp_modulus_factor') ?? get('steel_modulus_factor'), 4),
                     num(stress == null ? null : stress / 1e6),

@@ -25,6 +25,16 @@ export type MechanicalResponse = SolverErr | {
 export interface ThermalMetadata {
   fire: FireCurve
   annex_a?: {
+    gamma: number
+    gamma_lim: number | null
+    k: number
+    gamma_heating: number
+    t_lim_min: number
+    t_vent_min: number
+    t_star_max_h: number
+    cooling_rate_c_per_min: number
+    heating_equations: string
+    cooling_equations: string
     peak_min: number
     peak_c: number
     cooling_end_min: number

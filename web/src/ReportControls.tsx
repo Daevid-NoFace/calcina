@@ -74,7 +74,7 @@ export function ReportControls({
           </button>}
         </header>
         {detail && !frp ? <ReportInspector {...inspection} fmt={fmt} annexes={sections} />
-          : <ReportSettings {...{ report, update, available, frp }} />}
+          : <ReportSettings parametric={!!inspection.r.metadata.annex_a} {...{ report, update, available, frp }} />}
         {extra}
         <footer>
           <div aria-live="polite">

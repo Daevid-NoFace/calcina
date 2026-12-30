@@ -5,7 +5,7 @@
 Every file specifies a template with dimensions in mm, a fire curve and
 duration in minutes. Edge exposures are optional. The core reads versions 1 to 4.
 The CLI and WASM accept all four versions. The web editor
-still saves v3. Select a row or
+saves v4. Select a row or
 stirrup to edit its material. The editor displays modulus in GPa and stores
 MPa. In Resistance, imported anchorage fields stay in the current session
 and clear on thermal changes. A reproducibility ZIP preserves these fields across sessions.
@@ -115,6 +115,15 @@ Older readers that reject unknown fields cannot read files containing `report`.
 ## Reproducible reports
 
 The report uses EC2 for steel and ACI for longitudinal GFRP or hybrid layouts.
+For a parametric fire the cover keeps the full-cycle outcome separate from
+the selected minute. Report Annex A reproduces the gas-curve inputs,
+regime, coefficients, times, temperatures, cooling slope and equation
+references from the [thermal trace](#thermal-trace). Annex B distinguishes
+nominal validation from the open SAFIR discrepancy. In Annex C, T is the
+current bar reading and T* is the temperature used in the strength check.
+A dash indicates missing evidence. The reported stirrup leg temperatures
+at P govern shear. See [parametric fire results](#parametric-fire-results).
+
 Annex C lists observed anchorage temperatures and gaps at each end. Reaching
 Tg is a thermal warning independent of mechanical failure. Annex F shows the
 solver trace, bar forces, convergence and equilibrium at the selected minute.
@@ -126,7 +135,7 @@ table highlights endpoints, extrema, changes of mode and invalid cases.
 Select the full table to include all evaluated samples. Page estimates assume
 26 rows per page. Recalculate or deselect stale studies before printing or exporting.
 
-**Reproducibility → Export ZIP** saves v3 projects A and optional B, imported
+**Reproducibility → Export ZIP** saves v4 projects A and optional B, imported
 end fields, selected study settings, report options, solver outputs and app
 version. Export omits report identities and notes by default. Review the
 contents before sharing. Plain project JSON does not contain Annex G or
@@ -168,6 +177,43 @@ Nominal limits remain 1–1440 and 15–240 min respectively. WASM accepts
 at most 40,401 nodes and 9,736,641 stored nodal temperatures, counting
 minute zero. At 480 min the limit is 20,242 nodes. The CLI keeps its
 1,000,000-node mesh limit.
+
+## Parametric fire results
+
+In **Modeling → Fire**, select the parametric curve and enter the four
+[project inputs](#project-files). The preview, thermal map and resistance
+views share the selected minute. A fractional event opens the first sample
+at or after it. The analytical peak and return to ambient can lie beyond
+the simulated interval.
+
+For each nonzero action the core locates the first undershoot by linear
+interpolation between minute samples. A later recovery leaves the verdict
+unchanged.
+
+| Result | Interpretation |
+| --- | --- |
+| `failed_heating` | First crossing at or before the analytical gas peak |
+| `failed_cooling` | First crossing after the peak |
+| `fire_not_completed` | Demand covered so far, but the end conditions have not been met |
+| `survived` | Demand covered throughout the completed cycle |
+| `indeterminate` | An unresolved sample prevents establishing the first crossing |
+
+Completion requires the peak to have passed, the gas to have returned to
+20 °C and all current nodal temperatures to be below 25 °C. The last
+condition is Calcina's numerical approximation. Additional concrete strength
+loss during cooling is omitted.
+
+For the 500 °C method, `parametric_limits.numerical_only` flags O below
+0.14 m½, insufficient width or a load beyond Table B.1(b). Use the next
+tabulated load at or above qₜ,ᵈ. Above 800 MJ/m² the minimum width is
+unavailable. No R class or numerical class threshold is assigned.
+
+`bar_temperatures_c` contains current temperatures. The shear history's
+`leg_temperatures` contains the governing temperatures at the stirrup
+sampling points. Hot-rolled steel uses the current field. Cold-worked steel
+and GFRP use the interpolated nodal maxima, as does the concrete cut-off.
+The anchorage check against Tg uses the observed end histories separately.
+See [thermal and mechanical sampling](thermal-solver.md#parametric-fire-and-cooling).
 
 ## Mechanical results
 
@@ -239,7 +285,7 @@ const results = JSON.parse(simulation.check(projectJson, JSON.stringify({ start 
 
 In the web app, open **Comparison** and duplicate the current project A
 or load a compatible project B. B stays in memory until a new project opens
-or the page reloads. Export B as a separate v3 file to keep it. Apply edits
+or the page reloads. Export B as a separate v4 file to keep it. Apply edits
 to B to refresh the curves. Changes to A's thermal inputs block comparison
 until you synchronize B or restore compatible inputs.
 

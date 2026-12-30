@@ -36,7 +36,7 @@ export function ReportInspector({
     d = t.report
   const flex =
     selected && selected.method !== 'shear'
-      ? trace?.[selected.method].find((f) => f.bending === selected.direction)
+      ? trace?.[selected.method]?.find((f) => f.bending === selected.direction)
       : selected?.method === 'shear'
         ? trace?.isotherm500.find((f) => f.bending === governing)
         : undefined

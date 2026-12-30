@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M5.11, web report and help (`PYRO-62`). Latest milestone release: M4 as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0).
+**Current step:** M5.12, release v0.6.0 (`PYRO-63`). Latest milestone release: M4 as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -722,9 +722,10 @@ decay phase included (EN 1992-1-2 §2.1.3). Tasks are `PYRO-52` to `PYRO-63`
     event navigation, independent damage and isotherm layers, full-fire verdict
     and aligned curves. All 241 samples of gas temperature, both bending
     directions and shear match the CLI for the example beam within roundoff.
-11. [ ] **Web: report and help** (`PYRO-62`). Annex A trace and assumptions,
-    help topics in both languages, README and reference docs. Say which bar and
-    stirrup temperatures are current and which govern.
+11. [x] **Web: report and help** (`PYRO-62`). The summary retains the cycle
+    verdict. Annex A reproduces both gas regimes from WASM. The report
+    distinguishes current and governing reinforcement temperatures. Updated
+    ES/EN help, README, reference and thermal solver notes.
 12. [ ] **Release v0.6.0** (`PYRO-63`).
 
 ## Later milestones
