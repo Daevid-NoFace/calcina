@@ -1,3 +1,15 @@
+[data-area=model] .app-views .segmented {
+  gap: clamp(2px, 4vw - 29px, 8px);
+}
+[data-area=model] .app-views .segmented button {
+  flex: 1 0 auto;
+  padding-inline: clamp(5px, 6vw - 41px, 14px);
+}
+@media (max-width: 760px) {
+  [data-area=model] .app-views .segmented { gap: clamp(2px, 5vw - 14px, 8px); }
+  [data-area=model] .app-views .segmented button { padding-inline: 0; }
+}
+
 .model-work:not([hidden]) {
   display: flex;
   flex-direction: column;
