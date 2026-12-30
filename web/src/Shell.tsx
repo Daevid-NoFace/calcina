@@ -143,7 +143,7 @@ export function Shell({ children, area, navigate, element, subtitle, project, me
     setHelp(null)
     requestAnimationFrame(() => helpButton.current?.focus())
   }
-  const nav = <aside className="app-sidebar" hidden={!drawer && !navOpen}>
+  const nav = <aside className="app-sidebar" inert={!drawer && !navOpen}>
     <div className="app-brand">
       <img src={import.meta.env.BASE_URL + 'calcina-logo-light.svg'} alt="Calcina" />
       <button ref={hideNav} aria-label={s.hideNav} title={s.hideNav} onClick={() => setNavOpen(false)}><Icon name="sidebar" /></button>
@@ -159,7 +159,7 @@ export function Shell({ children, area, navigate, element, subtitle, project, me
       <Icon name="info" size={16} />{s.validation}<span className="sr-only"> · {t.badge} · Calcina v{__APP_VERSION__}</span>
     </a>
   </aside>
-  const panel = <aside ref={setInspector} aria-label={t.editor[area]} className="work-inspector" hidden={!compact && !inspectorOpen} />
+  const panel = <aside ref={setInspector} aria-label={t.editor[area]} className="work-inspector" inert={!compact && !inspectorOpen} />
   const time = <div ref={setTimeline} className="work-time" />
   const inspectorLabel = inspectorOpen ? s.hideInspector : s.showInspector
   const code = element?.match(/^(?:reinforced concrete beam|beam|viga)\s+([\w-]+)$/i)?.[1]

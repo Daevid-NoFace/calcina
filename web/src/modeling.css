@@ -8,7 +8,7 @@
 .segmented.sliding button[aria-pressed=true] { background: transparent; box-shadow: none; }
 @media (prefers-reduced-motion: no-preference) {
   .segmented.sliding::before {
-    transition: transform 240ms cubic-bezier(.22, 1, .36, 1), width 240ms cubic-bezier(.22, 1, .36, 1);
+    transition: transform var(--slide), width var(--slide);
   }
   .segmented.sliding button { transition: color 140ms; }
 }
