@@ -379,7 +379,7 @@ export function FireCycle({
                   : 'Hatching retains areas that reached 500 °C. The dashed line follows the current temperature.'}
               </p>
             )}
-            <FirePlot {...plot} unit="°C" />
+            <FirePlot {...plot} label={es ? 'Temperatura del gas' : 'Gas temperature'} unit="°C" />
             {resistance && row && (
               <>
                 <div className="fire-line">
@@ -400,7 +400,7 @@ export function FireCycle({
                     </span>
                   )}
                 </div>
-                <FirePlot {...plot} values={row.values} demand={row.demand} failure={crossing(row)} unit={unit} />
+                <FirePlot {...plot} values={row.values} demand={row.demand} failure={crossing(row)} unit={unit} label={name(row)} />
               </>
             )}
             {a && (

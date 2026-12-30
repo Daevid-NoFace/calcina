@@ -9,6 +9,7 @@ export function FirePlot({
   minute,
   seek,
   unit,
+  label,
   demand,
   failure,
 }: {
@@ -18,6 +19,7 @@ export function FirePlot({
   minute: number
   seek: (minute: number) => void
   unit: string
+  label: string
   demand?: number
   failure?: number
 }) {
@@ -45,11 +47,30 @@ export function FirePlot({
   return (
     <div
       className="fire-plot"
-      role="img"
-      aria-label={unit + ' · ' + minute + ' min · ' + (v ?? '—')}
+      role="slider"
+      tabIndex={0}
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={end}
+      aria-valuenow={Math.min(minute, end)}
+      aria-valuetext={minute + ' min · ' + (v ?? '—') + ' ' + unit}
       onClick={(e) => {
         const box = e.currentTarget.getBoundingClientRect()
         seek(Math.round((end * (e.clientX - box.left)) / box.width))
+      }}
+      onKeyDown={(e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return
+        const moves: Record<string, number> = {
+          ArrowLeft: minute - 1,
+          ArrowDown: minute - 1,
+          ArrowRight: minute + 1,
+          ArrowUp: minute + 1,
+          Home: 0,
+          End: end,
+        }
+        if (!(e.key in moves)) return
+        e.preventDefault()
+        seek(Math.max(0, Math.min(Math.floor(end), moves[e.key])))
       }}
     >
       <b>{unit}</b>
