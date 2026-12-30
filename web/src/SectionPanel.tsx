@@ -10,7 +10,7 @@ import {
 import { useLang, useT } from './i18n'
 import { Icon } from './Icon'
 import { Inspector, Segmented, SidebarSlot, ToolbarSlot, useWorkspace, type ModelTab } from './Workspace'
-import { ActionSummary, ThermalButton } from './modeling'
+import { ActionSummary, ModelTray, ThermalButton } from './modeling'
 import { useModelText } from './modelText'
 import type { ModelDraft } from './modelDraft'
 
@@ -421,15 +421,16 @@ export function SectionPanel({ cycle, drawing, openElement, bars, selected, sele
       </div>}
       <button className="icon-button model-expand" aria-label={expanded ? text.compact : t.shell.expand}
         title={expanded ? text.compact : t.shell.expand} aria-pressed={expanded} onClick={() => expand(!expanded)}>
-        <Icon name={expanded ? 'close' : 'expand'} />
+        <Icon name="expand" />
+        <Icon name="close" />
       </button>
     </div>
     {banner && <div role="alert" id="builder-banner" className="model-banner model-error">{banner}</div>}
     {state.notice && <div role="status" className="model-banner">{b.notice}</div>}
     {slab && <p className="model-banner">{bars.length ? t.editor.slab : b.slabNote}</p>}
-    {section && complex && !compact && !expanded && <section className="model-bottom model-boundaries">
+    {section && complex && !compact && <ModelTray className="model-boundaries">
       <div className="model-line"><h2>{text.edges}</h2>{!active && <p>{text.emptyShort}</p>}</div>
       {edges}
-    </section>}
+    </ModelTray>}
   </>
 }

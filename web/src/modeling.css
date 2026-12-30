@@ -120,7 +120,7 @@
 
 /* The drawing always uses the measured plot box and a single mm-to-CSS-pixel scale. */
 .model-canvas { position: relative; flex: 1 0 325px; overflow: hidden; min-width: 0; isolation: isolate; }
-.model-canvas.is-large ~ .model-bottom { display: none; }
+.model-work:has(> .model-canvas) { container-type: size; }
 .model-caption, .model-legend, .model-mesh, .model-expand, .model-layers, .model-anchor, .model-bar-label { position: absolute; }
 .model-caption { top: 22px; left: 24px; pointer-events: none; }
 .model-caption p, .model-mesh p { margin-top: 4px; }
@@ -128,6 +128,9 @@
 .model-legend > span { display: flex; align-items: center; gap: 7px; margin-top: 9px; }
 .model-mesh { top: 16px; right: 68px; }
 .model-expand { bottom: 20px; right: 24px; color: var(--ink); }
+.model-expand svg { position: absolute; }
+.model-expand[aria-pressed=false] svg:last-child,
+.model-expand[aria-pressed=true] svg:first-child { opacity: 0; transform: scale(.7); }
 .model-bar { cursor: pointer; outline: none; }
 .model-bar:hover, .model-bar:focus-visible { stroke: var(--focus); stroke-width: 2; }
 .model-anchor, .model-bar-label {
@@ -151,6 +154,15 @@
 .model-loading { display: grid; place-items: center; min-height: 260px; color: var(--muted); }
 
 /* Lower workspace. Long tables scroll here without moving the active drawing. */
+.model-tray { flex: none; display: grid; grid-template-rows: 1fr; }
+.model-tray > div { min-height: 0; overflow: clip; display: flex; flex-direction: column; }
+.model-canvas.is-large ~ .model-tray {
+  grid-template-rows: 0fr; visibility: hidden; pointer-events: none; interactivity: inert;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .model-tray { transition: grid-template-rows var(--slide), visibility var(--slide); }
+  .model-expand svg { transition: opacity var(--slide), transform var(--slide); }
+}
 .model-bottom {
   flex: 0 0 224px; min-height: 0; display: flex; flex-direction: column;
   padding: 12px 20px 14px; border-top: 1px solid var(--line); overflow: auto;
@@ -202,7 +214,7 @@
 .model-warning .model-buttons { flex-wrap: wrap; }
 .model-warning .model-buttons button { flex: 1 1 auto; }
 .model-panel .model-buttons { flex-wrap: wrap; }
-.model-bottom:has(.model-warning), .model-bottom:has(footer) { flex-basis: auto; min-height: 200px; max-height: 50%; }
+.model-bottom:has(.model-warning), .model-bottom:has(footer) { flex-basis: auto; min-height: 200px; max-height: 50cqh; }
 
 @media (max-width: 1139px) {
   .model-side .model-check { min-height: 44px; }
@@ -233,7 +245,6 @@
 }
 @media (max-width: 760px) {
   .model-canvas { flex-basis: 312px; }
-  .model-canvas.is-large { flex-basis: 100%; }
   .model-layers { top: 14px; left: 14px; }
   .model-expand { top: 14px; bottom: auto; right: 14px; }
   .model-anchor .model-number { height: 44px; }
