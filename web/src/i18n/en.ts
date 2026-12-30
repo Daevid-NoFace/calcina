@@ -16,7 +16,7 @@ export const en: typeof es = {
   duration: 'Duration',
   hypTitle: 'Calculation assumptions',
   fireCurve: 'Fire curve',
-  hyp: '{fire} · h = 25 W/m²K + radiation (ε = 0.7) on exposed faces; 4 W/m²K + radiation on unexposed faces (20 °C) · concrete EN 1992-1-2:2004 (lower-limit λ, cp with 1.5 % moisture, ρ(20) = 2300 kg/m³) · mesh ≈10 mm · Δt = 30 s',
+  hyp: '{fire} · h = {h} W/m²K + radiation (ε = 0.7) on exposed faces; 4 W/m²K + radiation on unexposed faces (20 °C) · concrete EN 1992-1-2:2004 (lower-limit λ, cp with 1.5 % moisture, ρ(20) = 2300 kg/m³) · mesh ≈10 mm · Δt = 30 s',
   map: 'Temperature map',
   computing: 'Computing…',
   time: 'Time',
@@ -376,7 +376,6 @@ export const en: typeof es = {
     },
     errors: {
       json: 'The project is not valid JSON ({message}).',
-      unsupported_fire: 'This version of Calcina does not yet support projects with parametric fires.',
       unsupported_version: 'Unsupported project version ({version}).',
       exposure_count: 'The exposure has {got} edges and the section has {expected}.',
       invalid_duration: 'The duration must be a whole number of minutes greater than 0.',

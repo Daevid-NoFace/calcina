@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { damageAt } from './damage'
 import { zoneOutline } from './zoneOutline'
 import { barLabel, type Bar } from './reinforcement'
 import { edgeSegments, isSlab } from './edges'
@@ -170,6 +171,9 @@ function Field({ r, minute, data, layers, pins, onBar, onPin, setbacks, W, H, bM
     ctx.putImageData(img, 0, 0)
   }, [frame, mesh, bMm, hMm, W, H])
 
+  const hatch = useId()
+  const damage = useMemo(() => !print && r.metadata.annex_a && (layers.damage || layers.permanent)
+    ? damageAt(r,minute) : null, [print,r,minute,layers.damage,layers.permanent])
   const zonePath = useMemo(() => setbacks ? zoneOutline(outline, setbacks) : '', [outline, setbacks])
   const iso = useMemo(() => {
     const b = bMm / 1000
@@ -271,6 +275,14 @@ function Field({ r, minute, data, layers, pins, onBar, onPin, setbacks, W, H, bM
     >
       <g transform={`translate(0 ${hMm / 1000}) scale(1 -1)`} fill="none">
         <path d={outlineD} stroke="#0f172a" strokeWidth={print ? 1.5 : 0.6} strokeLinejoin="miter" vectorEffect="non-scaling-stroke" />
+        {damage && layers.damage && <><defs>
+          <pattern id={hatch} patternUnits="userSpaceOnUse" width={bMm*0.006/W} height={hMm*0.006/H}
+            viewBox="0 0 6 6" preserveAspectRatio="none">
+            <path d="M0 0L6 6" stroke="#101c33" strokeWidth="2" />
+          </pattern>
+        </defs><path data-damage="area" d={damage.area} fill={'url(#'+hatch+')'} /></>}
+        {damage && layers.permanent && <path data-damage="outline" d={damage.outline} stroke="#00d9ee"
+          strokeWidth="3" vectorEffect="non-scaling-stroke" />}
         {iso.flatMap(({ level, lines }) =>
           lines.map(({ d }, k) => (
             <path

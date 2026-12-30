@@ -3,7 +3,7 @@ import { colorOf, sampleAt, type Mesh } from './field'
 import type { Bar } from './reinforcement'
 
 export const initialLayers = {
-  iso: true, others: true, tracking: true, bars: true, dimensions: true, zones: false,
+  damage: true, permanent: true, iso: true, others: true, tracking: true, bars: true, dimensions: true, zones: false,
 }
 export type Layers = typeof initialLayers
 

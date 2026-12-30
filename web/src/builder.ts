@@ -1,4 +1,4 @@
-import { projectV3, type FireCurve } from './projectV3'
+import { projectV4, type FireCurve } from './projectV3'
 import { complete, identified, type MechanicalFields } from './reinforcement'
 import { readReport, writeReport, type Report, type ReportFile } from './report'
 import type { Lang } from './i18n'
@@ -74,14 +74,14 @@ const num = (s: string): number => {
   return Number.isFinite(n) ? n : 0
 }
 
-/** Project JSON (version 3) of the state. Non-numeric dimensions go out as 0, so `inspect` reports them. */
+/** Project JSON (version 4) of the state. Non-numeric dimensions go out as 0, so `inspect` reports them. */
 export function buildProject(s: BuilderState): string {
   const d = Object.fromEntries(DIM_KEYS[s.template].map((k) => [k, num(s.dims[k] ?? '')]))
   const section =
     s.template === 'rect' ? { rect: d } : s.template === 'slab' ? { slab: d } : s.template === 'tee' ? { tee: d } : { i_beam: d }
   const dur = num(s.duration)
-  return JSON.stringify(projectV3({
-    version: 3,
+  return JSON.stringify(projectV4({
+    version: 4,
     section,
     ...(s.exposure ? { exposure: s.exposure } : {}),
     fire: s.fire,
@@ -129,7 +129,7 @@ export function projectToState(json: string, language: Lang = 'es'): BuilderStat
 }
 
 /** Failures of the file's schema: the builder is left untouched. Anything else (geometry, limits) is loaded and shown. */
-const SCHEMA_CODES = ['json', 'unsupported_version', 'unsupported_fire', 'exposure_count', 'invalid_duration']
+const SCHEMA_CODES = ['json', 'unsupported_version', 'exposure_count', 'invalid_duration']
 
 export type OpenResult = { ok: true; state: BuilderState } | { ok: false; code: string; params: Record<string, unknown> }
 

@@ -61,6 +61,7 @@ export function reportRows(check: Check, minute: number, selection: Report['dire
   const rows: ReportRow[] = []
   for (const direction of directions(selection, check)) {
     for (const method of ['isotherm500', 'zones'] as const) {
+      if (!check[method]) continue
       const { points, demand } = check[method]
       rows.push({
         key: method + direction,

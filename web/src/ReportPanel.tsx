@@ -145,11 +145,11 @@ function Document({
   const failure = (f?: Failure) =>
     !f
       ? '—'
-      : f.status === 'failed'
+      : 'minute' in f
         ? fmt(f.minute) + ' min'
         : f.status === 'survived'
           ? '> ' + f.through_min + ' min'
-          : labels.unknown + ' ' + labels.from + ' ' + f.first_unknown_min + ' min'
+          : f.status === 'fire_not_completed' ? (lang === 'es' ? 'Incendio no completado' : 'Fire not completed') : labels.unknown + ' ' + labels.from + ' ' + f.first_unknown_min + ' min'
   const problem = aci ? checkError || (traceFailed?labels.error:null) : frp&&!longitudinal ?
     (lang==='es'?'Los estribos GFRP requieren una fila longitudinal GFRP.':'GFRP stirrups require a longitudinal GFRP row.') : checkError || (incomplete
     ? t.editor.incomplete
@@ -189,13 +189,13 @@ function Document({
     {label:d.failV,value:aci.shear?timeLabel(aci.times.shear,lang==='es'):d.unavailable},
   ] : flex || shear ? [
     { label: d.failV, value: failure(shear?.failure), primary: first.global === 'shear',
-      failed: shear?.failure.status === 'failed' && shear.failure.minute <= minute },
+      failed: shear && 'minute' in shear.failure && shear.failure.minute <= minute },
     { label: copy.bending, value: failure(flex?.failure), primary: first.global === 'isotherm500',
-      failed: flex?.failure.status === 'failed' && flex.failure.minute <= minute },
+      failed: flex && 'minute' in flex.failure && flex.failure.minute <= minute },
     { label: copy.rating, value: flex?.rating ? 'R' + flex.rating : '—' },
   ] : [
     { label: t.duration, value: r.minutes + ' min' },
-    { label: t.gas.replace('{fire}', fireName[r.metadata.fire]), value: fmt(r.metadata.gas_c[minute], 1) + ' °C' },
+    { label: t.gas.replace('{fire}', fireName(r.metadata.fire)), value: fmt(r.metadata.gas_c[minute], 1) + ' °C' },
     { label: copy.depth, value: Number.isFinite(r.d500[minute]) ? fmt(r.d500[minute], 1) + ' mm' : '—' },
   ]
   const faces = r.exposure.filter(code => code === 0).length
@@ -237,7 +237,7 @@ function Document({
                 ? state.dims.b + ' × ' + state.dims.h + ' mm'
                 : t.builder.templates[state.template] + ' · ' +
                   DIM_KEYS[state.template].map(key => key + ' = ' + state.dims[key] + ' mm').join(' · ')}
-              {slab && ' · ' + d.width}　/　{fireName[r.metadata.fire]} · {faces} {lang === 'es' ? face + ' ' + exposed : exposed + ' ' + face}　/　{r.minutes} min
+              {slab && ' · ' + d.width}　/　{fireName(r.metadata.fire)} · {faces} {lang === 'es' ? face + ' ' + exposed : exposed + ' ' + face}　/　{r.minutes} min
             </p>
             <p className="report-byline">
               {identity?.author && <><span data-cover-field={d.author}>{identity.author}</span> · </>}
@@ -361,7 +361,7 @@ function Document({
                   (row) =>
                     row.method !== 'shear' &&
                     row.direction &&
-                    mechanics[row.method].points[minute][row.direction].status.startsWith('no_'),
+                    mechanics[row.method]?.points[minute][row.direction].status.startsWith('no_'),
                 ) && <p className="notice">{d.loss}</p>}
                 {curves?.gaps && <p className="notice">{labels.gap}</p>}
                 {rows

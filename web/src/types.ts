@@ -24,6 +24,12 @@ export type MechanicalResponse = SolverErr | {
 /** Simulation.thermal_metadata(), in SI units except temperature [°C]. */
 export interface ThermalMetadata {
   fire: FireCurve
+  annex_a?: {
+    peak_min: number
+    peak_c: number
+    cooling_end_min: number
+    regime: 'fuel_controlled' | 'ventilation_controlled'
+  }
   /** Gas temperature [°C] at each output minute, including zero. */
   gas_c: number[]
   ambient_c: number

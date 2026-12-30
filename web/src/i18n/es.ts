@@ -14,7 +14,7 @@ export const es = {
   duration: 'Duración',
   hypTitle: 'Hipótesis del cálculo',
   fireCurve: 'Curva de incendio',
-  hyp: '{fire} · h = 25 W/m²K + radiación (ε = 0,7) en caras expuestas; 4 W/m²K + radiación en no expuestas (20 °C) · hormigón EN 1992-1-2:2004 (λ límite inferior, cp con humedad 1,5 %, ρ(20) = 2300 kg/m³) · malla ≈10 mm · Δt = 30 s',
+  hyp: '{fire} · h = {h} W/m²K + radiación (ε = 0,7) en caras expuestas; 4 W/m²K + radiación en no expuestas (20 °C) · hormigón EN 1992-1-2:2004 (λ límite inferior, cp con humedad 1,5 %, ρ(20) = 2300 kg/m³) · malla ≈10 mm · Δt = 30 s',
   map: 'Mapa de temperaturas',
   computing: 'Calculando…',
   time: 'Tiempo',
@@ -374,7 +374,6 @@ export const es = {
     },
     errors: {
       json: 'El proyecto no es un JSON válido ({message}).',
-      unsupported_fire: 'Esta versión de Calcina aún no admite proyectos con fuego paramétrico.',
       unsupported_version: 'Versión de proyecto no soportada ({version}).',
       exposure_count: 'La exposición tiene {got} aristas y la sección {expected}.',
       invalid_duration: 'La duración debe ser un número entero de minutos mayor que 0.',

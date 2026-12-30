@@ -1,12 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import {
-  TEMPLATES, buildProject, initialState, isSavable, openProject, prettyProject, projectToState, setDim, setDuration, switchTemplate, translateError,
+  TEMPLATES, buildProject, initialState, isSavable, openProject, prettyProject, projectToState, setDim, setDuration, switchTemplate,
   type BuilderState, type Exposure,
 } from './builder'
 import { initSync, inspect, simulate } from './wasm/calcina_wasm.js'
-import { en } from './i18n/en'
-import { es } from './i18n/es'
 import { thermalCache } from './thermalCache'
 
 beforeAll(() => {
@@ -80,7 +78,7 @@ it('checks v3 on the retained WASM mesh and preserves hybrid inputs in the edito
   const input = JSON.stringify(project)
   const opened = openProject(input, inspect)
   expect(opened.ok && isSavable(opened.state)).toBe(true)
-  expect(opened.ok && JSON.parse(prettyProject(opened.state))).toEqual(project)
+  expect(opened.ok && JSON.parse(prettyProject(opened.state))).toEqual({ ...project, version: 4 })
   const mesh = inspect(input, true)
   const sim = simulate(input)
   try {
@@ -143,16 +141,11 @@ describe('open filter', () => {
       sim.free()
     }
   })
-  it('reports an unsupported fire in both languages without returning a replacement builder state', () => {
+  it('round-trips the Annex A inputs in v4', () => {
     const input = readFileSync(new URL('../../docs/examples/parametric-sx042a.json', import.meta.url), 'utf8')
     const result = open(input)
-    expect(result).toEqual({ ok: false, code: 'unsupported_fire', params: {} })
-    if (result.ok) throw new Error('Expected the editor to keep the current project')
-    for (const [dict, phrase] of [[es, 'fuego paramétrico'], [en, 'parametric fires']] as const) {
-      const { message } = translateError(result.code, result.params, dict, initialState.template)
-      expect(message).toContain(phrase)
-      expect(message).not.toContain('JSON')
-    }
+    if (!result.ok) throw new Error(result.code)
+    expect(JSON.parse(buildProject(result.state))).toEqual(JSON.parse(input))
   })
   it('rejects schema errors', () => {
     const codes = [

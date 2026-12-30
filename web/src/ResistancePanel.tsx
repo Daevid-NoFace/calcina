@@ -282,7 +282,8 @@ function ComparisonTable({ rows, minute, selected, flexUnit, shearUnit, action }
   const fmt = useNumbers()
   const { compact } = useWorkspace()
   function failure(f: Failure) {
-    if (f.status === 'failed') return fmt.two(f.minute) + ' min'
+    if (f.status === 'fire_not_completed') return t.unknown
+    if ('minute' in f) return fmt.two(f.minute) + ' min'
     if (f.status === 'survived') return t.survived + ' ' + f.through_min + ' min'
     return t.unknown + ' ' + t.from + ' ' + f.first_unknown_min + ' min'
   }

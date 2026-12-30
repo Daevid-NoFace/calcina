@@ -106,7 +106,7 @@ export function ThermalInspector(props: Props) {
   const stats = r && <section className="thermal-stats">
     {!compact && <h3>{s.at} {minute} min</h3>}
     <dl>
-      <dt>{t.gas.replace('{fire}', fireName[r.metadata.fire])}</dt><dd>{gas}</dd>
+      <dt>{t.gas.replace('{fire}', fireName(r.metadata.fire))}</dt><dd>{gas}</dd>
       <dt>{s.maximum}</dt><dd>{high}</dd>
       <dt>{s.minimum}</dt><dd>{low}</dd>
       <dt title={t.depthNote}>{s.depth}</dt><dd>{depth}</dd>

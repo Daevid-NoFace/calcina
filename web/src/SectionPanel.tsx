@@ -1,3 +1,4 @@
+import { FireEditor, type CycleProps } from './FireWorkspace'
 import { fireName } from './projectV3'
 import { barLabel, rowsOf, type Bar } from './reinforcement'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -75,7 +76,8 @@ const dimCenter = (l: DimLine, s: Scene): [number, number] =>
   l.orient === 'h' ? [(s.X(l.from) + s.X(l.to)) / 2, s.Y(l.at) + l.offset] : [s.X(l.at) + l.offset, (s.Y(l.from) + s.Y(l.to)) / 2]
 
 
-export function SectionPanel({ drawing, openElement, bars, selected, select, state, setState, insp, wasmFailed, last, meshOn, setMeshOn, draft }: {
+export function SectionPanel({ cycle, drawing, openElement, bars, selected, select, state, setState, insp, wasmFailed, last, meshOn, setMeshOn, draft }: {
+  cycle: CycleProps
   drawing?: React.RefObject<SVGSVGElement | null>
   openElement?: (id: string) => void
   bars: Bar[]
@@ -173,7 +175,7 @@ export function SectionPanel({ drawing, openElement, bars, selected, select, sta
     expand(false)
     if (next === 'reinforcement') showReinforced(true)
     if (next === 'section') showDimensions(true)
-    setInspectorOpen(!compact || next !== 'reinforcement')
+    setInspectorOpen(next !== 'fire' && (!compact || next !== 'reinforcement'))
   }
   const layers = [
     { label: b.cotas, on: dimensions, toggle: showDimensions },
@@ -205,7 +207,7 @@ export function SectionPanel({ drawing, openElement, bars, selected, select, sta
       {!drawing && (complex && !duration ? caption.replace(/ [bh]_\w+$/, '') : caption)}
       <span className={'model-number' + (focus === key ? ' is-linked' : '')}>
         <input aria-label={caption + ' [' + unit + ']'} type="number" inputMode={duration ? 'numeric' : 'decimal'}
-          step={duration ? 15 : 'any'} min={duration ? 15 : undefined} max={duration ? 240 : undefined}
+          step={duration ? 1 : 'any'} min={duration ? 15 : undefined} max={duration ? typeof state.fire === 'object' ? 480 : 240 : undefined}
           value={duration ? state.duration : state.dims[key] ?? ''}
           onChange={event => setState(duration ? setDuration(state, event.target.value) : setDim(state, key, event.target.value))}
           aria-invalid={bad(key)} aria-describedby={bad(key) ? 'builder-banner' : undefined}
@@ -228,12 +230,14 @@ export function SectionPanel({ drawing, openElement, bars, selected, select, sta
     if (!compact) setInspectorOpen(true)
   }
 
-  return <>
-    <ToolbarSlot>
+  const toolbar = <ToolbarSlot>
       <Segmented<ModelTab> label={t.editor.model} value={modelTab} onChange={changeTab}
-        options={(['section', 'reinforcement', 'materials', 'actions'] as const).map(value =>
-          ({ value, label: value === 'section' ? t.section : t.editor[value] }))} />
+        options={(['section', 'reinforcement', 'materials', 'actions', 'fire'] as const).map(value =>
+          ({ value, label: value === 'fire' ? (lang === 'es' ? 'Incendio' : 'Fire') : value === 'section' ? t.section : t.editor[value] }))} />
     </ToolbarSlot>
+  if (modelTab === 'fire') return <>{toolbar}<FireEditor {...cycle} state={state} edit={setState} error={banner} /></>
+  return <>
+    {toolbar}
     <SidebarSlot>
       <div className="model-side">
         <h3>{t.shell.layers}</h3>
@@ -251,7 +255,7 @@ export function SectionPanel({ drawing, openElement, bars, selected, select, sta
         <ActionSummary actions={state.mechanical?.actions} slab={slab} sidebar />
         <section>
           <h3>{t.hypTitle}</h3><p>{t.spallingShort}</p>
-          <details><summary className="model-link">{t.shell.details}</summary><p>{t.hyp.replace('{fire}', fireName[state.fire])}</p>
+          <details><summary className="model-link">{t.shell.details}</summary><p>{t.hyp.replace('{fire}', fireName(state.fire)).replace('{h}', String(cycle.r?.metadata.exposed_h_w_m2_k ?? '—'))}</p>
             <strong>{t.spallingTitle}</strong><p>{t.spallingLong}</p>
           </details>
         </section>
@@ -271,11 +275,7 @@ export function SectionPanel({ drawing, openElement, bars, selected, select, sta
         <div className="model-columns">
           {DIM_KEYS[template].map(key => <div key={key}>{field(key)}</div>)}
         </div>
-        <label className="model-label">{t.fireCurve}
-          <select value={state.fire} onChange={event => setState({ ...state, fire: event.target.value as keyof typeof fireName })}>
-            {Object.entries(fireName).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-          </select>
-        </label>
+        <button className="model-link" onClick={() => changeTab('fire')}>{t.fireCurve} · {fireName(state.fire)} ↗</button>
         {field('duration')}
         {banner && <p className="model-error">{banner}</p>}
         <hr />

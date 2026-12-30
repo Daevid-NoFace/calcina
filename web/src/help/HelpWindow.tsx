@@ -149,7 +149,7 @@ export default function HelpWindow({ at, compact, onClose }: {
   }
 
   const { go, see } = LINKS[view.topic]
-  const target = go && (go.tab === 'section' ? t.section : t.editor[go.tab ?? go.area])
+  const target = go && (go.tab === 'fire' ? t.fireCurve : go.tab === 'section' ? t.section : t.editor[go.tab ?? go.area])
   function goThere() {
     if (go!.tab) setModelTab(go!.tab)
     navigate(go!.area)

@@ -16,7 +16,7 @@ export function useTracking(r: SolverResult, report: Report, bars: Bar[], slab: 
   const curves = useMemo(
     () => [
       {
-        label: t.gas.replace('{fire}', fireName[r.metadata.fire]),
+        label: t.gas.replace('{fire}', fireName(r.metadata.fire)),
         color: '#c2410c',
         dashed: true,
         values: r.metadata.gas_c,
