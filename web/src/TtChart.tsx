@@ -73,7 +73,7 @@ function Chart({ r, pins, minute, selected, seek }: Props) {
       yAxis: { ...axis, max: Math.max(1200, Math.ceil(r.metadata.gas_c[minutes] / 300) * 300), interval: 300, axisLabel: { ...label, formatter: String } },
       series: [
         {
-          ...line, id: 'gas', name: t.ttGas.replace('{fire}', fireName[r.metadata.fire]), data: gas, color: '#595e69', lineStyle: { type: 'dashed', width: 1.5 },
+          ...line, id: 'gas', name: t.ttGas.replace('{fire}', fireName(r.metadata.fire)), data: gas, color: '#595e69', lineStyle: { type: 'dashed', width: 1.5 },
           markLine: { ...marker, data: [{ yAxis: 500 }] },
         },
         ...curves.map(({ p, values }) => ({
@@ -124,7 +124,7 @@ export function TtChart(props: Props) {
     {pins.length ? <>
       <Chart {...props} />
       <ul>
-        <li><i className="thermal-dash" />{fireName[props.r.metadata.fire]}</li>
+        <li><i className="thermal-dash" />{fireName(props.r.metadata.fire)}</li>
         {pins.map(p => <li key={p.id} className={p.id === selected ? 'is-selected' : undefined}>
           <i className="thermal-dot" style={{ background: PIN_COLORS[p.color] }} />{s.pinName(p, compact)}
         </li>)}

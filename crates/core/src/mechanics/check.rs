@@ -1,7 +1,7 @@
 //! Shared mechanical results for the CLI and WASM, independent of thermal storage.
 
 use super::{
-    Bending,
+    Bending, Field,
     anchorage::{Anchorage, AnchorageSeries, EndFields},
     comparison::{AciChecks, Variant},
     isotherm500::{BendingTrace, InputError, Isotherm500, ResistancePoint, ResistanceSeries},
@@ -17,10 +17,13 @@ pub struct Check {
     /// Annex B.1 bending resistances [N·m].
     pub isotherm500: ResistanceSeries,
     /// Annex B.2 bending resistances [N·m].
-    pub zones: ResistanceSeries,
+    pub zones: Option<ResistanceSeries>,
+    /// Reason for an unavailable Annex B.2 result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zones_error: Option<&'static str>,
     /// Annex D shear resistances [N] and leg temperatures [°C].
     pub shear: ShearSeries,
-    /// Longitudinal temperatures [°C], indexed by minute then project bar order.
+    /// Current longitudinal temperatures [°C], indexed by minute then project bar order.
     pub bar_temperatures_c: Vec<Vec<f64>>,
 }
 
@@ -32,7 +35,10 @@ pub struct Trace {
     /// Annex B.1, sagging then hogging.
     pub isotherm500: [BendingTrace; 2],
     /// Annex B.2, sagging then hogging.
-    pub zones: [BendingTrace; 2],
+    pub zones: Option<[BendingTrace; 2]>,
+    /// Reason for an unavailable Annex B.2 result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zones_error: Option<&'static str>,
     /// Annex D, including each direction required by the moment.
     pub shear: ShearTrace,
 }
@@ -40,11 +46,13 @@ pub struct Trace {
 /// Prepared EC2 steel checks. Use [`Analysis`] for automatic method selection.
 pub struct Mechanics<'mesh> {
     isotherm: Isotherm500<'mesh>,
-    zones: ZoneMethod<'mesh>,
+    zones: Option<ZoneMethod<'mesh>>,
     shear: Shear<'mesh>,
     bars: BarSamples<'mesh>,
 }
 
+/// Longitudinal bar locations for temperature output. It reports the current
+/// temperature, which under a cooling fire may differ from the one that governs.
 struct BarSamples<'mesh> {
     mesh: &'mesh Mesh,
     samples: Vec<(usize, [f64; 3])>,
@@ -82,21 +90,33 @@ impl<'mesh> Mechanics<'mesh> {
     pub fn new(project: &Project, mesh: &'mesh Mesh) -> Result<Self, InputError> {
         Ok(Self {
             isotherm: Isotherm500::new(project, mesh)?,
-            zones: ZoneMethod::new(project, mesh)?,
+            zones: match ZoneMethod::new(project, mesh) {
+                Ok(zones) => Some(zones),
+                Err(InputError::ZonesStandardFireOnly) => None,
+                Err(error) => return Err(error),
+            },
             shear: Shear::new(project, mesh)?,
             bars: BarSamples::new(project, mesh)?,
         })
     }
 
+    fn zones_error(&self) -> Option<&'static str> {
+        self.zones.is_none().then_some("zones_standard_fire_only")
+    }
+
     /// Evaluate a single frame [°C] for streaming output without storing past frames.
-    pub fn point(
+    pub fn point<'a>(
         &self,
         minute: usize,
-        t: &[f64],
-    ) -> Result<(ResistancePoint, ResistancePoint, ShearPoint), InputError> {
+        t: impl Into<Field<'a>>,
+    ) -> Result<(ResistancePoint, Option<ResistancePoint>, ShearPoint), InputError> {
+        let t = t.into();
         Ok((
             self.isotherm.point(minute, t)?,
-            self.zones.point(minute, t)?,
+            self.zones
+                .as_ref()
+                .map(|z| z.point(minute, t))
+                .transpose()?,
             self.shear.point(minute, t)?,
         ))
     }
@@ -105,25 +125,28 @@ impl<'mesh> Mechanics<'mesh> {
     pub fn check(&self, frames: &[impl AsRef<[f64]>]) -> Result<Check, InputError> {
         Ok(Check {
             isotherm500: self.isotherm.series(frames)?,
-            zones: self.zones.series(frames)?,
+            zones: self.zones.as_ref().map(|z| z.series(frames)).transpose()?,
+            zones_error: self.zones_error(),
             shear: self.shear.series(frames)?,
             bar_temperatures_c: self.bars.temperatures(frames),
         })
     }
 
     /// Compute only the requested minute [min] from its nodal temperatures [°C].
-    pub fn trace(&self, minute: usize, t: &[f64]) -> Result<Trace, InputError> {
+    pub fn trace<'a>(&self, minute: usize, t: impl Into<Field<'a>>) -> Result<Trace, InputError> {
         use Bending::{Hogging, Sagging};
+        let t = t.into();
         Ok(Trace {
             minute,
             isotherm500: [
                 self.isotherm.trace(minute, t, Sagging)?,
                 self.isotherm.trace(minute, t, Hogging)?,
             ],
-            zones: [
-                self.zones.trace(minute, t, Sagging)?,
-                self.zones.trace(minute, t, Hogging)?,
-            ],
+            zones: match &self.zones {
+                Some(z) => Some([z.trace(minute, t, Sagging)?, z.trace(minute, t, Hogging)?]),
+                None => None,
+            },
+            zones_error: self.zones_error(),
             shear: self.shear.trace(minute, t)?,
         })
     }
@@ -132,6 +155,8 @@ impl<'mesh> Mechanics<'mesh> {
 /// Mechanical output selected from the reinforcement, prepared on the span mesh.
 pub struct Analysis<'mesh>(Prepared<'mesh>);
 
+// One value per analysis, so the size gap costs nothing.
+#[allow(clippy::large_enum_variant)]
 enum Prepared<'mesh> {
     Steel(Mechanics<'mesh>),
     Aci {
@@ -215,13 +240,14 @@ impl<'mesh> Analysis<'mesh> {
     }
 
     /// Evaluate a single span temperature frame [°C] for streaming CSV.
-    pub fn point(&self, minute: usize, t: &[f64]) -> Result<Minute, InputError> {
+    pub fn point<'a>(&self, minute: usize, t: impl Into<Field<'a>>) -> Result<Minute, InputError> {
+        let t = t.into();
         match &self.0 {
             Prepared::Steel(method) => {
                 let (flexure, zones, shear) = method.point(minute, t)?;
                 Ok(Minute {
                     flexure,
-                    zones: Some(zones),
+                    zones,
                     shear: Some(shear),
                 })
             }
@@ -246,7 +272,7 @@ impl<'mesh> Analysis<'mesh> {
             Aci {
                 #[serde(flatten)]
                 variant: Variant,
-                /// Longitudinal temperatures [°C] in project bar order.
+                /// Current longitudinal temperatures [°C] in project bar order.
                 bar_temperatures_c: Vec<Vec<f64>>,
                 anchorage: &'a AnchorageSeries,
             },
@@ -266,7 +292,12 @@ impl<'mesh> Analysis<'mesh> {
     }
 
     /// Clause-linked JSON trace for one minute [min], sagging then hogging.
-    pub fn trace(&self, minute: usize, t: &[f64]) -> Result<impl Serialize, InputError> {
+    pub fn trace<'a>(
+        &self,
+        minute: usize,
+        t: impl Into<Field<'a>>,
+    ) -> Result<impl Serialize, InputError> {
+        let t = t.into();
         #[derive(Serialize)]
         struct AciTrace {
             /// Time since the start of the fire [min].

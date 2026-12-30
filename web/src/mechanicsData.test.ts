@@ -25,7 +25,7 @@ function sample(theta?: number): Trace {
 
 it('reconstructs the force balance and signed bending moment for both methods and faces', () => {
   const trace = sample(45)
-  for (const f of [...trace.isotherm500, ...trace.zones]) {
+  for (const f of [...trace.isotherm500, ...trace.zones!]) {
     const data = equilibrium(f, 5)!
     const sign = f.bending === 'sagging' ? 1 : -1
     expect(sign * (data.face - data.axis)).toBeCloseTo(step(f.steps, 'neutral_axis_depth')!.value, 12)

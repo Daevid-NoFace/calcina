@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { beforeAll, expect, it } from 'vitest'
 import { initSync, inspect, simulate } from './wasm/calcina_wasm.js'
-import { projectV3, rowPrefill, sharedProperties, type Gfrp } from './projectV3'
+import { projectV4, rowPrefill, sharedProperties, type Gfrp } from './projectV3'
 
 beforeAll(() => {
   initSync({ module: readFileSync(new URL('./wasm/calcina_wasm_bg.wasm', import.meta.url)) })
@@ -10,10 +10,10 @@ beforeAll(() => {
 it.each(['tee', 'reinforced', 'hybrid-astm'])('upgrades %s without changing thermal inputs', name => {
   const input = readFileSync(new URL(`../../docs/examples/${name}.json`, import.meta.url), 'utf8')
   const original = JSON.parse(input)
-  const saved = projectV3(original)
+  const saved = projectV4(original)
   expect(original).toEqual(JSON.parse(input))
-  expect(saved.version).toBe(3)
-  if (original.version === 3) expect(saved).toEqual(original)
+  expect(saved.version).toBe(4)
+  if (original.version === 3) expect(saved).toEqual({ ...original, version: 4 })
   if (original.version === 2) {
     const steel = { material: { type: 'steel' } }
     expect(saved.reinforcement).toMatchObject({ bottom: [steel], top: [steel], stirrups: steel })

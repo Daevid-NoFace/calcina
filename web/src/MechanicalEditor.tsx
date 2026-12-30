@@ -4,7 +4,7 @@ import { fmt, isSavable, type BuilderState } from './builder'
 import { actionUnits, defaultStirrups, fieldLabel, example, faces, appendRow, rowsOf, type Actions, type MechanicalFields, type Reinforcement, type Row } from './reinforcement'
 import { Icon } from './Icon'
 import { Inspector, useWorkspace } from './Workspace'
-import { ActionSummary, Quantity, ThermalButton } from './modeling'
+import { ActionSummary, ModelTray, Quantity, ThermalButton } from './modeling'
 import { useModelText } from './modelText'
 import type { ModelDraft } from './modelDraft'
 
@@ -265,7 +265,7 @@ export function MechanicalEditor({ state, update, selected, select, accepts, err
         {next}
       </div>
     </Inspector>}
-    {showBottom && <section className={'model-bottom' + (editing || !active ? '' : ' is-summary')} ref={bottom}>
+    {showBottom && <ModelTray className={editing || !active ? '' : 'is-summary'} ref={bottom}>
       <div className="model-line" ref={toolbar}>
         <h2>{problem && compact ? t.reinforcement + ' · ' + text.draft : t.longitudinal}</h2>
         {active && (editing ? <div className="model-tools">
@@ -340,7 +340,7 @@ export function MechanicalEditor({ state, update, selected, select, accepts, err
         </button>
       </div>}
       {(compact || !inspectorOpen) && next}
-    </section>}
+    </ModelTray>}
     {!showBottom && showWarning && warning}
   </>
 }

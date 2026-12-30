@@ -222,7 +222,7 @@ mod tests {
         };
         assert_eq!(b.to_json(), Project::from_json(v2).unwrap().to_json());
         assert!(
-            ComparisonRequest::from_json(&input.replace("\"version\": 2", "\"version\": 4"))
+            ComparisonRequest::from_json(&input.replace("\"version\": 2", "\"version\": 5"))
                 .is_err()
         );
     }

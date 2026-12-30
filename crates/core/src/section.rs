@@ -13,8 +13,12 @@ use crate::thermal2d::Boundary;
 use serde::{Deserialize, Serialize};
 
 /// Convection coefficient on exposed faces [W/(m²·K)], with radiation added separately.
-/// EN 1992-1-2:2004 Annex A, A(2) for ISO 834. Calcina assumes the same value for E119.
+/// EN 1992-1-2:2004 Annex A, A(2) for ISO 834. Calcina assumes the same value for E119
+/// and for a constant gas temperature. See [`h_exposed`].
 pub const H_EXPOSED: f64 = 25.0;
+/// Convection coefficient on faces exposed to a parametric fire [W/(m²·K)]:
+/// EN 1991-1-2 §3.3.1.1(3).
+pub const H_PARAMETRIC: f64 = 35.0;
 /// Convection coefficient on unexposed faces [W/(m²·K)]: 4 plus radiation (EN 1991-1-2 §3.1).
 /// The 9 W/(m²·K) alternative lumps radiation in and is not used.
 pub const H_UNEXPOSED: f64 = 4.0;
@@ -39,11 +43,19 @@ pub const DEFAULT_CONCRETE: Ec2Concrete = Ec2Concrete {
 /// field stays at its initial value or Picard stalls. Failures start near 1e-12 m.
 pub const MIN_GAP: f64 = 1e-6;
 
+/// Convection coefficient on the faces exposed to `fire` [W/(m²·K)].
+pub fn h_exposed(fire: Gas) -> f64 {
+    match fire {
+        Gas::Parametric(_) => H_PARAMETRIC,
+        Gas::Iso834 | Gas::AstmE119 | Gas::Constant(_) => H_EXPOSED,
+    }
+}
+
 /// What a face is exposed to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Exposure {
-    /// Fire exposure with h = 25 W/(m²·K) and ε = 0.7
+    /// Fire exposure with the h of [`h_exposed`] (25 or 35 W/(m²·K)) and ε = 0.7
     Fire,
     /// Ambient air at 20 °C: h = 4 W/(m²·K), ε = 0.7
     Ambient,
@@ -512,7 +524,7 @@ impl Section {
             .enumerate()
             .filter_map(|(i, e)| {
                 let (h, gas) = match e.exposure {
-                    Exposure::Fire => (H_EXPOSED, fire),
+                    Exposure::Fire => (h_exposed(fire), fire),
                     Exposure::Ambient => (H_UNEXPOSED, Gas::Constant(T_AMBIENT)),
                     Exposure::Adiabatic => return None,
                 };
@@ -639,6 +651,28 @@ mod tests {
         };
         assert_eq!(h, 4.0);
         assert!(matches!(gas, Gas::Constant(t) if t == 20.0));
+    }
+
+    #[test]
+    fn convection_coefficient_depends_on_the_fire() {
+        use crate::fire::{GrowthRate, Parametric};
+        let parametric = Parametric::new(0.04, 1160.0, 200.0, GrowthRate::Medium).unwrap();
+        for (fire, want) in [
+            (Gas::Parametric(parametric), 35.0),
+            (Gas::Iso834, 25.0),
+            (Gas::AstmE119, 25.0),
+        ] {
+            for (i, bc) in fire_bottom().boundaries_for(fire) {
+                let Boundary::Convection { h, gas, .. } = bc else {
+                    panic!("expected convection");
+                };
+                if i == face::BOTTOM {
+                    assert_eq!((h, gas), (want, fire));
+                } else {
+                    assert_eq!((h, gas), (4.0, Gas::Constant(20.0)));
+                }
+            }
+        }
     }
 
     #[test]

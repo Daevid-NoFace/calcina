@@ -14,7 +14,7 @@ export const es = {
   duration: 'Duración',
   hypTitle: 'Hipótesis del cálculo',
   fireCurve: 'Curva de incendio',
-  hyp: '{fire} · h = 25 W/m²K + radiación (ε = 0,7) en caras expuestas; 4 W/m²K + radiación en no expuestas (20 °C) · hormigón EN 1992-1-2:2004 (λ límite inferior, cp con humedad 1,5 %, ρ(20) = 2300 kg/m³) · malla ≈10 mm · Δt = 30 s',
+  hyp: '{fire} · h = {h} W/m²K + radiación (ε = 0,7) en caras expuestas; 4 W/m²K + radiación en no expuestas (20 °C) · hormigón EN 1992-1-2:2004 (λ límite inferior, cp con humedad 1,5 %, ρ(20) = 2300 kg/m³) · malla ≈10 mm · Δt = 30 s',
   map: 'Mapa de temperaturas',
   computing: 'Calculando…',
   time: 'Tiempo',

@@ -1,4 +1,4 @@
-import { projectV3 } from './projectV3'
+import { projectV4 } from './projectV3'
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { openProject, prettyProject, readInspection, solverProject, thermalProject } from './builder'
@@ -30,7 +30,7 @@ it('opens the 120-minute beam between shear and bending failures', () => {
   })
 
   const input = solverProject(state)
-  expect(JSON.parse(input)).toEqual({ ...projectV3(JSON.parse(original)), duration_min: 120 })
+  expect(JSON.parse(input)).toEqual({ ...projectV4(JSON.parse(original)), duration_min: 120 })
   const inspection = readInspection(inspect(input, false))
   const bars = placedBars(state.mechanical?.reinforcement, inspection.barPositions)
   const sim = simulate(thermalProject(state))
@@ -45,7 +45,7 @@ it('opens the 120-minute beam between shear and bending failures', () => {
         [40, 460],
       ].map((pair) => pair.map((value) => expect.closeTo(value, 6))),
     )
-    expect(JSON.parse(prettyProject({ ...state, report: { ...report, pins } }))).toEqual(projectV3(JSON.parse(file)))
+    expect(JSON.parse(prettyProject({ ...state, report: { ...report, pins } }))).toEqual(projectV4(JSON.parse(file)))
 
     const check: Check = JSON.parse(sim.check(input))
     const { minute } = report
@@ -82,7 +82,7 @@ it('opens the 120-minute beam between shear and bending failures', () => {
     })
 
     const trace: Trace = JSON.parse(sim.trace(input, minute))
-    for (const entries of [trace.isotherm500, trace.zones, trace.shear.directions]) {
+    for (const entries of [trace.isotherm500, trace.zones!, trace.shear.directions]) {
       expect(entries.find((entry) => entry.bending === 'sagging')?.steps.length).toBeGreaterThan(0)
     }
   } finally {

@@ -1,3 +1,5 @@
+import { FireCycle } from './FireWorkspace'
+import type { SolverResult } from './types'
 import { Inspector } from './Workspace'
 import { useRef, useState } from 'react'
 import { useLang, useT } from './i18n'
@@ -21,7 +23,7 @@ type Anchorage = {
 export type AciCheck = {
   bar_temperatures_c: number[][]
   actions: Actions
-  flexure: Pick<Check['isotherm500'], 'points'>
+  flexure: Check['isotherm500']
   shear: Check['shear'] | null
   shear_error?: string
   times: Record<'first' | 'flexure' | 'shear', Failure | null>
@@ -29,6 +31,7 @@ export type AciCheck = {
 }
 
 type Props = {
+  r?: SolverResult | null
   data?: AciCheck
   unsupported: boolean
   error?: string | null
@@ -43,7 +46,7 @@ type Props = {
   maxBytes?: number
 }
 
-export function AciPanel({ data, unsupported, error, minute, duration, seek, imported, load, edit, slab, maxBytes }: Props) {
+export function AciPanel({ r, data, unsupported, error, minute, duration, seek, imported, load, edit, slab, maxBytes }: Props) {
   const es = useLang().lang === 'es'
   const t = useT()
   const playback = usePlayback(true, minute, duration, seek)
@@ -52,7 +55,8 @@ export function AciPanel({ data, unsupported, error, minute, duration, seek, imp
   const unknown = es ? 'Sin evaluar' : 'Unevaluated'
   const time = (f: Failure | null) => {
     if (!f) return es ? 'Sin demanda' : 'No demand'
-    if (f.status === 'failed') return f.minute.toFixed(2) + ' min'
+    if (f.status === 'fire_not_completed') return es ? 'Incendio no completado' : 'Fire not completed'
+    if ('minute' in f) return f.minute.toFixed(2) + ' min'
     if (f.status === 'survived') return '> ' + f.through_min + ' min'
     return es ? 'Indeterminado' : 'Indeterminate'
   }
@@ -76,6 +80,7 @@ export function AciPanel({ data, unsupported, error, minute, duration, seek, imp
         {!data && <p>{unsupported ? unknown : error || t.results.calculating}</p>}
       </div>
     </Inspector>
+    {r?.metadata.annex_a && data && <FireCycle r={r} check={data} minute={minute} seek={playback.seek} resistance />}
     <h2>GFRP · {minute} min</h2>
     {unsupported ? <p role="alert">{es ? 'Los estribos GFRP requieren una fila longitudinal GFRP para el cálculo mecánico. El cálculo térmico sigue disponible.' :
       'GFRP stirrups require a longitudinal GFRP row for mechanical checks. Thermal analysis remains available.'}</p> :

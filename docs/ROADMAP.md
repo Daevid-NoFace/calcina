@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M4 released as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0). Next milestone is M5, parametric fire with cooling.
+**Current step:** M5.12, release v0.6.0 (`PYRO-63`). Latest milestone release: M4 as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -654,9 +654,82 @@ planning session of 2026-12-18:
     Restore reproducibility archives and compare recalculated results.
 17. [x] **[Release v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0)** (`PYRO-51`).
 
+## M5: Parametric fire with cooling
+
+EN 1991-1-2 Annex A gas curve and section checks through the whole fire,
+decay phase included (EN 1992-1-2 §2.1.3). Tasks are `PYRO-52` to `PYRO-63`
+(`M5.n` = `PYRO-(n+51)`). Decided in the planning session of 2026-12-29:
+
+- **Scope:** parametric fire only, with steel, GFRP and hybrid sections.
+- **Inputs:** O, b, q_t,d and growth rate, within the Annex A limits.
+  No compartment calculator.
+- **Thermal properties on cooling:** irreversible. Conductivity and density stay
+  at their values for T_max and the moisture peak is spent once.
+- **Strength on cooling:** concrete and GFRP use T_max. Hot-rolled steel uses
+  the current temperature and cold-worked steel uses T_max. One shared
+  function computes the running maximum for the CLI and WASM.
+- **Methods:** the zone method gives no result under a parametric fire
+  (§4.2.1). The 500 °C isotherm checks Table B.1(b) and O ≥ 0.14 m^½.
+  Outside those limits the value is numerical, with a warning. No R class.
+- **Duration:** up to 480 min under a parametric fire, within the current
+  memory limit. If resistance can still fall at the end, the verdict is
+  "fire not completed", never "survived".
+- **Project:** JSON v4 (v1 to v3 still read).
+- **Regression:** ISO 834 and ASTM E119 results stay identical, except for
+  the project file version.
+
+1. [x] **[Sources](validation/parametric_fire/README.md)** (`PYRO-52`).
+   Annex A equations read from the standard and cross-checked against three
+   published curves. Two computed benchmarks with cooling found. Corrigendum
+   AC:2013 leaves the equations unchanged.
+2. [x] **Parametric gas curve** (`PYRO-53`). `fire.rs`, with h = 35 W/m²K tied
+   to the fire. Check: SX042a, continuity at the peak, both regimes.
+3. [x] **[Thermal solver on cooling](thermal-solver.md#parametric-fire-and-cooling)**
+   (`PYRO-54`). SX042a and fast cooling (140 °C/min) checked at 30, 15 and
+   7.5 s. Maximum final relative energy imbalance 1.67 × 10⁻⁵. Mean temperature
+   differences fell by factors of 2.02 and 2.11 under time refinement.
+4. [x] **[Project v4](reference.md#project-files)** (`PYRO-55`). The core
+   upgrades v1–v3 and validates the [parametric inputs](examples/parametric-sx042a.json)
+   in v4.
+5. [x] **[Mechanics with T and T_max](validation/parametric_fire/README.md#strength-on-cooling)**
+   (`PYRO-56`). Flexure, shear and GFRP checked against hand calculations on
+   imposed fields. A solved SX042a beam loses concrete for good, and only
+   hot-rolled steel recovers. The T_g warning needed no change. The outputs
+   of four ISO 834 and E119 CLI runs stayed byte-identical. The zone method
+   refuses parametric fires.
+6. [x] **[Full-fire verdict](validation/parametric_fire/README.md#full-fire-verdict)**
+   (`PYRO-57`). First crossing during heating or cooling, or survival only
+   after the gas returns to 20 °C and all nodes fall below 25 °C. Otherwise
+   the fire is incomplete. Table B.1(b) rounds loads up. No R class or
+   numerical threshold. All four outcomes checked on a solved beam.
+7. [x] **[CLI and WASM](reference.md#thermal-trace)** (`PYRO-58`). Shared
+   Annex A trace, exposure coefficient and minute histories. Parametric
+   steel checks omit zone values and explain why. Up to 480 min within
+   the WASM frame budget. CLI and WASM checked against the core and each other.
+8. [x] **[Cooling benchmarks](validation/parametric_fire/README.md#cooling-benchmarks)**
+   (`PYRO-59`). Compared 105 SAFIR readings with both concrete configurations.
+   The 180 min fire has an unresolved 208 °C corner discrepancy after
+   refinement. ACI slab sensitivity is exploratory because inputs are incomplete.
+9. [x] **Mockups** (`PYRO-60`). Selected B with C's clickable milestones.
+   The [fire tab](design/m5-9/fire.png) previews the gas curve.
+   The [thermal map](design/m5-9/damage.png) has separate toggles for
+   accumulated damage, its outline and the current 500 °C isotherm.
+   The [verdict](design/m5-9/verdict.png) keeps the first failure visible
+   above aligned gas and resistance curves. All views share the selected
+   minute. For events between samples, show the event time and select
+   the first sample after it.
+10. [x] **Web: editor, map and resistance** (`PYRO-61`). Shared minute and
+    event navigation, independent damage and isotherm layers, full-fire verdict
+    and aligned curves. All 241 samples of gas temperature, both bending
+    directions and shear match the CLI for the example beam within roundoff.
+11. [x] **Web: report and help** (`PYRO-62`). The summary retains the cycle
+    verdict. Annex A reproduces both gas regimes from WASM. The report
+    distinguishes current and governing reinforcement temperatures. Updated
+    ES/EN help, README, reference and thermal solver notes.
+12. [ ] **Release v0.6.0** (`PYRO-63`).
+
 ## Later milestones
 
-- **M5:** parametric fire (EN 1991-1-2 Annex A) with cooling
 - **M6:** free polygon sections and didactic content
 
 ## Open questions

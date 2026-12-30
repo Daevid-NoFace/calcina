@@ -1,4 +1,4 @@
-import { projectV3 } from './projectV3'
+import { projectV4 } from './projectV3'
 import { legSamples, reportRows, type Trace } from './reportData'
 import type { Check } from './resistance'
 import { resistanceCurves } from './resistanceCurves'
@@ -46,10 +46,10 @@ it('uses progressive defaults and respects explicit empty selections and zero mi
 it('keeps identification in files only, including after a file and link round trip', async () => {
   const state = load()
   const file = prettyProject(state)
-  expect(JSON.parse(file)).toEqual({ ...projectV3(beam), report: settings })
+  expect(JSON.parse(file)).toEqual({ ...projectV4(beam), report: settings })
   const shared = await decodeProject(await encodeProject(file))
   const { identity: privateFields, ...publicFields } = settings
-  expect(JSON.parse(shared)).toEqual({ ...projectV3(beam), report: publicFields })
+  expect(JSON.parse(shared)).toEqual({ ...projectV4(beam), report: publicFields })
   for (const value of Object.values(privateFields!)) expect(shared).not.toContain(JSON.stringify(value))
   expect(await encodeProject(buildProject(load({ ...settings, identity: { author: 'Another author' } })))).toBe(await encodeProject(file))
   const opened = openProject(shared, inspect, 'es')
@@ -131,7 +131,7 @@ it('preserves gaps, zero resistance and unaffected results in slab units', () =>
   try {
     const check: Check = JSON.parse(sim.check(input))
     check.isotherm500.points[15].sagging = { status: 'indeterminate' }
-    check.zones.points[15].sagging = { status: 'no_effective_concrete' }
+    check.zones!.points[15].sagging = { status: 'no_effective_concrete' }
     const [iso, zones, shear] = reportRows(check, 15, 'auto', true)
     expect(iso).toMatchObject({ capacity: null, unit: 'kN·m/m', comparison: { ratio: null } })
     expect(zones).toMatchObject({ capacity: 0, comparison: { ratio: Infinity } })

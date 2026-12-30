@@ -292,7 +292,7 @@ export function Comparison({ initialB,b,setB,capture,restored,state, active, rea
               <h3>{es ? 'Caso térmico' : 'Thermal case'}</h3>
               <p>{Object.values(state.dims).join(' × ')} mm</p>
               <p>
-                {fireName[state.fire]} · {state.duration} min
+                {fireName(state.fire)} · {state.duration} min
               </p>
               <p>
                 {(state.exposure ?? defaults).filter((e) => e === 'fire').length}{' '}

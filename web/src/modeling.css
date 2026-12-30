@@ -1,3 +1,30 @@
+.segmented.sliding { position: relative; }
+.segmented.sliding::before {
+  content: ''; position: absolute; inset: 3px auto 3px 0; pointer-events: none;
+  width: var(--tab-width); transform: translateX(var(--tab-x));
+  background: white; border-radius: 7px; box-shadow: var(--shadow);
+}
+.segmented.sliding button { position: relative; }
+.segmented.sliding button[aria-pressed=true] { background: transparent; box-shadow: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .segmented.sliding::before {
+    transition: transform var(--slide), width var(--slide);
+  }
+  .segmented.sliding button { transition: color 140ms; }
+}
+
+[data-area=model] .app-views .segmented {
+  gap: clamp(2px, 4vw - 29px, 8px);
+}
+[data-area=model] .app-views .segmented button {
+  flex: 1 0 auto;
+  padding-inline: clamp(5px, 6vw - 41px, 14px);
+}
+@media (max-width: 760px) {
+  [data-area=model] .app-views .segmented { gap: clamp(2px, 5vw - 14px, 8px); }
+  [data-area=model] .app-views .segmented button { padding-inline: 0; }
+}
+
 .model-work:not([hidden]) {
   display: flex;
   flex-direction: column;
@@ -93,7 +120,7 @@
 
 /* The drawing always uses the measured plot box and a single mm-to-CSS-pixel scale. */
 .model-canvas { position: relative; flex: 1 0 325px; overflow: hidden; min-width: 0; isolation: isolate; }
-.model-canvas.is-large ~ .model-bottom { display: none; }
+.model-work:has(> .model-canvas) { container-type: size; }
 .model-caption, .model-legend, .model-mesh, .model-expand, .model-layers, .model-anchor, .model-bar-label { position: absolute; }
 .model-caption { top: 22px; left: 24px; pointer-events: none; }
 .model-caption p, .model-mesh p { margin-top: 4px; }
@@ -101,6 +128,9 @@
 .model-legend > span { display: flex; align-items: center; gap: 7px; margin-top: 9px; }
 .model-mesh { top: 16px; right: 68px; }
 .model-expand { bottom: 20px; right: 24px; color: var(--ink); }
+.model-expand svg { position: absolute; }
+.model-expand[aria-pressed=false] svg:last-child,
+.model-expand[aria-pressed=true] svg:first-child { opacity: 0; transform: scale(.7); }
 .model-bar { cursor: pointer; outline: none; }
 .model-bar:hover, .model-bar:focus-visible { stroke: var(--focus); stroke-width: 2; }
 .model-anchor, .model-bar-label {
@@ -124,6 +154,15 @@
 .model-loading { display: grid; place-items: center; min-height: 260px; color: var(--muted); }
 
 /* Lower workspace. Long tables scroll here without moving the active drawing. */
+.model-tray { flex: none; display: grid; grid-template-rows: 1fr; }
+.model-tray > div { min-height: 0; overflow: clip; display: flex; flex-direction: column; }
+.model-canvas.is-large ~ .model-tray {
+  grid-template-rows: 0fr; visibility: hidden; pointer-events: none; interactivity: inert;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .model-tray { transition: grid-template-rows var(--slide), visibility var(--slide); }
+  .model-expand svg { transition: opacity var(--slide), transform var(--slide); }
+}
 .model-bottom {
   flex: 0 0 224px; min-height: 0; display: flex; flex-direction: column;
   padding: 12px 20px 14px; border-top: 1px solid var(--line); overflow: auto;
@@ -175,7 +214,7 @@
 .model-warning .model-buttons { flex-wrap: wrap; }
 .model-warning .model-buttons button { flex: 1 1 auto; }
 .model-panel .model-buttons { flex-wrap: wrap; }
-.model-bottom:has(.model-warning), .model-bottom:has(footer) { flex-basis: auto; min-height: 200px; max-height: 50%; }
+.model-bottom:has(.model-warning), .model-bottom:has(footer) { flex-basis: auto; min-height: 200px; max-height: 50cqh; }
 
 @media (max-width: 1139px) {
   .model-side .model-check { min-height: 44px; }
@@ -206,7 +245,6 @@
 }
 @media (max-width: 760px) {
   .model-canvas { flex-basis: 312px; }
-  .model-canvas.is-large { flex-basis: 100%; }
   .model-layers { top: 14px; left: 14px; }
   .model-expand { top: 14px; bottom: auto; right: 14px; }
   .model-anchor .model-number { height: 44px; }
@@ -241,4 +279,33 @@
   .model-list > div > button { gap: 5px; font-size: 12px; padding-inline: 8px; }
   .model-inline .model-number { gap: 2px; }
   .model-bottom { padding-inline: 12px; }
+}
+
+.model-canvas { container-type: size; }
+.model-canvas > svg { touch-action: none; user-select: none; }
+.model-canvas[data-pan] { cursor: grab; touch-action: none; user-select: none; }
+.model-canvas[data-pan="dragging"] { cursor: grabbing; }
+.model-canvas[data-pan] > svg *, .model-canvas[data-pan] .model-anchor { pointer-events: none; }
+.canvas-tools {
+  position: absolute; z-index: 2; left: 16px; top: 50%; transform: translateY(-50%);
+  display: grid; justify-items: center; gap: 3px; padding: 5px;
+  color: #fff; background: #252931; border-radius: 22px; box-shadow: var(--shadow);
+}
+.canvas-tools button {
+  display: grid; place-items: center; width: 36px; height: 34px; padding: 0;
+  border-radius: 16px; font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.canvas-tools button:hover { background: #393f49; }
+.canvas-tools button[aria-pressed=true] { background: #515c70; }
+.canvas-tools button:disabled { opacity: .42; }
+.canvas-tools hr { width: 22px; border: 0; border-top: 1px solid #525864; margin: 2px 0; }
+@container (height < 470px) {
+  .model-legend { bottom: 8px; display: flex; gap: 12px; }
+  .model-caption { top: 8px; }
+  .canvas-tools { top: 53%; gap: 1px; }
+  .canvas-tools button { height: 32px; }
+}
+@media (max-width: 760px) {
+  .canvas-tools { left: 6px; top: calc(50% + 28px); gap: 1px; }
+  .canvas-tools button { height: 36px; }
 }

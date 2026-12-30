@@ -37,8 +37,8 @@ it.each([60, -60])('matches real WASM checks at every minute for M = %i kN·m', 
     }
     const steps = JSON.parse(sim.trace(input, 60)).zones[0].steps
     const offsets = steps.filter((s: { quantity: string }) => s.quantity === 'zone_applied_setback')
-    expect(check.zones.setbacks_m[0]).toEqual([0, 0, 0, 0])
-    expect(check.zones.setbacks_m[60]).toEqual([offsets[0].value, offsets[1].value, 0, offsets[2].value])
+    expect(check.zones!.setbacks_m[0]).toEqual([0, 0, 0, 0])
+    expect(check.zones!.setbacks_m[60]).toEqual([offsets[0].value, offsets[1].value, 0, offsets[2].value])
   } finally {
     sim.free()
   }

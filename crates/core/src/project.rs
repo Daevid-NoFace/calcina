@@ -5,7 +5,7 @@
 //!
 //! ```json
 //! {
-//!   "version": 3,
+//!   "version": 4,
 //!   "section": { "tee": { "bf": 480, "hf": 160, "bw": 160, "h": 480 } },
 //!   "exposure": ["fire", "fire", "fire", "adiabatic", "ambient", "adiabatic", "fire", "fire"],
 //!   "fire": "iso834",
@@ -24,15 +24,16 @@ mod report;
 mod v2;
 pub use report::Report;
 
-use crate::fire::Gas;
+use crate::fire::{Gas, GrowthRate, Parametric, ParametricError};
 use crate::reinforcement::{
     Actions, Bar, Materials, MechanicalInputError, PlacedRow, Reinforcement,
 };
 use crate::section::{Exposure, Section, SectionError, Template};
-use serde::{Deserialize, Serialize};
+use serde::de::{IntoDeserializer, MapAccess, Visitor, value::MapAccessDeserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 
-/// Current project file version. The reader also accepts versions 1 and 2.
-pub const VERSION: u32 = 3;
+/// Current project file version. The reader also accepts versions 1 to 3.
+pub const VERSION: u32 = 4;
 
 /// Section shape of a project; all lengths in millimetres.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -112,6 +113,87 @@ impl Shape {
     }
 }
 
+/// Annex A inputs preserved in the file, including the original growth rate.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParametricInput {
+    /// Opening factor [m^½].
+    pub o: f64,
+    /// Thermal inertia [J/(m²·s^½·K)].
+    pub b: f64,
+    /// Design fire load per total enclosure area [MJ/m²].
+    pub q_td: f64,
+    /// Fire growth rate defining the minimum time to peak.
+    #[serde(deserialize_with = "growth_name")]
+    pub growth: GrowthRate,
+}
+
+// Like the FRP model name, a growth rate must be a string, never a tagged object.
+fn growth_name<'de, D: Deserializer<'de>>(d: D) -> Result<GrowthRate, D::Error> {
+    GrowthRate::deserialize(String::deserialize(d)?.into_deserializer())
+}
+
+/// Validated inputs and their derived gas curve. Only the inputs are saved.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct ParametricFire {
+    #[serde(flatten)]
+    input: ParametricInput,
+    #[serde(skip)]
+    curve: Parametric,
+}
+
+/// Require an object instead of a positional array. Forward entries directly
+/// so the target type can still detect duplicate keys.
+pub(crate) fn object_only<'de, D, T>(d: D, expected: &'static str) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Object<T>(&'static str, std::marker::PhantomData<T>);
+
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for Object<T> {
+        type Value = T;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.0)
+        }
+
+        fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<T, M::Error> {
+            T::deserialize(MapAccessDeserializer::new(map))
+        }
+    }
+
+    d.deserialize_map(Object(expected, std::marker::PhantomData))
+}
+
+impl<'de> Deserialize<'de> for ParametricFire {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let input: ParametricInput = object_only(d, "a parametric fire object")?;
+        Self::try_from(input).map_err(serde::de::Error::custom)
+    }
+}
+
+impl TryFrom<ParametricInput> for ParametricFire {
+    type Error = ParametricError;
+
+    fn try_from(input: ParametricInput) -> Result<Self, Self::Error> {
+        let curve = Parametric::new(input.o, input.b, input.q_td, input.growth)?;
+        Ok(Self { input, curve })
+    }
+}
+
+impl ParametricFire {
+    /// Analytical time of the gas peak [min].
+    pub fn peak_min(self) -> f64 {
+        self.curve.peak_min()
+    }
+
+    /// Original compartment inputs for applicability checks and reports.
+    pub fn input(self) -> ParametricInput {
+        self.input
+    }
+}
+
 /// Fire curve of a project.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Fire {
@@ -121,14 +203,39 @@ pub enum Fire {
     /// ASTM E119 standard fire, available from version 3.
     #[serde(rename = "astm_e119")]
     AstmE119,
+    /// EN 1991-1-2 Annex A fire with cooling, available from version 4.
+    #[serde(rename = "parametric")]
+    Parametric(ParametricFire),
 }
 
+/// Maximum parametric duration accepted by the CLI and WASM [min].
+pub const MAX_PARAMETRIC_MINUTES: u32 = 480;
+
 impl Fire {
+    /// Gas curve at each minute [°C], exposed convection [W/(m²·K)] and
+    /// the analytical Annex A trace when applicable.
+    pub fn thermal_trace(self, minutes: u32) -> serde_json::Value {
+        let gas = self.gas();
+        let mut trace = serde_json::json!({
+            "fire": self,
+            "gas_c": (0..=minutes).map(|m| gas.temperature(f64::from(m) * 60.0)).collect::<Vec<_>>(),
+            "exposed_h_w_m2_k": crate::section::h_exposed(gas),
+        });
+        if let Self::Parametric(fire) = self {
+            let ParametricInput { o, b, q_td, growth } = fire.input();
+            let (_, annex) =
+                Parametric::derive(o, b, q_td, growth).expect("validated parametric inputs");
+            trace["annex_a"] = serde_json::json!(annex);
+        }
+        trace
+    }
+
     /// Gas curve to pass to [`Section::boundaries_for`] for the exposed edges.
     pub fn gas(self) -> Gas {
         match self {
             Self::Iso834 => Gas::Iso834,
             Self::AstmE119 => Gas::AstmE119,
+            Self::Parametric(fire) => Gas::Parametric(fire.curve),
         }
     }
 }
@@ -264,7 +371,12 @@ impl Project {
             serde_json::from_str(s)
         }
         .map_err(|e| ProjectError::Json(e.to_string()))?;
-        if header.version < 3 && p.fire != Fire::Iso834 {
+        if header.version < 4 && matches!(p.fire, Fire::Parametric(_)) {
+            return Err(ProjectError::Json(
+                "parametric fire requires project version 4".into(),
+            ));
+        }
+        if header.version < 3 && p.fire == Fire::AstmE119 {
             return Err(ProjectError::Json(
                 "ASTM E119 requires project version 3".into(),
             ));
@@ -491,7 +603,7 @@ mod tests {
     fn v2_upgrade_makes_every_steel_material_explicit_and_preserves_report() {
         let input = include_str!("../../../docs/examples/reinforced-120.json");
         let p = Project::from_json(input).unwrap();
-        assert_eq!(p.version, 3);
+        assert_eq!(p.version, VERSION);
         assert!(p.report.is_some());
         let saved = json!(p);
         for key in ["bottom", "top"] {
@@ -664,6 +776,90 @@ mod tests {
         }
     }
 
+    const SX042A: &str = include_str!("../../../docs/examples/parametric-sx042a.json");
+
+    #[test]
+    fn v4_preserves_parametric_inputs_and_rebuilds_the_curve() {
+        let mut file: Value = serde_json::from_str(SX042A).unwrap();
+        for growth in [GrowthRate::Slow, GrowthRate::Medium, GrowthRate::Fast] {
+            file["fire"]["parametric"]["growth"] = json!(growth);
+            let p = Project::from_json(&file.to_string()).unwrap();
+            let Fire::Parametric(fire) = p.fire else {
+                panic!("expected parametric fire")
+            };
+            assert_eq!(fire.input().growth, growth);
+            assert_eq!(
+                p.fire.gas(),
+                Gas::Parametric(Parametric::new(0.1024, 1234., 181.8, growth).unwrap())
+            );
+            assert_eq!(
+                json!(p)["fire"],
+                json!({"parametric": {
+                    "o": 0.1024, "b": 1234.0, "q_td": 181.8, "growth": growth
+                }})
+            );
+            assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
+        }
+        for legacy in [
+            TEE,
+            include_str!("../../../docs/examples/reinforced.json"),
+            HYBRID,
+        ] {
+            let upgraded = Project::from_json_up_to(legacy, 3).unwrap();
+            assert_eq!(upgraded.version, 4);
+            assert_eq!(Project::from_json(&upgraded.to_json()).unwrap(), upgraded);
+        }
+        assert_eq!(
+            Project::from_json_up_to(SX042A, 3),
+            Err(ProjectError::UnsupportedVersion(4))
+        );
+        for version in 1..=3 {
+            file["version"] = json!(version);
+            let err = Project::from_json(&file.to_string()).unwrap_err();
+            assert!(
+                err.to_string()
+                    .contains("parametric fire requires project version 4")
+            );
+        }
+    }
+
+    #[test]
+    fn v4_enforces_annex_a_limits_and_strict_inputs() {
+        let mut file: Value = serde_json::from_str(SX042A).unwrap();
+        for (key, lo, hi) in [("o", 0.02, 0.20), ("b", 100., 2200.), ("q_td", 50., 1000.)] {
+            let original = file["fire"]["parametric"][key].clone();
+            for value in [lo, hi] {
+                file["fire"]["parametric"][key] = json!(value);
+                Project::from_json(&file.to_string()).unwrap();
+            }
+            for value in [lo - 0.001, hi + 0.001] {
+                file["fire"]["parametric"][key] = json!(value);
+                assert!(Project::from_json(&file.to_string()).is_err());
+            }
+            file["fire"]["parametric"][key] = original;
+        }
+        let mut positional = file.clone();
+        positional["fire"]["parametric"] = json!([0.1024, 1234, 181.8, "medium"]);
+        for invalid in [
+            positional.to_string(),
+            SX042A.replace(r#""medium""#, r#"{"medium":null}"#),
+            SX042A
+                .replace("0.1024", "0.20")
+                .replace("1234", "100")
+                .replace("181.8", "50"),
+            SX042A.replace("medium", "instant"),
+            SX042A.replace(r#", "growth": "medium""#, ""),
+            SX042A.replace(r#""o":"#, r#""extra": 1, "o":"#),
+            SX042A.replace(r#""o":"#, r#""o": 0.1, "o":"#),
+            SX042A.replace(r#""parametric""#, r#""unknown""#),
+        ] {
+            assert!(
+                matches!(Project::from_json(&invalid), Err(ProjectError::Json(_))),
+                "{invalid}"
+            );
+        }
+    }
+
     #[test]
     fn astm_e119_requires_v3() {
         for version in [1, 2] {
@@ -717,8 +913,8 @@ mod tests {
             Err(ProjectError::Json(_))
         ));
         assert_eq!(
-            Project::from_json(r#"{"version":4,"nonsense":true}"#),
-            Err(ProjectError::UnsupportedVersion(4))
+            Project::from_json(r#"{"version":5,"nonsense":true}"#),
+            Err(ProjectError::UnsupportedVersion(5))
         );
         assert!(matches!(
             Project::from_json(&TEE.replace("\"version\":1,", "")),

@@ -4,7 +4,8 @@
 //! Calcina modelling assumptions. See `docs/validation/frp/README.md`.
 
 use super::{
-    Bending, CompressionBlock, Direction, Flexure, Frame, Mesh, Method, Project, Shape, ThermalBar,
+    Bending, CompressionBlock, Direction, Field, Flexure, Frame, Mesh, Method, Project, Shape,
+    ThermalBar,
 };
 use crate::mechanics::{Equilibrium, LimitState};
 use crate::reinforcement::ReinforcementMaterial;
@@ -40,8 +41,12 @@ impl<'mesh> AciFlexure<'mesh> {
     }
 
     /// Compute both signed nominal moments [N·m] for one minute of nodal temperatures [°C].
-    pub fn point(&self, minute: usize, t: &[f64]) -> Result<ResistancePoint, InputError> {
-        self.0.point(minute, t)
+    pub fn point<'a>(
+        &self,
+        minute: usize,
+        t: impl Into<Field<'a>>,
+    ) -> Result<ResistancePoint, InputError> {
+        self.0.point(minute, t.into())
     }
 
     /// Evaluate each minute and interpolate first failure for the signed action.
@@ -50,13 +55,13 @@ impl<'mesh> AciFlexure<'mesh> {
     }
 
     /// Trace one direction and minute [min] from its nodal temperatures [°C].
-    pub fn trace(
+    pub fn trace<'a>(
         &self,
         minute: usize,
-        t: &[f64],
+        t: impl Into<Field<'a>>,
         bending: Bending,
     ) -> Result<BendingTrace, InputError> {
-        self.0.trace(minute, t, bending)
+        self.0.trace(minute, t.into(), bending)
     }
 }
 
@@ -270,6 +275,7 @@ pub(super) fn gfrp_steps(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mechanics::history::parametric_fire;
     use crate::mechanics::isotherm500::Isotherm500;
     use crate::reinforcement::Actions;
     use crate::section::Exposure;
@@ -554,5 +560,33 @@ mod tests {
             Err(InputError::MissingLongitudinalGfrp)
         ));
         assert!(Isotherm500::new(&project, &mesh).is_ok());
+    }
+
+    #[test]
+    fn cooled_gfrp_bars_keep_the_hot_resistance() {
+        let mut project = beam();
+        project.fire = parametric_fire();
+        // Saafi is a total loss at 400 °C. Bisby leaves a nonzero moment.
+        let ReinforcementMaterial::Gfrp { ref mut model, .. } =
+            project.reinforcement.as_mut().unwrap().bottom[0].material
+        else {
+            unreachable!()
+        };
+        *model = FrpModel::Bisby;
+        let mesh = project.section().unwrap().mesh(0.027);
+        let [cold, hot] = [20.0, 400.0].map(|t| vec![t; mesh.nodes.len()]);
+        let method = AciFlexure::new(&project, &mesh).unwrap();
+        assert_eq!(
+            method.point(0, &cold).unwrap_err(),
+            InputError::MissingHistory
+        );
+        assert_eq!(
+            method.trace(0, &cold, Bending::Sagging),
+            Err(InputError::MissingHistory)
+        );
+        let series = method.series(&[&cold, &hot, &cold]).unwrap();
+        let [m0, m1, m2] = [0, 1, 2].map(|i| series.points[i].sagging.moment().unwrap());
+        assert!(0.0 < m1 && m1 < m0);
+        assert_eq!(m2, m1);
     }
 }

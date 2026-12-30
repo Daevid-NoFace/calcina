@@ -5,9 +5,9 @@ import type { Report } from './report'
 import { languageNames, toggleAnnex, toggleMethod, useReportLabels, workedMethods } from './reportLabels'
 import { Segmented, useWorkspace } from './Workspace'
 
-export type Settings = { frp?:boolean; report: Report; update: (next: Report) => void }
+export type Settings = { parametric?: boolean; frp?:boolean; report: Report; update: (next: Report) => void }
 
-export function AnnexSettings({ frp, report, update, available }: Settings & { available: Report['annexes'] }) {
+export function AnnexSettings({ parametric, frp, report, update, available }: Settings & { available: Report['annexes'] }) {
   const t = useT()
   const labels = useReportLabels()
   return <>
@@ -21,7 +21,7 @@ export function AnnexSettings({ frp, report, update, available }: Settings & { a
     {!frp && available.includes('F') && report.annexes.includes('F') &&
       <fieldset className="report-options">
         <legend>{labels.methods}</legend>
-        {workedMethods.map(method => <label key={method}>
+        {workedMethods.filter(m => !parametric || m !== 'zones').map(method => <label key={method}>
           <input type="checkbox" checked={report.methods.includes(method)} onChange={() => update(toggleMethod(report, method))} />
           {{ isotherm500: t.results.iso, zones: labels.zones, shear: t.results.shear }[method]}
         </label>)}
@@ -29,7 +29,7 @@ export function AnnexSettings({ frp, report, update, available }: Settings & { a
   </>
 }
 
-export function ReportSettings({ frp, report, update, available }: Settings & { available: Report['annexes'] }) {
+export function ReportSettings({ parametric, frp, report, update, available }: Settings & { available: Report['annexes'] }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const t = useT()
   const d = t.report
@@ -45,7 +45,7 @@ export function ReportSettings({ frp, report, update, available }: Settings & { 
       <Segmented label={t.results.direction} value={report.directions} onChange={directions => update({ ...report, directions })}
         options={[{ value: 'auto', label: t.results.auto }, { value: 'both', label: t.results.both }]} />
     </div>}
-    <AnnexSettings {...{ frp, report, update, available }} />
+    <AnnexSettings {...{ parametric, frp, report, update, available }} />
     {!available.includes('C') && <p>{labels.unavailable}</p>}
     <button className="report-identity" onClick={() => dialog.current?.showModal()}>
       {labels.identity}<Icon name="right" size={15} />

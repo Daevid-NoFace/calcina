@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from './i18n'
 import { Icon, type IconName } from './Icon'
@@ -31,13 +31,31 @@ export const ToolbarSlot = ({ children }: { children: ReactNode }) => <Slot name
 export const Inspector = ({ children }: { children: ReactNode }) => <Slot name="inspector">{children}</Slot>
 export const TimeSlot = ({ children }: { children: ReactNode }) => <Slot name="timeline">{children}</Slot>
 
-export function Segmented<T extends string>({ label, value, options, onChange }: {
+export function Segmented<T extends string>({ label, value, options, onChange, sliding }: {
   label: string
   value: T
+  sliding?: boolean
   options: readonly { value: T; label: string; icon?: IconName }[]
   onChange: (value: T) => void
 }) {
-  return <div className="segmented" role="group" aria-label={label}>
+  const group = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const node = group.current
+    const active = node?.querySelector<HTMLButtonElement>('button[aria-pressed=true]')
+    if (!sliding || !node || !active) return
+    const align = () => {
+      const { left, width } = active.getBoundingClientRect()
+      node.style.setProperty('--tab-x', left - node.getBoundingClientRect().left + 'px')
+      node.style.setProperty('--tab-width', width + 'px')
+    }
+    align()
+    // Translated labels can move the active tab without resizing the group.
+    const observer = new ResizeObserver(align)
+    node.querySelectorAll('button').forEach(button => observer.observe(button))
+    return () => observer.disconnect()
+  }, [sliding, value])
+
+  return <div ref={group} className={sliding ? 'segmented sliding' : 'segmented'} role="group" aria-label={label}>
     {options.map((option, i) => <button key={option.value} type="button" aria-pressed={option.value === value}
       tabIndex={option.value === value ? 0 : -1} onClick={() => onChange(option.value)} onKeyDown={e => {
         const moves: Record<string, number> = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: options.length - 1 }
@@ -125,7 +143,7 @@ export function Shell({ children, area, navigate, element, subtitle, project, me
     setHelp(null)
     requestAnimationFrame(() => helpButton.current?.focus())
   }
-  const nav = <aside className="app-sidebar" hidden={!drawer && !navOpen}>
+  const nav = <aside className="app-sidebar" inert={!drawer && !navOpen}>
     <div className="app-brand">
       <img src={import.meta.env.BASE_URL + 'calcina-logo-light.svg'} alt="Calcina" />
       <button ref={hideNav} aria-label={s.hideNav} title={s.hideNav} onClick={() => setNavOpen(false)}><Icon name="sidebar" /></button>
@@ -141,7 +159,7 @@ export function Shell({ children, area, navigate, element, subtitle, project, me
       <Icon name="info" size={16} />{s.validation}<span className="sr-only"> · {t.badge} · Calcina v{__APP_VERSION__}</span>
     </a>
   </aside>
-  const panel = <aside ref={setInspector} aria-label={t.editor[area]} className="work-inspector" hidden={!compact && !inspectorOpen} />
+  const panel = <aside ref={setInspector} aria-label={t.editor[area]} className="work-inspector" inert={!compact && !inspectorOpen} />
   const time = <div ref={setTimeline} className="work-time" />
   const inspectorLabel = inspectorOpen ? s.hideInspector : s.showInspector
   const code = element?.match(/^(?:reinforced concrete beam|beam|viga)\s+([\w-]+)$/i)?.[1]

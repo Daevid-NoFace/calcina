@@ -22,7 +22,9 @@
 //!
 //! Temperature-dependent materials ([`Thermal`]) add two nonlinearities to the
 //! same Picard loop. Conductivity is evaluated per element at the mean of its
-//! three nodal temperatures of the iterate. Capacity uses the enthalpy secant:
+//! three nodal temperatures of the iterate. For parametric fires, use the mean
+//! of the nodal maxima including the trial temperatures instead.
+//! First heating uses the enthalpy secant:
 //! with H(T) = ∫ ρ·cp dθ from 20 °C, c_eff = (H(T^(k)) − H(Tⁿ)) / (T^(k) − Tⁿ),
 //! and the step reads c_eff·(Tⁿ⁺¹ − Tⁿ)/dt + K(T)·Tⁿ⁺¹ = f. A node that jumps
 //! over the moisture peak of EN 1992-1-2 then takes exactly the latent energy,
@@ -215,27 +217,31 @@ const H_LO: f64 = -274.0;
 /// Enthalpy range covered by the table: upper end [°C].
 const H_HI: f64 = 1200.0;
 
-/// Volumetric enthalpy H(T) = ∫ ρ·cp dθ from 20 °C [J/m³], tabulated every 1 °C.
+/// Enthalpy from 20 °C, tabulated every 1 °C. Integrating ρ·cp gives energy
+/// per volume [J/m³], while integrating spent cp gives energy per mass [J/kg].
 ///
 /// Built with the cell-midpoint rule from [`Thermal`]: each 1 °C cell adds
-/// ρ·cp at its centre. That is exact for piecewise-constant ρ·cp and has
+/// the midpoint capacity. That is exact for piecewise-constant capacity and has
 /// O(1 °C²) error on smooth pieces; a jump (EC2 cp at 100 °C) on an integer
 /// temperature falls on a cell edge and is integrated exactly, where the
 /// trapezoid would average the two sides. Linear interpolation inside the
-/// table, and beyond both ends a line with the end value of ρ·cp.
+/// table, and beyond both ends a line with the end capacity.
 struct Enthalpy {
-    /// H at `H_LO + i` [J/m³]
+    /// Energy at `H_LO + i` [J/m³ or J/kg]
     table: Vec<f64>,
-    /// ρ·cp at the lower end [J/(m³·K)]
+    /// Lower capacity [J/(m³·K) or J/(kg·K)]
     slope_lo: f64,
-    /// ρ·cp at the upper end [J/(m³·K)]
+    /// Upper capacity [J/(m³·K) or J/(kg·K)]
     slope_hi: f64,
 }
 
 impl Enthalpy {
     fn new(m: &impl Thermal) -> Self {
+        Self::integrate(|t| m.rho(t) * m.cp(t))
+    }
+
+    fn integrate(rc: impl Fn(f64) -> f64) -> Self {
         let n = (H_HI - H_LO) as usize + 1;
-        let rc = |t: f64| m.rho(t) * m.cp(t);
         let i20 = (20.0 - H_LO) as usize;
         let mut table = vec![0.0; n];
         for i in i20 + 1..n {
@@ -251,7 +257,7 @@ impl Enthalpy {
         }
     }
 
-    /// Enthalpy at `t` [°C] [J/m³].
+    /// Enthalpy at `t` [°C] [J/m³ or J/kg].
     fn h(&self, t: f64) -> f64 {
         let x = t - H_LO;
         let last = self.table.len() - 1;
@@ -266,11 +272,41 @@ impl Enthalpy {
     }
 }
 
-/// Secant capacity (H_new − H_old)/(t_new − t_old) [J/(m³·K)]; `fallback` (the
-/// apparent ρ·cp) when the temperatures are closer than 1e-6 °C.
-fn secant_capacity(h_new: f64, h_old: f64, t_new: f64, t_old: f64, fallback: f64) -> f64 {
+/// Capacity law selected once for the whole run.
+enum Capacity {
+    Apparent,
+    Secant(Enthalpy),
+    Reheat {
+        /// First-heating volumetric enthalpy [J/m³].
+        wet: Enthalpy,
+        /// Specific enthalpy after moisture is spent [J/kg].
+        dry: Enthalpy,
+    },
+}
+
+/// Energy increment [J/m³] from `old` to `trial` [°C]. Only the part above
+/// the last converged maximum `t_max` [°C] can consume fresh moisture. Below it, use the
+/// density `rho_max` [kg/m³] at that maximum for the entire dry interval.
+fn cycle_increment(
+    wet: &Enthalpy,
+    dry: &Enthalpy,
+    rho_max: f64,
+    old: f64,
+    trial: f64,
+    t_max: f64,
+) -> f64 {
+    if trial < t_max {
+        rho_max * (dry.h(trial) - dry.h(old))
+    } else {
+        rho_max * (dry.h(t_max) - dry.h(old)) + (wet.h(trial) - wet.h(t_max))
+    }
+}
+
+/// Secant capacity [J/(m³·K)] from the energy increment `delta_h` [J/m³]
+/// and temperatures [°C]. Use the apparent ρ·cp for |ΔT| ≤ 1e-6 °C.
+fn secant_capacity(delta_h: f64, t_new: f64, t_old: f64, fallback: f64) -> f64 {
     if (t_new - t_old).abs() > 1e-6 {
-        (h_new - h_old) / (t_new - t_old)
+        delta_h / (t_new - t_old)
     } else {
         fallback
     }
@@ -283,7 +319,9 @@ fn secant_capacity(h_new: f64, h_old: f64, t_new: f64, t_old: f64, fallback: f64
 /// `material`: temperature-dependent properties. Conductivity is evaluated per
 /// element at its mean nodal temperature, the capacity per node as the
 /// enthalpy secant between the previous step and the Picard iterate, which
-/// conserves energy across the moisture peak.
+/// conserves energy across the moisture peak. Parametric fires use nodal
+/// maxima for conductivity, density and moisture history
+/// (see `docs/thermal-solver.md`).
 /// `t_initial`: initial uniform temperature [°C].
 /// `bcs`: boundary condition per face; faces not listed are insulated, and a
 /// face may be listed only once. At a node shared by a fixed and a convective
@@ -429,7 +467,16 @@ fn solve_with(
     }
     let constant = material.is_constant();
     let nonlinear = ctl.force_picard || !constant || lumps.iter().any(|l| l.emissivity > 0.0);
-    let enthalpy = (!constant).then(|| Enthalpy::new(material));
+    let capacity = if constant {
+        Capacity::Apparent
+    } else if lumps.iter().any(|l| matches!(l.gas, Gas::Parametric(_))) {
+        Capacity::Reheat {
+            wet: Enthalpy::new(material),
+            dry: Enthalpy::integrate(|t| material.cp_spent(t)),
+        }
+    } else {
+        Capacity::Secant(Enthalpy::new(material))
+    };
 
     // Geometry: unit-conductivity element matrices and lumped areas A/3 per node.
     let ke_unit: Vec<[[f64; 3]; 3]> = mesh
@@ -510,15 +557,28 @@ fn solve_with(
     let assemble = |a: &mut SparseColMat<usize, f64>,
                     it: &[f64],
                     tn: &[f64],
+                    t_max: &[f64],
                     radiative: &[f64],
                     cap: &mut [f64],
                     g: &mut [f64]| {
         for i in 0..n {
-            let c_eff = match &enthalpy {
-                None => material.rho(it[i]) * material.cp(it[i]),
-                Some(h) => secant_capacity(
-                    h.h(it[i]),
-                    h.h(tn[i]),
+            let c_eff = match &capacity {
+                Capacity::Reheat { wet, dry } => {
+                    let cp = if it[i] < t_max[i] {
+                        material.cp_spent(it[i])
+                    } else {
+                        material.cp(it[i])
+                    };
+                    secant_capacity(
+                        cycle_increment(wet, dry, material.rho(t_max[i]), tn[i], it[i], t_max[i]),
+                        it[i],
+                        tn[i],
+                        material.rho(it[i].max(t_max[i])) * cp,
+                    )
+                }
+                Capacity::Apparent => material.rho(it[i]) * material.cp(it[i]),
+                Capacity::Secant(h) => secant_capacity(
+                    h.h(it[i]) - h.h(tn[i]),
                     it[i],
                     tn[i],
                     material.rho(it[i]) * material.cp(it[i]),
@@ -526,11 +586,21 @@ fn solve_with(
             };
             cap[i] = c_eff * node_area[i];
         }
+        // Trial maxima are local to this assembly. A Picard overshoot must
+        // never change the history passed to the next iteration.
+        let temperature = |i: usize| {
+            if matches!(capacity, Capacity::Reheat { .. }) {
+                it[i].max(t_max[i])
+            } else {
+                it[i]
+            }
+        };
         let k_el: Vec<f64> = mesh
             .triangles
             .iter()
             .map(|tri| {
-                let k = material.k((it[tri[0]] + it[tri[1]] + it[tri[2]]) / 3.0);
+                let k = material
+                    .k((temperature(tri[0]) + temperature(tri[1]) + temperature(tri[2])) / 3.0);
                 assert!(k > 0.0, "k must be positive, got {k}");
                 k
             })
@@ -555,7 +625,7 @@ fn solve_with(
     };
     if !nonlinear {
         // Constant everything: one assembly and one factorization for all steps.
-        assemble(&mut a, &t, &t, &radiative, &mut cap, &mut g);
+        assemble(&mut a, &t, &t, &t_max, &radiative, &mut cap, &mut g);
     }
     let mut llt = factor(&a)?;
     let mut max_iterations = 0;
@@ -574,7 +644,7 @@ fn solve_with(
                 }
             }
             if nonlinear {
-                assemble(&mut a, &iterate, &t, &radiative, &mut cap, &mut g);
+                assemble(&mut a, &iterate, &t, &t_max, &radiative, &mut cap, &mut g);
                 llt = factor(&a)?;
             }
             // c_eff/dt·Tⁿ − g from the previous converged step Tⁿ, plus the film terms.
@@ -1380,13 +1450,13 @@ mod tests {
         let c = ec2(3.0);
         let h = Enthalpy::new(&c);
         let fallback = c.rho(90.0) * c.cp(90.0);
-        let c_eff = secant_capacity(h.h(130.0), h.h(90.0), 130.0, 90.0, fallback);
+        let c_eff = secant_capacity(h.h(130.0) - h.h(90.0), 130.0, 90.0, fallback);
         let jump = h.h(130.0) - h.h(90.0);
         assert!((c_eff * 40.0 - jump).abs() < 1e-9 * jump.abs());
         // The peak (2020 J/(kg·K) over 15 °C) is inside: far above the apparent value.
         assert!(c_eff > 1.5 * fallback, "{c_eff} vs {fallback}");
         // Close temperatures fall back to the apparent capacity.
-        assert_eq!(secant_capacity(1.0, 2.0, 50.0, 50.0 + 1e-8, 7.0), 7.0);
+        assert_eq!(secant_capacity(-1.0, 50.0, 50.0 + 1e-8, 7.0), 7.0);
         // Constant material: H = ρcp·(T − 20), exact.
         let hc = Enthalpy::new(&CONCRETE);
         let rc = CONCRETE.rho * CONCRETE.cp;
@@ -1585,5 +1655,145 @@ mod tests {
         let rel = (q_in - d_h).abs() / d_h.abs();
         eprintln!("tee energy: q_in = {q_in}, dH = {d_h}, rel = {rel:e}");
         assert!(rel < 4.2e-6, "rel imbalance {rel}");
+    }
+
+    #[test]
+    fn reheating_spends_only_the_remaining_moisture() {
+        let wet = Enthalpy::new(&ec2(1.5));
+        let dry = Enthalpy::integrate(|t| ec2(0.0).cp(t));
+        let delta = |a, b| cycle_increment(&wet, &dry, ec2(1.5).rho(130.0), a, b, 130.0);
+        let cooling = delta(130., 80.);
+        assert!((cooling - ec2(1.5).rho(130.) * (dry.h(80.) - dry.h(130.))).abs() < 1e-6);
+        assert!((cooling + delta(80., 130.)).abs() < 1e-6);
+        assert!((cooling + delta(80., 220.) - (wet.h(220.) - wet.h(130.))).abs() < 1e-6);
+    }
+
+    #[test]
+    fn cooling_keeps_conductivity_and_density_at_the_initial_peak() {
+        use crate::fire::{GrowthRate, Parametric};
+        // Start hotter than the gas. With constant specific heat, the entire
+        // cooling run must match a material frozen at the initial k and ρ.
+        struct VariableConcrete;
+        impl Thermal for VariableConcrete {
+            fn k(&self, t: f64) -> f64 {
+                ec2(0.0).k(t)
+            }
+            fn cp(&self, _: f64) -> f64 {
+                900.0
+            }
+            fn rho(&self, t: f64) -> f64 {
+                ec2(0.0).rho(t)
+            }
+        }
+        let mesh = Mesh::rectangle(0.06, 0.02, 6, 2);
+        let gas = Gas::Parametric(Parametric::new(0.04, 1160., 200., GrowthRate::Medium).unwrap());
+        let bcs = all_faces(rad(35.0, 0.7, gas));
+        let frozen = Material {
+            k: VariableConcrete.k(1000.0),
+            rho: VariableConcrete.rho(1000.0),
+            ..CONCRETE
+        };
+        let expected = solve(&mesh, &frozen, 1000., &bcs, 30., 6, |_, _| {}).unwrap();
+        let actual = solve(&mesh, &VariableConcrete, 1000., &bcs, 30., 6, |_, _| {}).unwrap();
+        // Maximum difference 5.68e-13 °C (round-off).
+        for (a, b) in actual.t.iter().zip(expected.t) {
+            assert!((a - b).abs() < 7.2e-13);
+        }
+    }
+
+    // One exposed edge, remaining edges insulated. Sample every 30 s
+    // including the delayed interior peak and the return below 100 °C.
+    fn cycle(gas: Gas, subdivisions: usize) -> Vec<f64> {
+        let mesh = Mesh::rectangle(0.06, 0.02, 6, 2);
+        let dt = 30.0 / subdivisions as f64;
+        let mut history = Vec::new();
+        let mut t_max = vec![20.0_f64; mesh.nodes.len()];
+        let mut heat = 0.0;
+        let mut outward = false;
+        let result = solve(
+            &mesh,
+            &ec2(1.5),
+            20.,
+            &[(face::LEFT, rad(35., 0.7, gas))],
+            dt,
+            360 * subdivisions,
+            |step, t| {
+                if step.is_multiple_of(subdivisions) {
+                    history.extend_from_slice(t);
+                }
+                for (m, &v) in t_max.iter_mut().zip(t) {
+                    *m = m.max(v);
+                }
+                let tg = gas.temperature(step as f64 * dt);
+                for edge in mesh.boundary.iter().filter(|e| e.edge == face::LEFT) {
+                    for i in edge.nodes {
+                        let flux = 35.0 * (tg - t[i])
+                            + 0.7
+                                * STEFAN_BOLTZMANN
+                                * ((tg + KELVIN).powi(4) - (t[i] + KELVIN).powi(4));
+                        outward |= flux < 0.;
+                        // Half of each 10 mm edge belongs to each endpoint.
+                        heat += dt * 0.005 * flux;
+                    }
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(t_max, result.t_max);
+        assert!(outward && t_max[0] > 200. && result.t[0] < 100.);
+        let wet = Enthalpy::new(&ec2(1.5));
+        let dry = Enthalpy::integrate(|t| ec2(0.0).cp(t));
+        // Independent end-state balance: subtract heat released at fixed
+        // peak density from first-heating enthalpy, weighted by nodal area.
+        let mut energy = 0.;
+        for (e, tri) in mesh.triangles.iter().enumerate() {
+            for &i in tri {
+                energy += mesh.signed_area(e) / 3.
+                    * (wet.h(t_max[i])
+                        - ec2(1.5).rho(t_max[i]) * (dry.h(t_max[i]) - dry.h(result.t[i])));
+            }
+        }
+        let error = (heat - energy).abs() / energy.abs();
+        eprintln!(
+            "dt={dt} error={error:e} last={} peak={}",
+            result.t[0], t_max[0]
+        );
+        // Final-state balance only. Picard tolerance accounts for the largest
+        // imbalance (1.6651e-5, dropping to 6.56e-12 at a tolerance of 1e-8 °C).
+        assert!(error < 2.09e-5, "relative energy imbalance {error}");
+        history
+    }
+
+    #[test]
+    fn parametric_cycle_energy_and_time_refinement() {
+        use crate::fire::{GrowthRate::Medium, Parametric};
+        // SX042a peaks at 21.3047 min, between two 30 s samples.
+        let sx = Gas::Parametric(Parametric::new(0.1024, 1234., 181.8, Medium).unwrap());
+        let top = sx.temperature(1278.3);
+        assert!(top > sx.temperature(1260.) && top > sx.temperature(1290.));
+        // Second fire: Γ = 33.64, decay = 250 Γ / 60 ≈ 140 °C/min.
+        let fast = Gas::Parametric(Parametric::new(0.10, 500., 200., Medium).unwrap());
+        for (gas, bound) in [(sx, 6.66), (fast, 11.22)] {
+            let [a, b, c] = [1, 2, 4].map(|n| cycle(gas, n));
+            let diff = |x: &[f64], y: &[f64]| {
+                x.iter()
+                    .zip(y)
+                    .map(|(i, j)| (i - j).abs())
+                    .fold(0., f64::max)
+            };
+            // Max differences over all nodes and common times: 9.98 → 5.32 °C
+            // (SX042a), 10.09 → 8.97 °C (fast cooling).
+            let coarse = diff(&a, &b);
+            let fine = diff(&b, &c);
+            // First-order backward Euler at fixed mesh: mean absolute
+            // differences shrink by factors 2.021 and 2.113.
+            let mean = |x: &[f64], y: &[f64]| {
+                x.iter().zip(y).map(|(i, j)| (i - j).abs()).sum::<f64>() / x.len() as f64
+            };
+            let ratio = mean(&a, &b) / mean(&b, &c);
+            eprintln!("coarse={coarse} fine={fine} ratio={ratio}");
+            assert!(fine < coarse && fine < bound, "{coarse} → {fine}");
+            assert!((ratio - 2.0).abs() < 0.15, "refinement ratio {ratio}");
+        }
     }
 }

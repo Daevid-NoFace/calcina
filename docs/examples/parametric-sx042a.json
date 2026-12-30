@@ -1,0 +1,8 @@
+{
+  "version": 4,
+  "section": { "rect": { "b": 300, "h": 600 } },
+  "fire": {
+    "parametric": { "o": 0.1024, "b": 1234, "q_td": 181.8, "growth": "medium" }
+  },
+  "duration_min": 180
+}

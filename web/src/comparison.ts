@@ -25,7 +25,9 @@ export function differences(a: BuilderState, b: BuilderState, defaults: Exposure
     if (key === 'section') return section(a) !== section(b)
     if (key === 'exposure') return exposure(a) !== exposure(b)
     if (key === 'duration') return Number(a.duration) !== Number(b.duration)
-    return a.fire !== b.fire
+    if (typeof a.fire === 'string' || typeof b.fire === 'string') return a.fire !== b.fire
+    const x = a.fire.parametric, y = b.fire.parametric
+    return x.o !== y.o || x.b !== y.b || x.q_td !== y.q_td || x.growth !== y.growth
   })
 }
 
@@ -83,7 +85,8 @@ export function promote(base: BuilderState, target: Target, value: number): Buil
 export function timeLabel(f: Failure | null, es: boolean) {
   if (!f) return es ? 'Sin demanda' : 'No demand'
   if (f.status === 'survived') return '> ' + f.through_min + ' min'
-  if (f.status === 'failed') return f.minute.toFixed(2) + ' min'
+  if (f.status === 'fire_not_completed') return es ? 'Incendio no completado' : 'Fire not completed'
+  if ('minute' in f) return f.minute.toFixed(2) + ' min'
   return es ? 'Indeterminado' : 'Indeterminate'
 }
 

@@ -217,7 +217,7 @@ function Lab() {
   const longitudinal = rows.some(x => x.row.material?.type === 'gfrp')
   const hasFrp = longitudinal || reinforcement?.stirrups?.material?.type === 'gfrp'
   const mapActive = workspace === 'thermal' || (resistance && !hasFrp)
-  const request = available && (hasFrp ? (resistance || reporting) && longitudinal : resistance || reporting)
+  const request = available && (!hasFrp || longitudinal) && (resistance || reporting || typeof state.fire === 'object')
   const { result, computing, error, check, trace, aci, aciTrace, traceFailed, compare, checkError } = useSolver(
     insp?.ok ? thermalJson : null, request ? json : null, reporting ? report.minute : null,
     longitudinal ? ends?.fields : undefined)
@@ -334,7 +334,7 @@ function Lab() {
   const exposed = (state.exposure ?? insp?.defaults)?.filter(x => x === 'fire').length
   const side = exposed === 1 ? t.shell.face : t.shell.faces
   const label = exposed === 1 ? t.shell.exposedOne : t.shell.exposed
-  const fire = [fireName[state.fire], insp?.ok && state.duration + ' min'].filter(Boolean).join('  ·  ')
+  const fire = [fireName(state.fire), insp?.ok && state.duration + ' min'].filter(Boolean).join('  ·  ')
   const exposure = lang === 'es' ? side + ' ' + label : label + ' ' + side
   const subtitle = <>{fire}{exposed != null && <span className="app-exposure">{'  ·  ' + exposed + ' '}
     <span>{exposure}</span><span>{side}</span>
@@ -346,7 +346,7 @@ function Lab() {
     <Shell area={workspace} navigate={setWorkspace} element={identity?.element || identity?.project} subtitle={subtitle}
       problem={problem} modelTab={tab} setModelTab={setTab} selectedBar={selectedBar}
       selectBar={bar => { if (bar) select(bar.row); setBarKey(bar?.key ?? '') }}
-      project={compact => <ProjectBar disabled={!inspect} linkDisabled={!valid} saveDisabled={!isSavable(state)}
+      project={compact => <ProjectBar disabled={!inspect} linkDisabled={!valid} saveDisabled={!isSavable(state) || (typeof state.fire === 'object' && !insp?.ok)}
         compact={compact} title={[identity?.project, identity?.element].filter(Boolean).join(' · ')} copied={copied}
         onOpen={f => void onOpen(f)} onSave={onSave} onCopy={() => void onCopy()} />}
       message={restoring ? <div className="app-alert app-restore">
@@ -364,16 +364,16 @@ function Lab() {
         <button aria-label={p.dismiss} onClick={() => setExample(false)}><Icon name="close" /></button>
       </div>}>
       <div hidden={workspace !== 'model'} className="model-work" key={'model' + opened}>
-        <SectionPanel drawing={drawing} openElement={openElement} draft={draft} bars={bars} selected={selected?.id} select={id => { select(id); setTab('reinforcement') }}
+        <SectionPanel cycle={{r:current, check:aci ?? check, minute, seek:setMinute}} drawing={drawing} openElement={openElement} draft={draft} bars={bars} selected={selected?.id} select={id => { select(id); setTab('reinforcement') }}
           state={state} setState={edit} insp={insp} wasmFailed={wasmFailed} last={last} meshOn={meshOn} setMeshOn={setMeshOn} />
-        <MechanicalEditor openElement={openElement} thermalReady={!!insp?.ok} draft={draft} saveDraft={onSave} state={state} selected={selected?.id} select={id => { select(id); setBarKey(null) }}
+        {tab !== 'fire' && <MechanicalEditor openElement={openElement} thermalReady={!!insp?.ok} draft={draft} saveDraft={onSave} state={state} selected={selected?.id} select={id => { select(id); setBarKey(null) }}
           tab={tab === 'section' ? 'reinforcement' : tab} setTab={setTab}
           errorPath={errorPath} update={mechanical => edit({ ...state, mechanical })}
           accepts={candidate => {
             if (!inspect || !insp?.ok) return false
             const next = { ...state, mechanical: { ...state.mechanical, reinforcement: candidate } }
             return readInspection(inspect(solverProject(next), false)).ok
-          }} />
+          }} />}
       </div>
       {target && reinforcement && <ElementEditor drawing={drawing} key={target} layout={reinforcement} target={target}
         change={openElement} close={() => setTarget(undefined)}
@@ -389,7 +389,7 @@ function Lab() {
       {inspect && <Comparison b={b} setB={setB} capture={capture} initialB={restored?.studies.models?.config.base==='B'} restored={restored?.studies.sweep} key={'compare' + opened} active={workspace === 'comparison'} state={state}
         inspect={inspect} compare={compare} ready={!!current && !computing} error={geometryError || problem || error}
         minute={minute} seek={setMinute} />}
-      {resistance && hasFrp && <AciPanel key={opened + thermalJson} data={aci} unsupported={!longitudinal}
+      {resistance && hasFrp && <AciPanel r={current} key={opened + thermalJson} data={aci} unsupported={!longitudinal}
         minute={minute} duration={current?.minutes ?? 0} seek={setMinute} slab={state.template === 'slab'}
         maxBytes={fieldLimit(insp?.nodes ?? 0, Number(state.duration))}
         error={geometryError || problem || error || checkError} edit={() => openElement('links')}
@@ -402,7 +402,7 @@ function Lab() {
             incomplete={!filled} inspection={checked} />
         : <p className="app-status" role="status">{geometryError || (error ? t.errSolver : t.computing)}</p>)}
       <div hidden={!mapActive} className="map-work">
-        <MapPanel active={mapActive} key={opened} r={current} minute={report.minute} setMinute={setMinute}
+        <MapPanel aci={aci} active={mapActive} key={opened} r={current} minute={report.minute} setMinute={setMinute}
           tracked={tracked} setPins={pins => edit({ ...state, report: { ...report, pins } })} computing={computing}
           pendingOutline={insp?.ok ? insp.outline : undefined} pendingSlab={state.template === 'slab'}
           duration={insp?.ok ? Number(state.duration) : undefined}

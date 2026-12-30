@@ -36,7 +36,7 @@ export function ReportInspector({
     d = t.report
   const flex =
     selected && selected.method !== 'shear'
-      ? trace?.[selected.method].find((f) => f.bending === selected.direction)
+      ? trace?.[selected.method]?.find((f) => f.bending === selected.direction)
       : selected?.method === 'shear'
         ? trace?.isotherm500.find((f) => f.bending === governing)
         : undefined
@@ -80,7 +80,7 @@ export function ReportInspector({
       <dl className="specs">
         {!selected && (
           <>
-            {item(t.gas.replace('{fire}', fireName[r.metadata.fire]), fmt(r.metadata.gas_c[minute], 1) + ' °C')}
+            {item(t.gas.replace('{fire}', fireName(r.metadata.fire)), fmt(r.metadata.gas_c[minute], 1) + ' °C')}
             {item(d.nodes, String(r.metadata.node_count))}
           </>
         )}

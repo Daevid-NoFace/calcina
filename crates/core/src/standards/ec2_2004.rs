@@ -228,6 +228,15 @@ impl Thermal for Ec2Concrete {
         self.rho_20 * f
     }
 
+    fn cp_spent(&self, t: f64) -> f64 {
+        // Use the same §3.3.2(2) baseline as first heating at zero moisture.
+        Self {
+            moisture: 0.0,
+            ..*self
+        }
+        .cp(t)
+    }
+
     fn cp(&self, t: f64) -> f64 {
         assert!(
             (0.0..=3.0).contains(&self.moisture),

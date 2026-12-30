@@ -1,4 +1,5 @@
-import { fireName } from './projectV3'
+import { FireTrace, CoolingValidation } from './FireReport'
+import { fireName, type FireCurve } from './projectV3'
 import { useRef, useEffect, useState } from 'react'
 import { HeatMap } from './HeatMap'
 import { Plot } from './ResistancePanel'
@@ -7,7 +8,7 @@ import { useT } from './i18n'
 import type { useTracking } from './useTracking'
 import { barLabel, type Bar } from './reinforcement'
 import type { Report } from './report'
-import { outcomeMessage, legSamples, type Trace, type Format } from './reportData'
+import { governingBar, outcomeMessage, legSamples, type Trace, type Format } from './reportData'
 import type { Check } from './resistance'
 import type { SolverResult } from './types'
 
@@ -45,6 +46,7 @@ export function ThermalAnnex({
   const range = (values: number[]) => [...new Set(values.map((v) => fmt(v * 1000, 2)))].join('–') + ' mm'
   return (
     <>
+      <FireTrace metadata={a} fmt={fmt} />
       <h3>{d.mesh}</h3>
       <dl className="specs">
         {[
@@ -132,11 +134,12 @@ export function ThermalAnnex({
   )
 }
 
-export function ValidationAnnex({ fmt, fire }: { fmt: Format; fire: keyof typeof fireName }) {
+export function ValidationAnnex({ fmt, fire }: { fmt: Format; fire: FireCurve }) {
   const t = useT(),
     d = t.report
   return (
     <>
+      {typeof fire === 'object' && <CoolingValidation />}
       <p>{d.validation}</p>
       <div className="scroll-table">
         <table>
@@ -175,7 +178,7 @@ export function ValidationAnnex({ fmt, fire }: { fmt: Format; fire: keyof typeof
         {d.criterion} · |T − T<sub>ref</sub>| ≤ max(5 % T<sub>ref</sub>, 25 °C)
       </p>
       <h3>{d.references}</h3>
-      <p>{fireName[fire]}{fire === 'iso834' && ' · EN 1991-1-2 §3.1'} · EN 1992-1-2:2004 &#167;3.3.3, A, B.1, B.2, D</p>
+      <p>{fireName(fire)}{fire === 'iso834' && ' · EN 1991-1-2 §3.1'} · EN 1992-1-2:2004 &#167;3.3.3, A, B.1{typeof fire === 'string' && ', B.2'}, D</p>
       <p>
         {t.spallingShort} {d.notice}
       </p>
@@ -216,6 +219,7 @@ export function TemperatureAnnex({
               <th>x [mm]</th>
               <th>y [mm]</th>
               <th>T [°C]</th>
+              {check.isotherm500.parametric_limits && <th>T* [°C]</th>}
             </tr>
           </thead>
           <tbody>
@@ -226,6 +230,7 @@ export function TemperatureAnnex({
                 <td>{fmt(bar.x, 1)}</td>
                 <td>{fmt(bar.y, 1)}</td>
                 <td>{fmt(check.bar_temperatures_c[minute][i], 1)}</td>
+                {check.isotherm500.parametric_limits && <td>{fmt(governingBar(trace?.isotherm500,i),1)}</td>}
               </tr>
             ))}
           </tbody>

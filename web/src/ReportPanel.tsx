@@ -17,6 +17,7 @@ import { Plot } from './ResistancePanel'
 import { resistanceCurves } from './resistanceCurves'
 import { governing as governingCheck, type Check, type Failure } from './resistance'
 import type { SolverResult } from './types'
+import { FireSummary, TemperatureBasis } from './FireReport'
 import { ThermalActions, type Settings } from './ReportSettings'
 import { annexes, useReportLabels } from './reportLabels'
 import { ReportControls, WorkedLink, PageButtons } from './ReportControls'
@@ -67,6 +68,7 @@ function Document({
     labels = t.results
   const { lang } = useLang()
   const { minute, identity } = report
+  const cycle = r.metadata.annex_a
   const slab = state.template === 'slab'
   const tracking = useTracking(r, report, bars, slab)
   const reinforcement = state.mechanical?.reinforcement
@@ -145,11 +147,11 @@ function Document({
   const failure = (f?: Failure) =>
     !f
       ? '—'
-      : f.status === 'failed'
+      : 'minute' in f
         ? fmt(f.minute) + ' min'
         : f.status === 'survived'
           ? '> ' + f.through_min + ' min'
-          : labels.unknown + ' ' + labels.from + ' ' + f.first_unknown_min + ' min'
+          : f.status === 'fire_not_completed' ? (lang === 'es' ? 'Incendio no completado' : 'Fire not completed') : labels.unknown + ' ' + labels.from + ' ' + f.first_unknown_min + ' min'
   const problem = aci ? checkError || (traceFailed?labels.error:null) : frp&&!longitudinal ?
     (lang==='es'?'Los estribos GFRP requieren una fila longitudinal GFRP.':'GFRP stirrups require a longitudinal GFRP row.') : checkError || (incomplete
     ? t.editor.incomplete
@@ -189,13 +191,13 @@ function Document({
     {label:d.failV,value:aci.shear?timeLabel(aci.times.shear,lang==='es'):d.unavailable},
   ] : flex || shear ? [
     { label: d.failV, value: failure(shear?.failure), primary: first.global === 'shear',
-      failed: shear?.failure.status === 'failed' && shear.failure.minute <= minute },
+      failed: shear && 'minute' in shear.failure && shear.failure.minute <= minute },
     { label: copy.bending, value: failure(flex?.failure), primary: first.global === 'isotherm500',
-      failed: flex?.failure.status === 'failed' && flex.failure.minute <= minute },
+      failed: flex && 'minute' in flex.failure && flex.failure.minute <= minute },
     { label: copy.rating, value: flex?.rating ? 'R' + flex.rating : '—' },
   ] : [
     { label: t.duration, value: r.minutes + ' min' },
-    { label: t.gas.replace('{fire}', fireName[r.metadata.fire]), value: fmt(r.metadata.gas_c[minute], 1) + ' °C' },
+    { label: t.gas.replace('{fire}', fireName(r.metadata.fire)), value: fmt(r.metadata.gas_c[minute], 1) + ' °C' },
     { label: copy.depth, value: Number.isFinite(r.d500[minute]) ? fmt(r.d500[minute], 1) + ' mm' : '—' },
   ]
   const faces = r.exposure.filter(code => code === 0).length
@@ -237,7 +239,7 @@ function Document({
                 ? state.dims.b + ' × ' + state.dims.h + ' mm'
                 : t.builder.templates[state.template] + ' · ' +
                   DIM_KEYS[state.template].map(key => key + ' = ' + state.dims[key] + ' mm').join(' · ')}
-              {slab && ' · ' + d.width}　/　{fireName[r.metadata.fire]} · {faces} {lang === 'es' ? face + ' ' + exposed : exposed + ' ' + face}　/　{r.minutes} min
+              {slab && ' · ' + d.width}　/　{fireName(r.metadata.fire)} · {faces} {lang === 'es' ? face + ' ' + exposed : exposed + ' ' + face}　/　{r.minutes} min
             </p>
             <p className="report-byline">
               {identity?.author && <><span data-cover-field={d.author}>{identity.author}</span> · </>}
@@ -261,7 +263,7 @@ function Document({
                     ' mm'}
               </p>
             )}
-            <dl className="metrics">
+            {cycle ? <FireSummary metadata={r.metadata} check={aci ?? mechanics} {...{minute,fmt,slab}} /> : <dl className="metrics">
               {metrics.map(metric => (
                 <div key={metric.label} className={metric.primary ? 'report-primary' : ''}>
                   <dt>
@@ -273,7 +275,7 @@ function Document({
                   <dd className={metric.failed ? 'exceeded' : ''}>{metric.value}</dd>
                 </div>
               ))}
-            </dl>
+            </dl>}
             {aciProps&&<AciReport {...aciProps} part="summary"/>}
             {!sections.includes('B')&&<Reproduction session={session}/>}
             {!!stale.length&&<p role="alert" className="notice">{lang==='es'?'Comparaciones desactualizadas. Recalcula o excluye los apartados del anexo G.':'Outdated comparisons. Recalculate or exclude Annex G sections.'}</p>}
@@ -323,13 +325,13 @@ function Document({
                             <th>
                               <button aria-pressed={detail && row === selected}>
                                 {row.method === 'zones' ? labels.reference : labels[row.method]}{' '}
-                                {rows.length > 3 && row.direction ? (row.direction === 'sagging' ? '(+)' : '(−)') : ''}
+                                {(rows.length > 3 || cycle) && row.direction ? (row.direction === 'sagging' ? '(+)' : '(−)') : ''}
                               </button>
                             </th>
-                            <td data-label={labels.action}>{row.comparison ? fmt(row.comparison.action) + ' ' + row.unit : '—'}</td>
+                            <td data-label={labels.action}>{row.comparison ? fmt(row.comparison.action, cycle ? 3 : 2) + ' ' + row.unit : '—'}</td>
                             <td data-label={labels.capacity}>
                               <b>
-                                {row.capacity == null ? labels.unknown : fmt(row.capacity) + ' ' + row.unit}
+                                {row.capacity == null ? labels.unknown : fmt(row.capacity, cycle ? 3 : 2) + ' ' + row.unit}
                               </b>
                             </td>
                             <td data-label="E/R">
@@ -355,13 +357,13 @@ function Document({
                       {copy.overload(method === 'zones' ? labels.reference : labels[method],
                         fmt(Math.abs(c.action) - Math.abs(c.capacity)) + ' ' + unit)}{' '}
                     </span>)}
-                  {flex?.rating ? copy.scope('R' + flex.rating) : labels.scope}
+                  {!cycle && (flex?.rating ? copy.scope('R' + flex.rating) : labels.scope)}
                 </p>
                 {rows.some(
                   (row) =>
                     row.method !== 'shear' &&
                     row.direction &&
-                    mechanics[row.method].points[minute][row.direction].status.startsWith('no_'),
+                    mechanics[row.method]?.points[minute][row.direction].status.startsWith('no_'),
                 ) && <p className="notice">{d.loss}</p>}
                 {curves?.gaps && <p className="notice">{labels.gap}</p>}
                 {rows
@@ -380,7 +382,7 @@ function Document({
               </>
             )}
             <p className="notice report-scope">
-              <b>{d.notice}</b> <span>{t.spallingShort} {mechanics && d.limits}</span>
+              <b>{d.notice}</b> <span>{t.spallingShort} {mechanics && (cycle ? (lang==='es'?'Se supone anclaje suficiente.':'Adequate anchorage is assumed.') : d.limits)}</span>
             </p>
             {/* Screen-only controls are excluded from the static print snapshot. */}
             <div className="trace-details" lang={ui}>
@@ -418,12 +420,12 @@ function Document({
                       {labels.shear} · {d.governing} · {labels[governing]}
                     </p>
                   )}
-                  <p>
+                  {!cycle && <p>
                     {d.compare} · {labels.failure}{' '}
                     {failure(
                       rows.find((row) => row.method === 'zones' && row.comparison)?.comparison?.failure,
                     )}
-                  </p>
+                  </p>}
                 </>
               )}
               {identity?.notes && (
@@ -443,6 +445,7 @@ function Document({
                 </div>
                 <h2>{d[a]}</h2>
                 {a==='B'&&<Reproduction session={session}/>}
+                {cycle && (a === 'C' || a === 'D' || a === 'E' || a === 'F') && <TemperatureBasis />}
                 {aciProps&&a!=='A'&&a!=='B'&&<AciReport {...aciProps} part={a}/>}
                 {a === 'A' && <ThermalAnnex {...{ r, report, bars, tracking, seek, fmt }} />}
                 {a === 'B' && <ValidationAnnex fire={r.metadata.fire} fmt={fmt} />}

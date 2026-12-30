@@ -5,6 +5,15 @@ import { actionUnits, type Actions } from './reinforcement'
 import { useModelText } from './modelText'
 import './modeling.css'
 
+/** Clip the sliding panel without resizing its scrollable contents. */
+export function ModelTray({ children, className = '', ref }: {
+  children: React.ReactNode; className?: string; ref?: React.Ref<HTMLElement>
+}) {
+  return <div className="model-tray">
+    <div><section ref={ref} className={'model-bottom ' + className}>{children}</section></div>
+  </div>
+}
+
 export function ThermalButton({ short, disabled }: { short?: boolean; disabled?: boolean }) {
   const { navigate } = useWorkspace()
   const labels = useModelText()

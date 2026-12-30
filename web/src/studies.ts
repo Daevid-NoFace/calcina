@@ -68,7 +68,7 @@ export function relevant(samples: Sample[]) {
   const errors = new Set<string>()
   samples.forEach((s, i) => {
     const f = s.times?.first
-    if (f?.status === 'failed') {
+    if (f && 'minute' in f) {
       if (f.minute < low) {
         low = f.minute
         min = i

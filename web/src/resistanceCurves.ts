@@ -17,7 +17,7 @@ export function resistanceCurves(check: Check, selection: Selection, t: ReturnTy
       color: '#1d4ed8',
       values: check.isotherm500.points.map((p) => moment(p[dir])),
     })
-    flex.push({
+    if (check.zones) flex.push({
       label: t.zones + sign,
       color: '#0f766e',
       dashed: true,

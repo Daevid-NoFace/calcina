@@ -293,3 +293,15 @@
     height: 200px;
   }
 }
+
+.review .cycle-result {
+  display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap;
+  background:var(--canvas); border-left:3px solid var(--link); padding:10px 14px; break-inside:avoid;
+}
+.review .cycle-result[data-failed=true] { color:#a03116; background:#fff2eb; border-color:currentColor; }
+.review .cycle-result strong { font-size:1.2em; }
+.review .cycle-metrics dd { font-size:1.08em; }
+.review .report-thermal-summary .cycle-metrics > div:first-child { display:flex; }
+.review .fire-trace { grid-template-columns:repeat(auto-fit,minmax(min(275px,100%),1fr)); }
+.review .fire-trace > div { gap:8px; flex-wrap:wrap; }
+.review .fire-trace dd { margin-left:auto; }

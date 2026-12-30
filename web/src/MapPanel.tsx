@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react'
+import { isotherm } from './isotherms'
+import { FireCycle } from './FireWorkspace'
+import type { AciCheck } from './AciPanel'
 import { ResistancePanel } from './ResistancePanel'
 import type { Check } from './resistance'
 import { barLabel, type Bar } from './reinforcement'
 import { bottomExposed, isSlab } from './edges'
 import { sampleAt } from './field'
 import { ThermalDrawing } from './HeatMap'
-import { useT } from './i18n'
+import { useLang, useT } from './i18n'
 import type { SolverResult } from './types'
 import { addPin, PIN_COLORS, removePin, type Pin, type TrackedPin } from './pins'
 import { TtChart } from './TtChart'
@@ -18,8 +21,9 @@ import './thermal.css'
 
 type View = 'overview' | 'section' | 'curves'
 
-export function MapPanel({ active, resistance, check, bars, r, computing, error, minute, setMinute, tracked, setPins,
+export function MapPanel({ aci, active, resistance, check, bars, r, computing, error, minute, setMinute, tracked, setPins,
   pendingOutline, pendingSlab, duration }: {
+  aci?: AciCheck
   active: boolean
   resistance: boolean
   check?: Check | null
@@ -36,6 +40,8 @@ export function MapPanel({ active, resistance, check, bars, r, computing, error,
   duration?: number
 }) {
   const t = useT()
+  const es = useLang().lang === 'es'
+  const cycle = r?.metadata.annex_a
   const s = useThermalText()
   const { compact, inspectorOpen, setInspectorOpen, selectedBar, selectBar, navigate, setModelTab, setNavOpen, problem } = useWorkspace()
   const [pointId, setPointId] = useState<number>()
@@ -47,6 +53,7 @@ export function MapPanel({ active, resistance, check, bars, r, computing, error,
   const pins = useMemo(() => tracked.filter((p): p is Pin => !p.pending && (!!bars || !p.bar)), [tracked, bars])
   const data = useMemo(() => active && r ? sampleFrame(r, m, bars ?? []) : null, [active, r, m, bars])
   const slab = useMemo(() => r ? isSlab(r.input) : !!pendingSlab, [r, pendingSlab])
+  const currentContour = useMemo(() => cycle && data && r && isotherm(data.frame,r,500).length > 0, [cycle,data,r])
   if (!active) return null
 
   const bar = bars?.find(b => b.key === selectedBar?.key)
@@ -88,9 +95,16 @@ export function MapPanel({ active, resistance, check, bars, r, computing, error,
     <input type="checkbox" checked={layers[key]} onChange={e => setLayers({ ...layers, [key]: e.target.checked })} />
     {label}
   </label>
+  const controls = cycle && <div className="fire-layers">
+    <strong>500 °C</strong>
+    {layer('damage', es?'Daño acumulado':'Accumulated damage')}
+    {layer('permanent', es?'Contorno permanente':'Permanent outline')}
+    {layer('iso', es?'Isoterma actual':'Current isotherm')}
+    {!currentContour && <small>{es?'Sin isoterma actual':'No current isotherm'}</small>}
+  </div>
   const depth = !r ? '—' : Number.isFinite(r.d500[m]) ? s.decimal(r.d500[m]) + ' mm'
-    : bottomExposed(r.outline, r.exposure) ? s.before : t.bottomUnexposed
-  const setbacks = resistance && layers.zones ? check?.zones.setbacks_m[m] : undefined
+    : cycle ? (es?'Sin corte en el eje':'No centreline crossing') : bottomExposed(r.outline, r.exposure) ? s.before : t.bottomUnexposed
+  const setbacks = resistance && layers.zones ? check?.zones?.setbacks_m[m] : undefined
   const outline = r?.outline ?? pendingOutline
   const noCheck = resistance && !(check && r && bars?.length)
   const drawing = outline?.length && !error
@@ -116,19 +130,19 @@ export function MapPanel({ active, resistance, check, bars, r, computing, error,
   if (!outline && error) return <>{drawing}<Inspector>{fallback}</Inspector>{!inspectorOpen && fallback}</>
   return <>
     {!noCheck && <ToolbarSlot>
-      <Segmented<View> label={t.shell.views} value={view} options={[
+      <Segmented<View> label={t.shell.views} value={cycle && resistance && view === 'curves' ? 'overview' : view} options={[
         { value: 'overview', label: t.shell.overview, icon: 'overview' },
         { value: 'section', label: t.section, icon: 'section' },
-        { value: 'curves', label: resistance ? t.shell.curves : t.shell.history, icon: 'resistance' },
+        ...(!cycle || !resistance ? [{ value: 'curves', label: resistance ? t.shell.curves : t.shell.history, icon: 'resistance' } as const] : []),
       ]} onChange={setView} />
     </ToolbarSlot>}
     <SidebarSlot>
       <div className="thermal-nav">
         <fieldset>
           <legend>{t.shell.layers}</legend>
-          {layer('iso', t.iso)}
+          {!cycle && layer('iso', t.iso)}
           {layer('others', s.others)}
-          {resistance && !noCheck ? layer('zones', s.zones) : layer('tracking', s.tracking)}
+          {resistance && !noCheck ? !cycle && layer('zones', s.zones) : layer('tracking', s.tracking)}
           {!!bars?.length && layer('bars', t.editor.reinforcement)}
           {layer('dimensions', s.dimensions)}
         </fieldset>
@@ -147,7 +161,17 @@ export function MapPanel({ active, resistance, check, bars, r, computing, error,
     </SidebarSlot>
     <Timeline {...playback} disabled={!r} />
     {resistance ? check && r && bars?.length
-      ? <ResistancePanel check={check} minute={m} seek={playback.seek} slab={isSlab(r.input)} view={view} depth={r.d500[m]}>
+      ? cycle ? <div className="fire-page">
+          <FireCycle r={r} check={check} minute={m} seek={playback.seek} resistance
+            map={view === 'section' ? drawing : undefined}>
+            {view === 'section' && controls}
+          </FireCycle>
+          <Inspector><div className="model-panel">
+            <h2>{s.bars} · {m} min</h2>
+            {data?.samples.map(({bar,temp}) => <div key={bar.key} className="model-line">{s.barName(bar)}<b>{s.temp(temp)}</b></div>)}
+            <button className="lab-button" onClick={()=>{setModelTab('actions');navigate('model')}}>{t.results.editLoads}</button>
+          </div></Inspector>
+        </div> : <ResistancePanel check={check} minute={m} seek={playback.seek} slab={isSlab(r.input)} view={view} depth={r.d500[m]}>
           {drawing}
         </ResistancePanel>
       : <section className="thermal-work">
@@ -156,11 +180,13 @@ export function MapPanel({ active, resistance, check, bars, r, computing, error,
           {!inspectorOpen && fallback}
         </section>
       : <section className={'thermal-work' + (view === 'overview' && r ? ' with-history' : '')} aria-busy={computing}>
-          {(view !== 'curves' || !r) && drawing}
+          {cycle && view === 'overview'
+            ? <div className="fire-page"><FireCycle r={r} check={aci ?? check} minute={m} seek={playback.seek} map={drawing}>{controls}</FireCycle></div>
+            : (view !== 'curves' || !r) && <>{controls}{drawing}</>}
           <ThermalInspector {...{ r, slab, reading, tracked, depth, temperatures, remove }}
             selected={selected?.id} minute={m} hi={data?.hi} lo={data?.lo} summary={view !== 'section' || !r}
             select={p => choose(p.bar, p.bar ? undefined : p.id)} add={onPin} />
-          {view !== 'section' && r && <TtChart r={r} minute={m} pins={pins} selected={selected?.id} seek={playback.seek} />}
+          {view !== 'section' && (!cycle || view === 'curves') && r && <TtChart r={r} minute={m} pins={pins} selected={selected?.id} seek={playback.seek} />}
         </section>}
   </>
 }

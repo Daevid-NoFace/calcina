@@ -280,7 +280,7 @@ export function ComparisonAnnex({ session, minute }: { session: Session; minute:
         const target = config.target!,
           total = config.values!.length,
           partial = samples.length < total
-        const observed = samples.flatMap((s) => (s.times?.first?.status === 'failed' ? [s.times.first.minute] : []))
+        const observed = samples.flatMap((s) => (s.times?.first && 'minute' in s.times.first ? [s.times.first.minute] : []))
         const failed = samples.filter((s) => s.error).length
         return (
           <div className="mechanics-case" key={k}>
@@ -314,7 +314,7 @@ export function ComparisonAnnex({ session, minute }: { session: Session; minute:
                   label: es ? 'Primer fallo' : 'First failure',
                   data: samples.map((s) => {
                     const f = s.times?.first
-                    return f?.status === 'failed' ? f.minute : f?.status === 'survived' ? f.through_min : null
+                    return f && 'minute' in f ? f.minute : f?.status === 'survived' ? f.through_min : null
                   }),
                 },
               ]}

@@ -65,7 +65,7 @@ export const LINKS: Record<TopicId, Links> = {
   report: { go: { area: 'report' }, see: ['save', 'link', 'minute'] },
   save: { see: ['link', 'report', 'errors'] },
   link: { see: ['save', 'report'] },
-  fireCurves: { go: { area: 'model', tab: 'section' }, see: ['fire', 'rating', 'limits'] },
+  fireCurves: { go: { area: 'model', tab: 'fire' }, see: ['fire', 'rating', 'limits'] },
   isotherm: { go: { area: 'resistance' }, see: ['zones', 'rating', 'failure'] },
   zones: { go: { area: 'resistance' }, see: ['isotherm', 'curves', 'limits'] },
   shear: { go: { area: 'resistance' }, see: ['failure', 'rating', 'reinforcement'] },
@@ -77,6 +77,6 @@ export const LINKS: Record<TopicId, Links> = {
 
 /** Topic for the screen the reader is looking at. Materials has no topic of its own. */
 export function topicFor(area: Area, tab: ModelTab): TopicId {
-  if (area === 'model') return tab === 'section' ? 'section' : tab === 'actions' ? 'actions' : 'reinforcement'
+  if (area === 'model') return tab === 'fire' ? 'fireCurves' : tab === 'section' ? 'section' : tab === 'actions' ? 'actions' : 'reinforcement'
   return { thermal: 'map', resistance: 'failure', comparison: 'compare', report: 'report' }[area] as TopicId
 }

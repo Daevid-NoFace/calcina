@@ -189,7 +189,7 @@ export function MechanicsAnnex({ annex, trace, rows, check, minute, r, bars, fmt
       <>
         {rows.map(({ method, direction, key, capacity, unit: momentUnit }) => {
           if (method === 'shear' || !direction) return null
-          const f = trace[method].find((f) => f.bending === direction)
+          const f = trace[method]?.find((f) => f.bending === direction)
           const data = f && equilibrium(f, bars.length)
           const get = (q: string) => f && step(f.steps, q)?.value
           const area = get('retained_concrete_area')

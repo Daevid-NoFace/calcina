@@ -1,10 +1,10 @@
 //! Project input and layout for steel and GFRP reinforcement.
 
-use crate::project::Shape;
+use crate::project::{Shape, object_only};
 use crate::section::{Edge, SLAB_STRIP, Section, Template};
 use crate::standards::ec2_2004::{Aggregate, SteelType};
 use crate::standards::frp::FrpModel;
-use serde::de::{IntoDeserializer, MapAccess, Visitor, value::MapAccessDeserializer};
+use serde::de::IntoDeserializer;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::fmt;
 
@@ -105,21 +105,7 @@ pub enum ReinforcementMaterial {
 // Serde also accepts enum values as positional arrays, e.g. ["steel"].
 // Require a JSON object and pass its entries through without losing duplicate keys.
 fn material_object<'de, D: Deserializer<'de>>(d: D) -> Result<ReinforcementMaterial, D::Error> {
-    struct Object;
-
-    impl<'de> Visitor<'de> for Object {
-        type Value = ReinforcementMaterial;
-
-        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            f.write_str("a material object with a type field")
-        }
-
-        fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
-            ReinforcementMaterial::deserialize(MapAccessDeserializer::new(map))
-        }
-    }
-
-    d.deserialize_map(Object)
+    object_only(d, "a material object with a type field")
 }
 
 // Only string names are valid in project files, including for unit variants.

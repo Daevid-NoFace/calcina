@@ -1,7 +1,19 @@
 import type { Reinforcement } from './reinforcement'
 
-export type FireCurve = 'iso834' | 'astm_e119'
-export const fireName: Record<FireCurve, string> = { iso834: 'ISO 834', astm_e119: 'ASTM E119' }
+export interface FireInput {
+  /** Opening factor [m^½]. */
+  o: number
+  /** Thermal inertia [J/(m²·s^½·K)]. */
+  b: number
+  /** Fire load density per enclosure area [MJ/m²]. */
+  q_td: number
+  growth: 'slow' | 'medium' | 'fast'
+}
+export type FireCurve = 'iso834' | 'astm_e119' | { parametric: FireInput }
+export function fireName(fire: FireCurve) {
+  if (typeof fire === 'object') return 'EN 1991-1-2 · A'
+  return fire === 'iso834' ? 'ISO 834' : 'ASTM E119'
+}
 
 export type Gfrp = {
   type: 'gfrp'
@@ -19,7 +31,7 @@ function withMaterial<T extends { material?: Material }>(element: T) {
 }
 
 /** Upgrade validated legacy layouts without changing the open project's rows. */
-export function projectV3<T extends { fire: FireCurve; reinforcement?: Reinforcement }>(project: T) {
+export function projectV4<T extends { fire: FireCurve; reinforcement?: Reinforcement }>(project: T) {
   const r = project.reinforcement
   const reinforcement: Reinforcement | undefined = r && {
     ...r,
@@ -27,7 +39,7 @@ export function projectV3<T extends { fire: FireCurve; reinforcement?: Reinforce
     ...(r.top && { top: r.top.map(withMaterial) }),
     ...(r.stirrups && { stirrups: withMaterial(r.stirrups) }),
   }
-  return { ...project, version: 3, reinforcement }
+  return { ...project, version: 4, reinforcement }
 }
 
 /** Cross-element copies exclude glass transition and bent-portion strength. */

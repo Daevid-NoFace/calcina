@@ -57,15 +57,19 @@ pub struct FailureTimes {
 
 impl FailureTimes {
     fn new(flexure: Option<FailureTime>, shear: Option<FailureTime>) -> Self {
-        use FailureTime::{Failed, Indeterminate, Survived};
-        let mut first = None;
+        use FailureTime::{FireNotCompleted, Indeterminate, Survived};
+        let mut first: Option<FailureTime> = None;
         let mut governing = None;
         let mut gap = None;
         for (check, time) in [(Governing::Flexure, flexure), (Governing::Shear, shear)] {
             match time {
-                Some(Failed { minute }) => match first {
-                    Some(Failed { minute: earlier }) if earlier < minute => {}
-                    Some(Failed { minute: earlier }) if earlier == minute => {
+                Some(
+                    FailureTime::Failed { minute }
+                    | FailureTime::FailedHeating { minute }
+                    | FailureTime::FailedCooling { minute },
+                ) => match first.and_then(FailureTime::failed_minute) {
+                    Some(earlier) if earlier < minute => {}
+                    Some(earlier) if earlier == minute => {
                         governing = Some(Governing::Both);
                     }
                     _ => {
@@ -76,13 +80,15 @@ impl FailureTimes {
                 Some(Indeterminate { first_unknown_min }) => {
                     gap = Some(gap.map_or(first_unknown_min, |k: usize| k.min(first_unknown_min)));
                 }
-                Some(Survived { .. }) if first.is_none() => first = time,
+                Some(Survived { .. } | FireNotCompleted { .. }) if first.is_none() => first = time,
                 _ => {}
             }
         }
         // A gap at k permits a crossing anywhere after minute k - 1.
         if let Some(k) = gap
-            && !matches!(first, Some(Failed { minute }) if minute <= k as f64 - 1.0)
+            && first
+                .and_then(FailureTime::failed_minute)
+                .is_none_or(|minute| minute > k as f64 - 1.0)
         {
             first = Some(Indeterminate {
                 first_unknown_min: k,
@@ -349,12 +355,11 @@ impl<'a, F: AsRef<[f64]>> Comparison<'a, F> {
                 }
             })
             .collect();
-        let failure_delta_min = match (a.times.first, b.times.first) {
-            (Some(FailureTime::Failed { minute: x }), Some(FailureTime::Failed { minute: y }))
-                if a.actions == b.actions =>
-            {
-                Some(y - x)
-            }
+        let failure_delta_min = match (
+            a.times.first.and_then(FailureTime::failed_minute),
+            b.times.first.and_then(FailureTime::failed_minute),
+        ) {
+            (Some(x), Some(y)) if a.actions == b.actions => Some(y - x),
             _ => None,
         };
         Ok(Pair {
@@ -672,6 +677,21 @@ mod tests {
             .unwrap();
         assert_eq!(unloaded.a.times, FailureTimes::new(None, None));
         assert!(unloaded.differences[1].sagging_nm.is_some());
+    }
+
+    #[test]
+    fn parametric_comparison_keeps_phase_and_incomplete_cycles() {
+        use FailureTime::{FailedCooling, FailedHeating, FireNotCompleted};
+        let incomplete = Some(FireNotCompleted { through_min: 60 });
+        let early = Some(FailedHeating { minute: 10.5 });
+        let late = Some(FailedCooling { minute: 30.5 });
+        assert_eq!(FailureTimes::new(incomplete, incomplete).first, incomplete);
+        assert_eq!(FailureTimes::new(incomplete, late).first, late);
+        assert_eq!(FailureTimes::new(late, early).first, early);
+        assert_eq!(
+            FailureTimes::new(late, late).governing,
+            Some(Governing::Both)
+        );
     }
 
     #[test]

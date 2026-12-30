@@ -78,7 +78,7 @@ it('checks v3 on the retained WASM mesh and preserves hybrid inputs in the edito
   const input = JSON.stringify(project)
   const opened = openProject(input, inspect)
   expect(opened.ok && isSavable(opened.state)).toBe(true)
-  expect(opened.ok && JSON.parse(prettyProject(opened.state))).toEqual(project)
+  expect(opened.ok && JSON.parse(prettyProject(opened.state))).toEqual({ ...project, version: 4 })
   const mesh = inspect(input, true)
   const sim = simulate(input)
   try {
@@ -141,10 +141,16 @@ describe('open filter', () => {
       sim.free()
     }
   })
+  it('round-trips the Annex A inputs in v4', () => {
+    const input = readFileSync(new URL('../../docs/examples/parametric-sx042a.json', import.meta.url), 'utf8')
+    const result = open(input)
+    if (!result.ok) throw new Error(result.code)
+    expect(JSON.parse(buildProject(result.state))).toEqual(JSON.parse(input))
+  })
   it('rejects schema errors', () => {
     const codes = [
       ['{', 'json'],
-      [{ ...ok, version: 4 }, 'unsupported_version'],
+      [{ ...ok, version: 5 }, 'unsupported_version'],
       [{ ...ok, exposure: ['fire'] }, 'exposure_count'],
       [{ ...ok, duration_min: 0 }, 'invalid_duration'],
       [{ ...ok, extra: 1 }, 'json'],

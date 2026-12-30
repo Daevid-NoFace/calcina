@@ -213,9 +213,16 @@ fn project_errors() {
     let err = failure(&["--project", bad.s()]);
     assert!(err.contains("invalid project file"), "{err}");
 
-    let future = write_project("err_future", r#"{"version":4}"#);
+    let parametric = write_project(
+        "parametric",
+        &include_str!("../../../docs/examples/parametric-sx042a.json").replace("180", "481"),
+    );
+    let err = failure(&["--project", parametric.s()]);
+    assert!(err.contains("at most 480"), "{err}");
+
+    let future = write_project("err_future", r#"{"version":5}"#);
     let err = failure(&["--project", future.s()]);
-    assert!(err.contains("unsupported project version 4"), "{err}");
+    assert!(err.contains("unsupported project version 5"), "{err}");
 
     let missing = tmp("missing.json");
     let err = failure(&["--project", missing.s()]);
@@ -360,8 +367,119 @@ fn upgrading_v2_steel_keeps_mechanical_csv_and_trace_identical() {
             std::fs::read(&trace.0).unwrap(),
         )
     };
-    let v3 = Project::from_json(REINFORCED).unwrap().to_json();
-    assert_eq!(run("steel_v2", REINFORCED), run("steel_v3", &v3));
+    let v4 = Project::from_json(REINFORCED).unwrap().to_json();
+    assert_eq!(run("steel_v2", REINFORCED), run("steel_v4", &v4));
+}
+
+fn minute_frames(project: &Project, mesh: &calcina_core::mesh::Mesh) -> Vec<Vec<f64>> {
+    let section = project.section().unwrap();
+    let per_minute = (60.0 / DT) as usize;
+    let mut frames = vec![vec![T_INITIAL; mesh.nodes.len()]];
+    solve(
+        mesh,
+        &DEFAULT_CONCRETE,
+        T_INITIAL,
+        &section.boundaries_for(project.fire.gas()),
+        DT,
+        project.duration_min as usize * per_minute,
+        |step, t| {
+            if step.is_multiple_of(per_minute) {
+                frames.push(t.to_vec());
+            }
+        },
+    )
+    .unwrap();
+    frames
+}
+
+#[test]
+fn parametric_trace_without_reinforcement_preserves_inputs() {
+    let json = include_str!("../../../docs/examples/parametric-sx042a.json");
+    let input = write_project("gas_only", json);
+    let trace = tmp("gas_only_trace");
+    failure(&["--project", input.s(), "--thermal-trace", input.s()]);
+    assert_eq!(std::fs::read_to_string(&input.0).unwrap(), json);
+    csv(
+        "gas_only",
+        &[
+            "--project",
+            input.s(),
+            "--thermal-trace",
+            trace.s(),
+            "--cell",
+            "30",
+            "--every",
+            "30",
+        ],
+    );
+    let gas = read_json(&trace);
+    assert_eq!(gas["gas_c"].as_array().unwrap().len(), 181);
+    assert_eq!(gas["exposed_h_w_m2_k"], 35.0);
+    let annex = &gas["annex_a"];
+    assert_eq!(annex["regime"], "ventilation_controlled");
+    assert!(annex["gamma_lim"].is_null());
+    assert!((annex["peak_min"].as_f64().unwrap() - 21.3047).abs() < 6e-5);
+    assert!((annex["peak_c"].as_f64().unwrap() - 1052.2573).abs() < 6e-5);
+}
+
+#[test]
+fn parametric_csv_results_and_cooling_trace_match_core() {
+    use calcina_core::mechanics::{ThermalHistory, check::Mechanics};
+    let json = include_str!("../../../docs/examples/parametric-beam.json");
+    let input = write_project("cooling", json);
+    let mech = tmp("cooling_check");
+    let results = tmp("cooling_results");
+    let trace = tmp("cooling_trace");
+    csv(
+        "cooling_csv",
+        &[
+            "--project",
+            input.s(),
+            "--check",
+            mech.s(),
+            "--results",
+            results.s(),
+            "--trace",
+            trace.s(),
+            "--trace-minute",
+            "75",
+            "--every",
+            "7",
+        ],
+    );
+    let project = Project::from_json(json).unwrap();
+    let mesh = project.section().unwrap().mesh(0.01);
+    let frames = minute_frames(&project, &mesh);
+    let method = Mechanics::new(&project, &mesh).unwrap();
+    let expected = method.check(&frames).unwrap();
+    let result = read_json(&results);
+    assert_eq!(result, serde_json::json!(expected));
+    assert_eq!(
+        result["isotherm500"]["demand"]["failure"]["status"],
+        "failed_cooling"
+    );
+    assert_eq!(result["zones_error"], "zones_standard_fire_only");
+    assert_eq!(result.get("zones"), Some(&serde_json::Value::Null));
+    let mut history = ThermalHistory::new(project.fire);
+    let output = std::fs::read_to_string(&mech.0).unwrap();
+    let mut lines = output.lines().skip(1);
+    for (m, frame) in frames.iter().enumerate() {
+        let field = history.advance(frame);
+        if m == 75 {
+            assert_eq!(
+                read_json(&trace),
+                serde_json::json!(method.trace(m, field).unwrap())
+            );
+        }
+        let row: Vec<_> = lines.next().unwrap().split(',').collect();
+        assert_eq!(row.len(), 8);
+        assert_eq!(&row[3..5], &["", ""]);
+        let sagging = expected.isotherm500.points[m].sagging.moment().unwrap() / 1000.;
+        assert!((row[1].parse::<f64>().unwrap() - sagging).abs() < 1e-10);
+        let shear = expected.shear.points[m].resistance_n.unwrap() / 1000.;
+        assert!((row[5].parse::<f64>().unwrap() - shear).abs() < 1e-10);
+    }
+    assert!(lines.next().is_none());
 }
 
 #[test]
@@ -398,22 +516,7 @@ fn separate_minute_csv_and_selected_trace_match_core() {
     let project = Project::from_json(REINFORCED).unwrap();
     let section = project.section().unwrap();
     let mesh = section.mesh(0.02);
-    let per_minute = (60.0 / DT) as usize;
-    let mut frames = vec![vec![T_INITIAL; mesh.nodes.len()]];
-    solve(
-        &mesh,
-        &DEFAULT_CONCRETE,
-        T_INITIAL,
-        &section.boundaries(),
-        DT,
-        project.duration_min as usize * per_minute,
-        |step, t| {
-            if step.is_multiple_of(per_minute) {
-                frames.push(t.to_vec());
-            }
-        },
-    )
-    .unwrap();
+    let frames = minute_frames(&project, &mesh);
     let method = Mechanics::new(&project, &mesh).unwrap();
     let expected = method.check(&frames).unwrap();
     assert_eq!(read_json(&results), serde_json::json!(expected));
@@ -427,7 +530,7 @@ fn separate_minute_csv_and_selected_trace_match_core() {
         let mut row = lines.next().unwrap().split(',');
         assert_eq!(row.next().unwrap().parse::<usize>().unwrap(), minute);
         let iso = &expected.isotherm500.points[minute];
-        let zones = &expected.zones.points[minute];
+        let zones = &expected.zones.as_ref().unwrap().points[minute];
         for value in [
             iso.sagging.moment(),
             iso.hogging.moment(),
@@ -630,8 +733,21 @@ fn bad_comparisons_and_end_fields_leave_existing_files_intact() {
     let thermal = write_project("safe_thermal", "thermal");
     let output = write_project("safe_results", "results");
     let mut b = serde_json::from_str::<serde_json::Value>(HYBRID).unwrap();
+    // Keep the geometry and duration identical so only the curve can
+    // invalidate reuse of A's thermal history.
+    let mut parametric = b.clone();
+    parametric["version"] = 4.into();
+    parametric["fire"] = json!({"parametric": {
+        "o": 0.1024, "b": 1234, "q_td": 181.8, "growth": "medium"
+    }});
     b["duration_min"] = 15.into();
     for (data, flag, dest, expected) in [
+        (
+            json!({"kind":"variants","project":parametric}),
+            "--compare",
+            "--comparison",
+            "thermal inputs differ",
+        ),
         (
             json!({"kind":"variants","project":b}),
             "--compare",

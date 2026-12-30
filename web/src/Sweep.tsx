@@ -81,7 +81,7 @@ export function Sweep({ capture,restored,source,base, compare, replace, active }
   const failures = samples.map((s) => s.times?.first)
   const invalid = samples.filter((s) => s.error).length
   const unknown = failures.filter((f) => f?.status === 'indeterminate').length
-  const observed = failures.flatMap((f) => (f?.status === 'failed' ? [f.minute] : []))
+  const observed = failures.flatMap((f) => (f && 'minute' in f ? [f.minute] : []))
   const names = {
     a_mm: t.a_mm,
     diameter_mm: t.diameter_mm,
@@ -207,7 +207,7 @@ export function Sweep({ capture,restored,source,base, compare, replace, active }
                   {
                     label: 't [min]',
                     values: failures.map((f) =>
-                      f?.status === 'failed' ? f.minute : f?.status === 'survived' ? f.through_min : null,
+                      f && 'minute' in f ? f.minute : f?.status === 'survived' ? f.through_min : null,
                     ),
                   },
                 ]}
@@ -218,7 +218,7 @@ export function Sweep({ capture,restored,source,base, compare, replace, active }
                     return [
                       value,
                       error ? 'invalid' : (f?.status ?? 'no_demand'),
-                      f?.status === 'failed' ? f.minute : null,
+                      f && 'minute' in f ? f.minute : null,
                       f?.status === 'survived' ? f.through_min : null,
                       times?.governing,
                       error,

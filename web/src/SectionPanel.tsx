@@ -1,3 +1,5 @@
+import { useCanvasNavigation, type View } from './CanvasNavigation'
+import { FireEditor, type CycleProps } from './FireWorkspace'
 import { fireName } from './projectV3'
 import { barLabel, rowsOf, type Bar } from './reinforcement'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -8,7 +10,7 @@ import {
 import { useLang, useT } from './i18n'
 import { Icon } from './Icon'
 import { Inspector, Segmented, SidebarSlot, ToolbarSlot, useWorkspace, type ModelTab } from './Workspace'
-import { ActionSummary, ThermalButton } from './modeling'
+import { ActionSummary, ModelTray, ThermalButton } from './modeling'
 import { useModelText } from './modelText'
 import type { ModelDraft } from './modelDraft'
 
@@ -26,7 +28,7 @@ function Sample({ kind }: { kind: Exposure }) {
 }
 
 /** Scale and screen mapping of an outline [mm] inside the drawing frame. */
-function fit(o: number[], width: number, height: number, compact: boolean, complex: boolean) {
+function fit(o: number[], width: number, height: number, compact: boolean, complex: boolean, view: View) {
   let W = 0, H = 0
   for (let i = 0; i < o.length; i += 2) {
     W = Math.max(W, o[i])
@@ -35,11 +37,15 @@ function fit(o: number[], width: number, height: number, compact: boolean, compl
   const top = compact ? 60 : complex ? 60 : 80
   const bottom = compact && !complex ? 36 : 57
   const margin = compact ? 96 : 139
-  const scale = Math.min(Math.max(60, width - margin * 2) / W, (height - top - bottom) / H)
-  const ox = (width - W * scale) / 2
-  const oy = top + (height - top - bottom - H * scale) / 2
+  // Reserve room for the tool strip when the width limits the fit.
+  const strip = compact ? 54 : 62
+  const scale = Math.min(Math.max(60, width - margin * 2 - strip) / W, (height - top - bottom) / H)
+  const left = Math.max(margin + strip, (width - W * scale) / 2)
+  const ox = width / 2 + view.x + (left - width / 2) * view.zoom
+  const oy = height / 2 + view.y + (top - bottom - H * scale) * view.zoom / 2
   const r1 = (v: number) => Math.round(v * 10) / 10
-  return { height, width, scale, W, H, X: (x: number) => r1(ox + x * scale), Y: (y: number) => r1(oy + (H - y) * scale) }
+  const pixels = scale * view.zoom
+  return { height, width, scale: pixels, W, H, X: (x: number) => r1(ox + x * pixels), Y: (y: number) => r1(oy + (H - y) * pixels) }
 }
 
 type Scene = NonNullable<ReturnType<typeof fit>>
@@ -75,7 +81,8 @@ const dimCenter = (l: DimLine, s: Scene): [number, number] =>
   l.orient === 'h' ? [(s.X(l.from) + s.X(l.to)) / 2, s.Y(l.at) + l.offset] : [s.X(l.at) + l.offset, (s.Y(l.from) + s.Y(l.to)) / 2]
 
 
-export function SectionPanel({ drawing, openElement, bars, selected, select, state, setState, insp, wasmFailed, last, meshOn, setMeshOn, draft }: {
+export function SectionPanel({ cycle, drawing, openElement, bars, selected, select, state, setState, insp, wasmFailed, last, meshOn, setMeshOn, draft }: {
+  cycle: CycleProps
   drawing?: React.RefObject<SVGSVGElement | null>
   openElement?: (id: string) => void
   bars: Bar[]
@@ -113,6 +120,8 @@ export function SectionPanel({ drawing, openElement, bars, selected, select, sta
   const exposure = state.exposure ?? defaults
   const outline = useMemo(() => (geom ? drawOutline(template, geom.outline) : []), [geom, template])
   const frame = useRef<HTMLDivElement>(null)
+  const visible = area === 'model' && modelTab !== 'fire'
+  const { view, events, tools } = useCanvasNavigation(frame, visible, template)
   const [size, setSize] = useState({ width: 0, height: 0 })
   useEffect(() => {
     if (!frame.current) return
@@ -122,9 +131,9 @@ export function SectionPanel({ drawing, openElement, bars, selected, select, sta
     })
     observer.observe(frame.current)
     return () => observer.disconnect()
-  }, [area])
-  const scene = useMemo(() => outline.length && size.width ? fit(outline, size.width, size.height, compact, complex) : null,
-    [outline, size, compact, complex])
+  }, [visible])
+  const scene = useMemo(() => outline.length && size.width ? fit(outline, size.width, size.height, compact, complex, view) : null,
+    [outline, size, compact, complex, view])
   const lines = useMemo(() => scene ? dimLines(template, outline).map(l => {
     if (l.key === 'b') return { ...l, at: scene.H, offset: compact ? -30 : -40 }
     if (!l.offset) return l
@@ -173,7 +182,7 @@ export function SectionPanel({ drawing, openElement, bars, selected, select, sta
     expand(false)
     if (next === 'reinforcement') showReinforced(true)
     if (next === 'section') showDimensions(true)
-    setInspectorOpen(!compact || next !== 'reinforcement')
+    setInspectorOpen(next !== 'fire' && (!compact || next !== 'reinforcement'))
   }
   const layers = [
     { label: b.cotas, on: dimensions, toggle: showDimensions },
@@ -205,7 +214,7 @@ export function SectionPanel({ drawing, openElement, bars, selected, select, sta
       {!drawing && (complex && !duration ? caption.replace(/ [bh]_\w+$/, '') : caption)}
       <span className={'model-number' + (focus === key ? ' is-linked' : '')}>
         <input aria-label={caption + ' [' + unit + ']'} type="number" inputMode={duration ? 'numeric' : 'decimal'}
-          step={duration ? 15 : 'any'} min={duration ? 15 : undefined} max={duration ? 240 : undefined}
+          step={duration ? 1 : 'any'} min={duration ? 15 : undefined} max={duration ? typeof state.fire === 'object' ? 480 : 240 : undefined}
           value={duration ? state.duration : state.dims[key] ?? ''}
           onChange={event => setState(duration ? setDuration(state, event.target.value) : setDim(state, key, event.target.value))}
           aria-invalid={bad(key)} aria-describedby={bad(key) ? 'builder-banner' : undefined}
@@ -228,12 +237,14 @@ export function SectionPanel({ drawing, openElement, bars, selected, select, sta
     if (!compact) setInspectorOpen(true)
   }
 
-  return <>
-    <ToolbarSlot>
-      <Segmented<ModelTab> label={t.editor.model} value={modelTab} onChange={changeTab}
-        options={(['section', 'reinforcement', 'materials', 'actions'] as const).map(value =>
-          ({ value, label: value === 'section' ? t.section : t.editor[value] }))} />
+  const toolbar = <ToolbarSlot>
+      <Segmented<ModelTab> sliding label={t.editor.model} value={modelTab} onChange={changeTab}
+        options={(['section', 'reinforcement', 'materials', 'actions', 'fire'] as const).map(value =>
+          ({ value, label: value === 'fire' ? (lang === 'es' ? 'Incendio' : 'Fire') : value === 'section' ? t.section : t.editor[value] }))} />
     </ToolbarSlot>
+  if (modelTab === 'fire') return <>{toolbar}<FireEditor {...cycle} state={state} edit={setState} error={banner} /></>
+  return <>
+    {toolbar}
     <SidebarSlot>
       <div className="model-side">
         <h3>{t.shell.layers}</h3>
@@ -251,7 +262,7 @@ export function SectionPanel({ drawing, openElement, bars, selected, select, sta
         <ActionSummary actions={state.mechanical?.actions} slab={slab} sidebar />
         <section>
           <h3>{t.hypTitle}</h3><p>{t.spallingShort}</p>
-          <details><summary className="model-link">{t.shell.details}</summary><p>{t.hyp.replace('{fire}', fireName[state.fire])}</p>
+          <details><summary className="model-link">{t.shell.details}</summary><p>{t.hyp.replace('{fire}', fireName(state.fire)).replace('{h}', String(cycle.r?.metadata.exposed_h_w_m2_k ?? '—'))}</p>
             <strong>{t.spallingTitle}</strong><p>{t.spallingLong}</p>
           </details>
         </section>
@@ -271,11 +282,7 @@ export function SectionPanel({ drawing, openElement, bars, selected, select, sta
         <div className="model-columns">
           {DIM_KEYS[template].map(key => <div key={key}>{field(key)}</div>)}
         </div>
-        <label className="model-label">{t.fireCurve}
-          <select value={state.fire} onChange={event => setState({ ...state, fire: event.target.value as keyof typeof fireName })}>
-            {Object.entries(fireName).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-          </select>
-        </label>
+        <button className="model-link" onClick={() => changeTab('fire')}>{t.fireCurve} · {fireName(state.fire)} ↗</button>
         {field('duration')}
         {banner && <p className="model-error">{banner}</p>}
         <hr />
@@ -301,7 +308,7 @@ export function SectionPanel({ drawing, openElement, bars, selected, select, sta
       </div>
     </Inspector>}
 
-    <div className={'model-canvas drawing-surface' + (expanded ? ' is-large' : '')} ref={frame}>
+    <div className={'model-canvas drawing-surface' + (expanded ? ' is-large' : '')} ref={frame} {...events}>
       {scene && geom ? <>
         <svg ref={drawing} role="group" aria-label={b.drawing} width={scene.width} height={scene.height}>
           <g opacity={faded ? .35 : 1}>
@@ -399,6 +406,7 @@ export function SectionPanel({ drawing, openElement, bars, selected, select, sta
           </label>
         </div>}
       </> : <div role={wasmFailed ? 'alert' : 'status'} className="model-loading">{wasmFailed ? b.loadError : b.loading}</div>}
+      {scene && tools}
       {!compact && <div className="model-caption">
         <h2>{text.shape[template]}</h2>
         {scene && !faded && <p>{!slab && scene.W + ' × '}{scene.H} mm</p>}
@@ -413,15 +421,16 @@ export function SectionPanel({ drawing, openElement, bars, selected, select, sta
       </div>}
       <button className="icon-button model-expand" aria-label={expanded ? text.compact : t.shell.expand}
         title={expanded ? text.compact : t.shell.expand} aria-pressed={expanded} onClick={() => expand(!expanded)}>
-        <Icon name={expanded ? 'close' : 'expand'} />
+        <Icon name="expand" />
+        <Icon name="close" />
       </button>
     </div>
     {banner && <div role="alert" id="builder-banner" className="model-banner model-error">{banner}</div>}
     {state.notice && <div role="status" className="model-banner">{b.notice}</div>}
     {slab && <p className="model-banner">{bars.length ? t.editor.slab : b.slabNote}</p>}
-    {section && complex && !compact && !expanded && <section className="model-bottom model-boundaries">
+    {section && complex && !compact && <ModelTray className="model-boundaries">
       <div className="model-line"><h2>{text.edges}</h2>{!active && <p>{text.emptyShort}</p>}</div>
       {edges}
-    </section>}
+    </ModelTray>}
   </>
 }
