@@ -208,7 +208,28 @@ pub enum Fire {
     Parametric(ParametricFire),
 }
 
+/// Maximum parametric duration accepted by the CLI and WASM [min].
+pub const MAX_PARAMETRIC_MINUTES: u32 = 480;
+
 impl Fire {
+    /// Gas curve at each minute [°C], exposed convection [W/(m²·K)] and
+    /// the analytical Annex A trace when applicable.
+    pub fn thermal_trace(self, minutes: u32) -> serde_json::Value {
+        let gas = self.gas();
+        let mut trace = serde_json::json!({
+            "fire": self,
+            "gas_c": (0..=minutes).map(|m| gas.temperature(f64::from(m) * 60.0)).collect::<Vec<_>>(),
+            "exposed_h_w_m2_k": crate::section::h_exposed(gas),
+        });
+        if let Self::Parametric(fire) = self {
+            let ParametricInput { o, b, q_td, growth } = fire.input();
+            let (_, annex) =
+                Parametric::derive(o, b, q_td, growth).expect("validated parametric inputs");
+            trace["annex_a"] = serde_json::json!(annex);
+        }
+        trace
+    }
+
     /// Gas curve to pass to [`Section::boundaries_for`] for the exposed edges.
     pub fn gas(self) -> Gas {
         match self {

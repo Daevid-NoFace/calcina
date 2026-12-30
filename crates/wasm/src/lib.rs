@@ -6,15 +6,16 @@
 
 use calcina_core::contour::isotherm;
 use calcina_core::mechanics::{
+    ThermalHistory,
     check::Analysis,
     comparison::{Comparison, ComparisonRequest},
 };
 use calcina_core::mesh::Mesh;
-use calcina_core::project::{Fire, Project, ProjectError};
+use calcina_core::project::{Fire, MAX_PARAMETRIC_MINUTES, Project, ProjectError};
 use calcina_core::reinforcement::InputErrorKind;
 use calcina_core::section::{
-    DEFAULT_CONCRETE, DT, EMISSIVITY, Exposure, H_EXPOSED, H_UNEXPOSED, Section, SectionError,
-    T_AMBIENT, T_INITIAL,
+    DEFAULT_CONCRETE, DT, EMISSIVITY, Exposure, H_UNEXPOSED, Section, SectionError, T_AMBIENT,
+    T_INITIAL,
 };
 use calcina_core::thermal2d::solve;
 use serde_json::{Value, json};
@@ -28,7 +29,7 @@ const ISO_LEVEL: f64 = 500.0;
 /// case allowed before M2.8 (about 51 s for 240 min, native release, measured 2026-12-10
 /// with the ignored `worst_case_timing` test).
 const MAX_NODES: usize = 40_401;
-/// Allowed fire duration [min].
+/// Nominal fire duration [min].
 const DURATION_RANGE: std::ops::RangeInclusive<u32> = 15..=240;
 
 /// A validation failure: a stable code and params for the UI, plus the English text.
@@ -100,26 +101,22 @@ fn project_fail(e: ProjectError) -> Fail {
 }
 
 /// Section and duration checks shared by [`run`] and [`inspect`]: the section (geometry,
-/// exposure list), then the duration range. Meshing and [`check_nodes`] come next.
+/// exposure list), then the duration range. Then [`mesh_checked`] enforces the storage budget.
 fn check(project: &Project) -> Result<Section, Fail> {
-    // The editor and mechanical checks still require nominal fires.
-    if matches!(project.fire, Fire::Parametric(_)) {
-        return Err(fail(
-            "unsupported_fire",
-            json!({}),
-            "parametric fire is not yet supported by WASM",
-        ));
-    }
+    let range = match project.fire {
+        Fire::Parametric(_) => *DURATION_RANGE.start()..=MAX_PARAMETRIC_MINUTES,
+        _ => DURATION_RANGE,
+    };
     let section = project.section().map_err(project_fail)?;
     let got = project.duration_min;
-    if !DURATION_RANGE.contains(&got) {
+    if !range.contains(&got) {
         return Err(fail(
             "duration_range",
-            json!({ "min": DURATION_RANGE.start(), "max": DURATION_RANGE.end(), "got": got }),
+            json!({ "min": range.start(), "max": range.end(), "got": got }),
             format!(
                 "duration must be between {} and {} min, got {got}",
-                DURATION_RANGE.start(),
-                DURATION_RANGE.end()
+                range.start(),
+                range.end()
             ),
         ));
     }
@@ -134,33 +131,31 @@ fn bbox(section: &Section) -> (f64, f64) {
 }
 
 /// Meshes the section, refusing absurd sizes before allocating anything.
-fn mesh_checked(section: &Section) -> Result<Mesh, Fail> {
+fn mesh_checked(section: &Section, minutes: u32) -> Result<Mesh, Fail> {
+    // Preserve the original storage budget, including the initial frame.
+    let values = MAX_NODES * (*DURATION_RANGE.end() as usize + 1);
+    let max = MAX_NODES.min(values / (minutes as usize + 1));
     // ponytail: cheap pre-check, not an upper bound (N_MIN adds lines in thin intervals).
     // The 4x margin covers those extra lines for the templates; a mesh that passes is
     // always judged by its true node count. The reported count is the estimate.
     let (w, h) = bbox(section);
     let est = (w / CELL + 1.0) * (h / CELL + 1.0);
     if est > 4.0 * MAX_NODES as f64 {
-        return Err(too_many(est as u64)); // saturating cast
+        return Err(too_many(est as u64, max)); // saturating cast
     }
-    Ok(section.mesh(CELL))
+    let mesh = section.mesh(CELL);
+    if mesh.nodes.len() > max {
+        return Err(too_many(mesh.nodes.len() as u64, max));
+    }
+    Ok(mesh)
 }
 
-fn too_many(nodes: u64) -> Fail {
+fn too_many(nodes: u64, max: usize) -> Fail {
     fail(
         "too_many_nodes",
-        json!({ "nodes": nodes, "max": MAX_NODES }),
-        format!("section needs {nodes} nodes, the limit is {MAX_NODES}"),
+        json!({ "nodes": nodes, "max": max }),
+        format!("section needs {nodes} nodes, the limit is {max}"),
     )
-}
-
-fn check_nodes(mesh: &Mesh) -> Result<(), Fail> {
-    let n = mesh.nodes.len();
-    if n > MAX_NODES {
-        Err(too_many(n as u64))
-    } else {
-        Ok(())
-    }
 }
 
 /// Exposure code: 0 = fire, 1 = ambient, 2 = adiabatic.
@@ -201,7 +196,7 @@ impl Inspection {
         self.ok
     }
 
-    /// Stable snake_case failure code; empty when `ok`. Codes: `json`, `unsupported_version`, `unsupported_fire`,
+    /// Stable snake_case failure code; empty when `ok`. Codes: `json`, `unsupported_version`,
     /// `exposure_count`, `invalid_duration`, `non_finite`, `too_few_edges`, `not_orthogonal`,
     /// `self_intersecting`, `no_fire_edge`, `invalid_dimension`, `web_wider_than_flange`,
     /// `flanges_too_tall`, `detail_too_small`, `duration_range`, `too_many_nodes`, `mechanical_value`,
@@ -276,7 +271,7 @@ pub fn inspect_project(project_json: &str, with_mesh: bool) -> Inspection {
         Ok(s) => s,
         Err(f) => return failed(out, f),
     };
-    let mesh = match mesh_checked(&section) {
+    let mesh = match mesh_checked(&section, project.duration_min) {
         Ok(m) => m,
         Err(f) => {
             if f.code == "too_many_nodes" {
@@ -286,9 +281,6 @@ pub fn inspect_project(project_json: &str, with_mesh: bool) -> Inspection {
         }
     };
     out.nodes_count = count(mesh.nodes.len() as u64);
-    if let Err(f) = check_nodes(&mesh) {
-        return failed(out, f);
-    }
     if project.reinforcement.is_some() {
         let bars = match project.longitudinal_bars() {
             Ok(bars) => bars,
@@ -381,7 +373,15 @@ impl Simulation {
         let frame = &self.frames[minute * n..(minute + 1) * n];
         let project = self.cached_project(input)?;
         let method = Analysis::new(&project, &self.mesh, None)?;
-        let result = method.trace(minute, frame).map_err(|e| e.to_string())?;
+        let mut history = ThermalHistory::new(self.fire);
+        if matches!(self.fire, Fire::Parametric(_)) {
+            for earlier in self.frames[..minute * n].chunks_exact(n) {
+                history.advance(earlier);
+            }
+        }
+        let result = method
+            .trace(minute, history.advance(frame))
+            .map_err(|e| e.to_string())?;
         serde_json::to_string(&result).map_err(|e| e.to_string())
     }
 }
@@ -433,14 +433,9 @@ impl Simulation {
             }
             range
         };
-        json!({
-            "fire": self.fire,
-            "gas_c": (0..=self.minutes)
-                .map(|minute| self.fire.gas().temperature(minute as f64 * 60.0))
-                .collect::<Vec<_>>(),
+        let mut metadata = json!({
             "initial_c": T_INITIAL,
             "ambient_c": T_AMBIENT,
-            "exposed_h_w_m2_k": H_EXPOSED,
             "unexposed_h_w_m2_k": H_UNEXPOSED,
             "emissivity": EMISSIVITY,
             "moisture_percent": DEFAULT_CONCRETE.moisture,
@@ -452,8 +447,11 @@ impl Simulation {
             "cell_y_range_m": spans(1),
             "node_count": self.mesh.nodes.len(),
             "triangle_count": self.mesh.triangles.len(),
-        })
-        .to_string()
+        });
+        if let Value::Object(trace) = self.fire.thermal_trace(self.minutes as u32) {
+            metadata.as_object_mut().unwrap().extend(trace);
+        }
+        metadata.to_string()
     }
 
     /// Node coordinates [m], flat `x0, y0, x1, y1, …` (node `k` is `nodes[2k..2k+2]`).
@@ -544,12 +542,12 @@ fn min_y_on_axis(segs: &[[[f64; 2]; 2]], xm: f64) -> Option<f64> {
 
 /// Runs the simulation of a project JSON (plain Rust; [`simulate`] wraps it for JS).
 ///
-/// The web editor accepts v1 and v2 projects, meshed with cells of ≈10 mm
+/// The solver accepts v1 through v4 projects, meshed with cells of ≈10 mm
 /// ([`CELL`]); EN 1992-1-2 concrete (u = 1.5 %, 2300 kg/m³ at 20 °C, lower-limit
-/// conductivity), initial 20 °C. Fire edges: ISO 834 or ASTM E119 with h = 25 W/(m²·K) and ε = 0.7;
+/// conductivity), initial 20 °C. Fire edges: h = 25 for nominal fires or 35 W/(m²·K) for parametric fires, ε = 0.7;
 /// ambient edges: 20 °C with h = 4 W/(m²·K) and ε = 0.7 (convection plus radiation,
-/// Picard iteration). Time step 30 s, `duration_min` in 15..=240; one frame per minute
-/// plus the initial one. The mesh must have at most [`MAX_NODES`] nodes.
+/// Picard iteration). Time step 30 s, `duration_min` in 15..=240 (480 for parametric fires); one frame per minute
+/// plus the initial one. The mesh must have at most [`MAX_NODES`] nodes and fit 241 × [`MAX_NODES`] stored values.
 ///
 /// `d500[m]` [mm] is the depth of the 500 °C isotherm on the axis x = bbox_width / 2
 /// (for a T or I section, the web centre line), measured from y = 0 (minimum y over
@@ -559,8 +557,7 @@ pub fn run(project_json: &str) -> Result<Simulation, String> {
     let project = Project::from_json(project_json).map_err(|e| project_fail(e).msg)?;
     let section = check(&project).map_err(|f| f.msg)?;
     let duration_min = project.duration_min;
-    let mesh = mesh_checked(&section).map_err(|f| f.msg)?;
-    check_nodes(&mesh).map_err(|f| f.msg)?;
+    let mesh = mesh_checked(&section, project.duration_min).map_err(|f| f.msg)?;
     let edges = section.edges();
     let (w, _) = bbox(&section);
     let bcs = section.boundaries_for(project.fire.gas());
@@ -649,12 +646,58 @@ mod tests {
     }
 
     #[test]
-    fn parametric_projects_cannot_enter_nominal_fire_checks() {
-        let input = include_str!("../../../docs/examples/parametric-sx042a.json");
-        let inspection = inspect_project(input, false);
-        assert!(!inspection.ok);
-        assert_eq!(inspection.error_code, "unsupported_fire");
-        assert!(run(input).is_err_and(|e| e.contains("parametric fire is not yet supported")));
+    fn parametric_duration_and_frame_budget_apply_before_solving() {
+        let mut p: Value = serde_json::from_str(include_str!(
+            "../../../docs/examples/parametric-sx042a.json"
+        ))
+        .unwrap();
+        p["duration_min"] = json!(481);
+        let inspect = |p: &Value| inspect_project(&p.to_string(), false);
+        assert_eq!(inspect(&p).error_code, "duration_range");
+        assert!(run(&p.to_string()).is_err_and(|e| e.contains("480")));
+        p["duration_min"] = json!(480);
+        assert!(inspect(&p).ok);
+        p["section"] = json!({"rect":{"b":1500,"h":1500}});
+        let denied = inspect(&p);
+        assert_eq!(denied.error_code, "too_many_nodes");
+        let params: Value = serde_json::from_str(&denied.error_params).unwrap();
+        assert_eq!(params["max"], 40401 * 241 / 481);
+        assert!(run(&p.to_string()).is_err_and(|e| e.contains("nodes")));
+        p["duration_min"] = json!(240);
+        assert!(inspect(&p).ok);
+    }
+
+    #[test]
+    fn cooling_traces_use_only_the_history_up_to_the_requested_minute() {
+        use calcina_core::mechanics::check::Mechanics;
+        let input = include_str!("../../../docs/examples/parametric-beam.json");
+        let p = Project::from_json(input).unwrap();
+        let sim = run(input).unwrap();
+        let metadata: Value = serde_json::from_str(&sim.thermal_metadata()).unwrap();
+        for (key, value) in p.fire.thermal_trace(p.duration_min).as_object().unwrap() {
+            assert_eq!(&metadata[key], value);
+        }
+        assert_eq!(metadata["exposed_h_w_m2_k"], 35.);
+        let method = Mechanics::new(&p, &sim.mesh).unwrap();
+        let frames = sim.minute_frames();
+        let expected = method.check(&frames).unwrap();
+        let results: Value = serde_json::from_str(&sim.check_json(input, None).unwrap()).unwrap();
+        assert_eq!(results, json!(expected));
+        let mut history = ThermalHistory::new(p.fire);
+        let mut traces = Vec::new();
+        for (minute, frame) in frames.iter().enumerate() {
+            let field = history.advance(frame);
+            if [0, 10, 20, 75, 240].contains(&minute) {
+                traces.push((minute, json!(method.trace(minute, field).unwrap())));
+            }
+        }
+        for (minute, expected) in traces.into_iter().rev() {
+            let actual: Value =
+                serde_json::from_str(&sim.trace_json(input, minute as f64).unwrap()).unwrap();
+            assert_eq!(actual, expected);
+            assert_eq!(actual.get("zones"), Some(&Value::Null));
+            assert_eq!(actual["zones_error"], "zones_standard_fire_only");
+        }
     }
 
     #[test]

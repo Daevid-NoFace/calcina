@@ -3,7 +3,7 @@
 Status of the project. Agents: read this file before starting, and update it
 when a step finishes. Mark steps `[x]` and keep **Current step** accurate.
 
-**Current step:** M5.7, CLI and WASM (`PYRO-58`). Latest milestone release: M4 as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0).
+**Current step:** M5.8, validation (`PYRO-59`). Latest milestone release: M4 as [v0.4.0](https://github.com/Daevid-NoFace/calcina/releases/tag/v0.4.0).
 
 ## M0: Toolchain and 1D solver (done)
 
@@ -690,7 +690,7 @@ decay phase included (EN 1992-1-2 §2.1.3). Tasks are `PYRO-52` to `PYRO-63`
    differences fell by factors of 2.02 and 2.11 under time refinement.
 4. [x] **[Project v4](reference.md#project-files)** (`PYRO-55`). The core
    upgrades v1–v3 and validates the [parametric inputs](examples/parametric-sx042a.json)
-   in v4. CLI and WASM remain limited to nominal fires until M5.7.
+   in v4.
 5. [x] **[Mechanics with T and T_max](validation/parametric_fire/README.md#strength-on-cooling)**
    (`PYRO-56`). Flexure, shear and GFRP checked against hand calculations on
    imposed fields. A solved SX042a beam loses concrete for good, and only
@@ -702,10 +702,10 @@ decay phase included (EN 1992-1-2 §2.1.3). Tasks are `PYRO-52` to `PYRO-63`
    after the gas returns to 20 °C and all nodes fall below 25 °C. Otherwise
    the fire is incomplete. Table B.1(b) rounds loads up. No R class or
    numerical threshold. All four outcomes checked on a solved beam.
-7. [ ] **CLI and WASM** (`PYRO-58`). Optional zones (`Mechanics::new` still
-   builds them), `ThermalHistory` for every point and trace, curve trace and
-   duration limit. `thermal_metadata` must report `h_exposed(fire)`, not the constant 25.
-   Check: both interfaces match the core.
+7. [x] **[CLI and WASM](reference.md#thermal-trace)** (`PYRO-58`). Shared
+   Annex A trace, exposure coefficient and minute histories. Parametric
+   steel checks omit zone values and explain why. Up to 480 min within
+   the WASM frame budget. CLI and WASM checked against the core and each other.
 8. [ ] **Validation** (`PYRO-59`). Dimia et al. column with cooling, then the
    ACI slabs if their inputs can be confirmed.
 9. [ ] **Mockups** (`PYRO-60`). Fire inputs with a curve preview, damaged

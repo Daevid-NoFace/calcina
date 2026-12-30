@@ -17,7 +17,10 @@ pub struct Check {
     /// Annex B.1 bending resistances [N·m].
     pub isotherm500: ResistanceSeries,
     /// Annex B.2 bending resistances [N·m].
-    pub zones: ResistanceSeries,
+    pub zones: Option<ResistanceSeries>,
+    /// Reason for an unavailable Annex B.2 result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zones_error: Option<&'static str>,
     /// Annex D shear resistances [N] and leg temperatures [°C].
     pub shear: ShearSeries,
     /// Current longitudinal temperatures [°C], indexed by minute then project bar order.
@@ -32,7 +35,10 @@ pub struct Trace {
     /// Annex B.1, sagging then hogging.
     pub isotherm500: [BendingTrace; 2],
     /// Annex B.2, sagging then hogging.
-    pub zones: [BendingTrace; 2],
+    pub zones: Option<[BendingTrace; 2]>,
+    /// Reason for an unavailable Annex B.2 result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zones_error: Option<&'static str>,
     /// Annex D, including each direction required by the moment.
     pub shear: ShearTrace,
 }
@@ -40,7 +46,7 @@ pub struct Trace {
 /// Prepared EC2 steel checks. Use [`Analysis`] for automatic method selection.
 pub struct Mechanics<'mesh> {
     isotherm: Isotherm500<'mesh>,
-    zones: ZoneMethod<'mesh>,
+    zones: Option<ZoneMethod<'mesh>>,
     shear: Shear<'mesh>,
     bars: BarSamples<'mesh>,
 }
@@ -84,10 +90,18 @@ impl<'mesh> Mechanics<'mesh> {
     pub fn new(project: &Project, mesh: &'mesh Mesh) -> Result<Self, InputError> {
         Ok(Self {
             isotherm: Isotherm500::new(project, mesh)?,
-            zones: ZoneMethod::new(project, mesh)?,
+            zones: match ZoneMethod::new(project, mesh) {
+                Ok(zones) => Some(zones),
+                Err(InputError::ZonesStandardFireOnly) => None,
+                Err(error) => return Err(error),
+            },
             shear: Shear::new(project, mesh)?,
             bars: BarSamples::new(project, mesh)?,
         })
+    }
+
+    fn zones_error(&self) -> Option<&'static str> {
+        self.zones.is_none().then_some("zones_standard_fire_only")
     }
 
     /// Evaluate a single frame [°C] for streaming output without storing past frames.
@@ -95,11 +109,14 @@ impl<'mesh> Mechanics<'mesh> {
         &self,
         minute: usize,
         t: impl Into<Field<'a>>,
-    ) -> Result<(ResistancePoint, ResistancePoint, ShearPoint), InputError> {
+    ) -> Result<(ResistancePoint, Option<ResistancePoint>, ShearPoint), InputError> {
         let t = t.into();
         Ok((
             self.isotherm.point(minute, t)?,
-            self.zones.point(minute, t)?,
+            self.zones
+                .as_ref()
+                .map(|z| z.point(minute, t))
+                .transpose()?,
             self.shear.point(minute, t)?,
         ))
     }
@@ -108,7 +125,8 @@ impl<'mesh> Mechanics<'mesh> {
     pub fn check(&self, frames: &[impl AsRef<[f64]>]) -> Result<Check, InputError> {
         Ok(Check {
             isotherm500: self.isotherm.series(frames)?,
-            zones: self.zones.series(frames)?,
+            zones: self.zones.as_ref().map(|z| z.series(frames)).transpose()?,
+            zones_error: self.zones_error(),
             shear: self.shear.series(frames)?,
             bar_temperatures_c: self.bars.temperatures(frames),
         })
@@ -124,10 +142,11 @@ impl<'mesh> Mechanics<'mesh> {
                 self.isotherm.trace(minute, t, Sagging)?,
                 self.isotherm.trace(minute, t, Hogging)?,
             ],
-            zones: [
-                self.zones.trace(minute, t, Sagging)?,
-                self.zones.trace(minute, t, Hogging)?,
-            ],
+            zones: match &self.zones {
+                Some(z) => Some([z.trace(minute, t, Sagging)?, z.trace(minute, t, Hogging)?]),
+                None => None,
+            },
+            zones_error: self.zones_error(),
             shear: self.shear.trace(minute, t)?,
         })
     }
@@ -228,7 +247,7 @@ impl<'mesh> Analysis<'mesh> {
                 let (flexure, zones, shear) = method.point(minute, t)?;
                 Ok(Minute {
                     flexure,
-                    zones: Some(zones),
+                    zones,
                     shear: Some(shear),
                 })
             }

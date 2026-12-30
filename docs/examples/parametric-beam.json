@@ -1,0 +1,14 @@
+{
+  "version": 4,
+  "section": { "rect": { "b": 100, "h": 120 } },
+  "fire": {
+    "parametric": { "o": 0.15, "b": 1500, "q_td": 100, "growth": "medium" }
+  },
+  "duration_min": 240,
+  "reinforcement": {
+    "bottom": [
+      { "n": 2, "diameter_mm": 12, "a_mm": 25, "material": { "type": "steel" } }
+    ]
+  },
+  "actions": { "m_ed_fi_knm": 7.6, "v_ed_fi_kn": 1 }
+}

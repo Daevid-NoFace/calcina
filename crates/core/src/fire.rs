@@ -111,11 +111,52 @@ pub struct Parametric {
     cooling_rate: f64,
 }
 
+/// Intermediate values for the EN 1991-1-2 Annex A report.
+/// Kept out of the gas curve copied to each exposed edge.
+#[derive(serde::Serialize)]
+pub(crate) struct AnnexTrace {
+    regime: &'static str,
+    /// Time expansion factor [–].
+    gamma: f64,
+    /// Fuel-controlled factor before correction [–].
+    gamma_lim: Option<f64>,
+    /// Correction multiplier, unity when inactive [–].
+    k: f64,
+    /// Effective heating factor [–].
+    gamma_heating: f64,
+    /// Minimum heating time [min].
+    t_lim_min: f64,
+    /// Ventilation-controlled time [min].
+    t_vent_min: f64,
+    /// Expanded time for the cooling branch [h].
+    t_star_max_h: f64,
+    /// Gas peak time [min].
+    peak_min: f64,
+    /// Peak gas temperature [°C].
+    peak_c: f64,
+    /// Magnitude of the real-time cooling slope [°C/min].
+    cooling_rate_c_per_min: f64,
+    /// Time when the gas returns to 20 °C [min].
+    cooling_end_min: f64,
+    heating_equations: &'static str,
+    cooling_equations: &'static str,
+}
+
 impl Parametric {
     /// Parametric fire from the opening factor `o` [m^½] (A(3)), the thermal inertia of
     /// the enclosure `b` [J/(m²·s^½·K)] (A(3)), the design fire load density `q_td`
     /// [MJ/m²] related to the total enclosure area (A(7)) and the growth rate (A(10)).
     pub fn new(o: f64, b: f64, q_td: f64, growth: GrowthRate) -> Result<Self, ParametricError> {
+        Self::derive(o, b, q_td, growth).map(|(curve, _)| curve)
+    }
+
+    /// Compute the curve and its report from the same branch decisions.
+    pub(crate) fn derive(
+        o: f64,
+        b: f64,
+        q_td: f64,
+        growth: GrowthRate,
+    ) -> Result<(Self, AnnexTrace), ParametricError> {
         // `contains` is false for NaN, so these also reject it.
         if !(0.02..=0.20).contains(&o) {
             return Err(ParametricError::OpeningFactor);
@@ -137,39 +178,64 @@ impl Parametric {
         // Equality means fuel controlled, but round-off can push t_vent just above t_lim
         // (O = 0.072, q = 90, fast fire) and the curve jumps by hundreds of °C there.
         // Hence the relative tolerance.
-        let (gamma_heating, t_peak) = if t_vent > t_lim * (1.0 + 1e-9) {
-            (gamma, t_vent)
+        let mut k = 1.0;
+        let (gamma_heating, t_peak, gamma_lim) = if t_vent > t_lim * (1.0 + 1e-9) {
+            (gamma, t_vent, None)
         } else {
             let o_lim = 0.1e-3 * q_td / t_lim;
-            let mut gamma_lim = gamma_of(o_lim);
+            let gamma_lim = gamma_of(o_lim);
             // (A.10)
             if o > 0.04 && q_td < 75.0 && b < 1160.0 {
-                let k =
-                    1.0 + ((o - 0.04) / 0.04) * ((q_td - 75.0) / 75.0) * ((1160.0 - b) / 1160.0);
+                k = 1.0 + ((o - 0.04) / 0.04) * ((q_td - 75.0) / 75.0) * ((1160.0 - b) / 1160.0);
                 if k <= 0.0 {
                     return Err(ParametricError::Correction);
                 }
-                gamma_lim *= k;
             }
-            (gamma_lim, t_lim)
+            (gamma_lim * k, t_lim, Some(gamma_lim))
         };
 
         // (A.11), (A.12): the slope depends on t*max, computed with Γ in both regimes.
         let t_star_max = t_vent * gamma;
-        let r = if t_star_max <= 0.5 {
-            625.0
+        let (r, cooling_equations) = if t_star_max <= 0.5 {
+            (625.0, "A.11a, A.12")
         } else if t_star_max < 2.0 {
-            250.0 * (3.0 - t_star_max)
+            (250.0 * (3.0 - t_star_max), "A.11b, A.12")
         } else {
-            250.0
+            (250.0, "A.11c, A.12")
         };
 
-        Ok(Self {
+        let curve = Self {
             gamma_heating,
             t_peak,
             theta_max: heating(t_peak * gamma_heating),
             cooling_rate: r * gamma,
-        })
+        };
+        let fuel = gamma_lim.is_some();
+        let trace = AnnexTrace {
+            regime: if fuel {
+                "fuel_controlled"
+            } else {
+                "ventilation_controlled"
+            },
+            gamma,
+            gamma_lim,
+            k,
+            gamma_heating,
+            t_lim_min: t_lim * 60.0,
+            t_vent_min: t_vent * 60.0,
+            t_star_max_h: t_star_max,
+            peak_min: curve.peak_min(),
+            peak_c: curve.theta_max,
+            cooling_rate_c_per_min: curve.cooling_rate / 60.0,
+            cooling_end_min: 60.0 * (t_peak + (curve.theta_max - 20.0) / curve.cooling_rate),
+            heating_equations: if fuel {
+                "A.1, A.2b, A.7–A.10"
+            } else {
+                "A.1, A.2a, A.7"
+            },
+            cooling_equations,
+        };
+        Ok((curve, trace))
     }
 
     /// Analytical time of the gas peak [min].
@@ -386,6 +452,18 @@ mod tests {
         let fire = parametric(0.10, 500.0, 60.0, Medium);
         assert!((fire.gamma_heating - 0.9039).abs() < 6e-5);
         assert_curve(fire, &[(10.0, 683.5), (20.0, 776.8), (30.0, 20.0)]);
+    }
+
+    #[test]
+    fn trace_distinguishes_corrected_heating_and_actual_cooling() {
+        let (curve, trace) = Parametric::derive(0.10, 500., 60., Medium).unwrap();
+        assert_eq!(trace.regime, "fuel_controlled");
+        assert!((trace.gamma_lim.unwrap() - 1.089936).abs() < 1e-10);
+        assert!((trace.k - (1.0 - 1.5 * 0.2 * 660.0 / 1160.0)).abs() < 1e-12);
+        assert!((trace.gamma_heating - 0.9039).abs() < 6e-5);
+        assert!((trace.cooling_rate_c_per_min - trace.gamma * 250. / 60.).abs() < 1e-10);
+        assert!((curve.temperature(trace.cooling_end_min * 60.) - 20.).abs() < 1e-9);
+        assert_eq!(trace.cooling_equations, "A.11c, A.12");
     }
 
     #[test]

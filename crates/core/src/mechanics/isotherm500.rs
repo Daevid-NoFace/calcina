@@ -422,9 +422,12 @@ mod tests {
             ZoneMethod::new(&project, &mesh),
             Err(InputError::ZonesStandardFireOnly)
         ));
-        assert!(matches!(
-            Mechanics::new(&project, &mesh),
-            Err(InputError::ZonesStandardFireOnly)
-        ));
+        let method = Mechanics::new(&project, &mesh).unwrap();
+        let mut history = ThermalHistory::new(project.fire);
+        let field = history.advance(&t);
+        assert!(method.point(0, field).unwrap().1.is_none());
+        let trace = method.trace(0, field).unwrap();
+        assert!(trace.zones.is_none());
+        assert_eq!(trace.zones_error, Some("zones_standard_fire_only"));
     }
 }

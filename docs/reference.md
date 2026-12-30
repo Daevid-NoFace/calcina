@@ -4,7 +4,7 @@
 
 Every file specifies a template with dimensions in mm, a fire curve and
 duration in minutes. Edge exposures are optional. The core reads versions 1 to 4.
-The CLI and WASM currently accept nominal fires only. The web editor
+The CLI and WASM accept all four versions. The web editor
 still saves v3. Select a row or
 stirrup to edit its material. The editor displays modulus in GPa and stores
 MPa. In Resistance, imported anchorage fields stay in the current session
@@ -143,6 +143,32 @@ A ZIP carries its own tolerances, and the report flags them when they differ fro
 the defaults.
 Modes and statuses must match exactly.
 
+## Thermal trace
+
+Export the gas curve with or without reinforcement. For a cooling failure
+with steel, use [parametric-beam.json](examples/parametric-beam.json).
+
+```sh
+cargo run --release -p calcina-cli -- --project docs/examples/parametric-sx042a.json \
+  --thermal-trace fire.json --out thermal.csv
+```
+
+The same fields appear in WASM `thermal_metadata()`. The `fire` field
+preserves the inputs, `gas_c` includes every integer minute from zero and
+`exposed_h_w_m2_k` is 35 for parametric fires and 25 for nominal fires.
+For parametric fires, `annex_a` gives the regime, Γ, uncorrected Γ_lim
+(null under ventilation control), k (1 when inactive), effective heating
+factor, limiting and ventilation times, expanded cooling time, analytical
+gas peak, cooling rate magnitude, time to 20 °C and equation references.
+Times are in minutes except `t_star_max_h` [h]. The gas returning to 20 °C
+does not establish [section survival](validation/parametric_fire/README.md#full-fire-verdict).
+
+Parametric duration is 1–480 min in the CLI and 15–480 min in WASM.
+Nominal limits remain 1–1440 and 15–240 min respectively. WASM accepts
+at most 40,401 nodes and 9,736,641 stored nodal temperatures, counting
+minute zero. At 480 min the limit is 20,242 nodes. The CLI keeps its
+1,000,000-node mesh limit.
+
 ## Mechanical results
 
 Use the [120-minute beam](examples/reinforced-120.json) to export
@@ -173,7 +199,13 @@ Resistance units in JSON are N·m and N. Mechanical edits reuse the retained
 double-precision span temperatures. A change to geometry, exposure, fire or
 duration requires a new simulation.
 
-Steel retains its 500 °C isotherm, zone and Annex D outputs. With at least
+For steel under a parametric fire, the 500 °C isotherm and Annex D remain
+available. EN 1992-1-2:2004 §4.2.1 Note 1 excludes the zone method.
+Results and traces return `zones: null` and `zones_error: "zones_standard_fire_only"`.
+Both zone columns stay empty in the CSV. Mechanical traces use the per-node
+maximum over minute samples up to the requested minute, including it.
+
+With at least
 one longitudinal GFRP row the CSV reports nominal ACI sagging and hogging
 moments and shear. The full ACI result contains `method: "aci"`, `actions`,
 `flexure`, `shear`, `times`, `bar_temperatures_c` and `anchorage`.

@@ -1,4 +1,4 @@
-//! Native command line for Calcina: runs a section under ISO 834 or ASTM E119 and writes
+//! Native command line for Calcina: runs a section under ISO 834, ASTM E119 or a parametric fire and writes
 //! temperatures over time as CSV. The section is either a rectangle given by flags
 //! (`--b`, `--h`, `--fire`, ...) or any template of a project file (`--project`).
 //!
@@ -7,11 +7,12 @@
 //! here, before the core (which panics on invalid input) is called.
 
 use calcina_core::mechanics::{
+    ThermalHistory,
     check::Analysis,
     comparison::{Comparison, ComparisonRequest},
 };
 use calcina_core::mesh::{Mesh, face};
-use calcina_core::project::{Fire, Project, Shape};
+use calcina_core::project::{Fire, MAX_PARAMETRIC_MINUTES, Project, Shape};
 use calcina_core::section::{DEFAULT_CONCRETE, DT, Exposure, Section, T_INITIAL};
 use calcina_core::thermal2d::{Solution, solve};
 use clap::{Parser, ValueEnum};
@@ -36,10 +37,10 @@ pub enum FaceArg {
 #[derive(Debug, Clone, Parser)]
 #[command(
     version,
-    about = "Fire resistance of reinforced-concrete sections: ISO 834 or ASTM E119 transient thermal analysis (EN 1992-1-2:2004 concrete), CSV output."
+    about = "Fire resistance of reinforced-concrete sections: ISO 834, ASTM E119 or parametric transient thermal analysis (EN 1992-1-2:2004 concrete), CSV output."
 )]
 pub struct Args {
-    /// Project file (JSON v1–v4, nominal fires only) with section, exposures, fire and duration instead of
+    /// Project file (JSON v1–v4, up to 480 min for parametric fires) with section, exposures, fire and duration instead of
     /// --b/--h/--fire/--adiabatic/--minutes. Lengths in the file are in mm; see
     /// docs/examples/tee.json
     #[arg(
@@ -99,6 +100,9 @@ pub struct Args {
     /// JSON output for --compare
     #[arg(long, requires = "compare", value_name = "JSON")]
     pub comparison: Option<std::path::PathBuf>,
+    /// Gas temperatures and fire parameters as JSON, with or without reinforcement
+    #[arg(long, value_name = "JSON")]
+    pub thermal_trace: Option<std::path::PathBuf>,
     /// JSON calculation trace at one minute (default: final minute)
     #[arg(long, requires = "project", value_name = "JSON")]
     pub trace: Option<std::path::PathBuf>,
@@ -298,10 +302,11 @@ fn validate(args: &Args) -> Result<Case, String> {
             let text = std::fs::read_to_string(path)
                 .map_err(|e| format!("cannot read project file {shown}: {e}"))?;
             let project = Project::from_json(&text).map_err(|e| format!("{shown}: {e}"))?;
-            // Until full-fire checks are available, reject before opening any output.
-            if matches!(project.fire, Fire::Parametric(_)) {
+            if matches!(project.fire, Fire::Parametric(_))
+                && project.duration_min > MAX_PARAMETRIC_MINUTES
+            {
                 return Err(format!(
-                    "{shown}: parametric fire is not yet supported by the CLI"
+                    "{shown}: duration_min must be at most {MAX_PARAMETRIC_MINUTES} for parametric fires"
                 ));
             }
             let section = project.section().map_err(|e| format!("{shown}: {e}"))?;
@@ -483,6 +488,7 @@ fn distinct_paths(args: &Args) -> io::Result<()> {
         &args.out,
         &args.check,
         &args.trace,
+        &args.thermal_trace,
         &args.results,
         &args.comparison,
     ]
@@ -551,6 +557,8 @@ pub fn run(args: &Args) -> Result<(), Box<dyn Error>> {
         (None, None) => None,
         _ => return Err("--compare and --comparison must be supplied together".into()),
     };
+    let fire = case.project.as_ref().map_or(Fire::Iso834, |p| p.fire);
+    let mut history = ThermalHistory::new(fire);
     let retain = args.results.is_some() || request.is_some();
     let mut frames = Vec::new();
     let actions = case
@@ -590,6 +598,7 @@ pub fn run(args: &Args) -> Result<(), Box<dyn Error>> {
         let Some(method) = &mechanics else {
             return Ok(());
         };
+        let t = history.advance(t);
         if let Some(out) = &mut csv {
             let point = method.point(minute, t)?;
             write!(out, "{minute}")?;
@@ -603,6 +612,10 @@ pub fn run(args: &Args) -> Result<(), Box<dyn Error>> {
             for bending in std::iter::once(point.flexure).chain(point.zones) {
                 cell(bending.sagging.moment().map(|m| m / 1000.0))?;
                 cell(bending.hogging.moment().map(|m| m / 1000.0))?;
+            }
+            if !method.is_aci() && point.zones.is_none() {
+                cell(None)?;
+                cell(None)?;
             }
             cell(point.shear.and_then(|s| s.resistance_n).map(|v| v / 1000.0))?;
             cell(actions.m_ed_fi_knm)?;
@@ -620,6 +633,12 @@ pub fn run(args: &Args) -> Result<(), Box<dyn Error>> {
     })?;
     if let Some(out) = &mut csv {
         out.flush()?;
+    }
+    if let Some(path) = &args.thermal_trace {
+        std::fs::write(
+            path,
+            serde_json::to_vec_pretty(&fire.thermal_trace(case.minutes))?,
+        )?;
     }
     if let (Some(path), Some(method)) = (&args.results, &mechanics) {
         let result = method.check(&frames)?;
